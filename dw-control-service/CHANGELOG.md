@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.2](https://github.com/KEVIN-117/dss-system-architecture/compare/dw-control-service-v1.6.1...dw-control-service-v1.6.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* fix pipeline error in IAM-024 ([#444](https://github.com/KEVIN-117/dss-system-architecture/issues/444)) ([8857260](https://github.com/KEVIN-117/dss-system-architecture/commit/885726079549ed182d249e404359db02c71cd8f9))
+
 ## [1.6.1](https://github.com/KEVIN-117/dss-system-architecture/compare/dw-control-service-v1.6.0...dw-control-service-v1.6.1) (2026-11-26)
 
 
