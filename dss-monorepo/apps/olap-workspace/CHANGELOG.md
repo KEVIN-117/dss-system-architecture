@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.3.0...olap-workspace-v1.4.0) (2026-11-28)
+
+
+### Features
+
+* entrada a las aplicaciones por portal:* y selector en la landing (IAM-024) ([#436](https://github.com/KEVIN-117/dss-system-architecture/issues/436)) ([573e2f9](https://github.com/KEVIN-117/dss-system-architecture/commit/573e2f930c7a22016c175ac8158a596983afef48))
+
 ## [1.3.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.2.0...olap-workspace-v1.3.0) (2026-11-22)
 
 

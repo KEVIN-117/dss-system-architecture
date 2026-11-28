@@ -14,5 +14,5 @@
   "dss-monorepo/apps/decano-dashboard": "1.4.0",
   "dss-monorepo/apps/rector-dashboard": "1.6.0",
   "dss-monorepo/apps/landing": "1.1.0",
-  "dss-monorepo/apps/olap-workspace": "1.3.0"
+  "dss-monorepo/apps/olap-workspace": "1.4.0"
 }
