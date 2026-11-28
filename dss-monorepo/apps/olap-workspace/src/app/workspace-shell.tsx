@@ -14,21 +14,19 @@ import {
 } from 'lucide-react';
 import { ProtectedRoute, useAuth } from '@dss-monorepo/auth';
 import { AccessDenied, Button, ThemeToggle } from '@dss-monorepo/design-system';
-import { Can, getHighestRole, hasPermission } from '@dss-monorepo/rbac';
+import { appsForPermissions } from '@dss-monorepo/auth-models';
+import { Can, hasPermission } from '@dss-monorepo/rbac';
 import { getBffBaseUrl } from '../lib/auth-config';
 
-const portalUrls = {
-  SUPERADMIN: process.env.NEXT_PUBLIC_ADMIN_PORTAL_URL,
-  RECTOR: process.env.NEXT_PUBLIC_RECTOR_DASHBOARD_URL,
-  DECANO: process.env.NEXT_PUBLIC_DECANO_DASHBOARD_URL,
-  DIRECTOR: process.env.NEXT_PUBLIC_DIRECTOR_DASHBOARD_URL,
-} as const;
+// Literal `process.env.NEXT_PUBLIC_*` reads: Next.js only inlines those.
+const portalUrls: Record<string, string | undefined> = {
+  admin: process.env.NEXT_PUBLIC_ADMIN_PORTAL_URL,
+  rector: process.env.NEXT_PUBLIC_RECTOR_DASHBOARD_URL,
+  decano: process.env.NEXT_PUBLIC_DECANO_DASHBOARD_URL,
+  director: process.env.NEXT_PUBLIC_DIRECTOR_DASHBOARD_URL,
+};
 
-function getPortalUrl(
-  roles: NonNullable<ReturnType<typeof useAuth>['user']>['roles'],
-): string | null {
-  const role = getHighestRole(roles);
-  const configured = role ? portalUrls[role] : undefined;
+function httpUrl(configured: string | undefined): string | null {
   if (!configured) return null;
   try {
     const url = new URL(configured);
@@ -40,10 +38,19 @@ function getPortalUrl(
   }
 }
 
+/**
+ * IAM-024: "back to my portal" follows the portal:* permissions. This app has no landing URL
+ * configured, so a user with several apps goes back to the first one (in DSS_APPS order).
+ */
+function getPortalUrl(permissions: readonly string[]): string | null {
+  const [first] = appsForPermissions(permissions);
+  return first ? httpUrl(portalUrls[first.id]) : null;
+}
+
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const { user, permissions, logout, login } = useAuth();
   const pathname = usePathname() ?? '';
-  const portalUrl = getPortalUrl(user?.roles ?? []);
+  const portalUrl = getPortalUrl(permissions);
   // IAM-014: the technical Saiku tools (dashboards, MDX editor, apps) follow the olap:admin permission;
   // everyone else is an academic analyst limited to the scoped analysis view.
   const isAcademicAnalyst = !hasPermission(user ? permissions : [], 'olap:admin');

@@ -61,8 +61,16 @@ para controles imperativos o diagnósticos.
 
 ## API de compatibilidad y hooks
 
-`RoleGuard` conserva el contrato solicitado inicialmente por la librería. Es
-un adaptador de `<Can>` y, por tanto, comparte la misma jerarquía y el mismo
+La entrada a una aplicación se decide por su permiso `portal:*`, no por rol:
+
+```tsx
+<Can permission="portal:decano" fallback={<AccessDenied portalName="Decanato" />}>
+  <Dashboard />
+</Can>
+```
+
+`RoleGuard` se conserva con el contrato solicitado inicialmente por la librería.
+Es un adaptador de `<Can>` y, por tanto, comparte la misma jerarquía y el mismo
 fallo cerrado:
 
 ```tsx

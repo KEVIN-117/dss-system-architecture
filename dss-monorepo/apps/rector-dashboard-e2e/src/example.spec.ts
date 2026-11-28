@@ -73,7 +73,7 @@ test('forwards the portal login route and callback errors to the landing', async
 test('shows access denied to an authenticated user without the rector role', async ({
   page,
 }) => {
-  await mockSession(page, 'http://localhost:3004', ['DIRECTOR']);
+  await mockSession(page, 'http://localhost:3004', ['DIRECTOR'], ['portal:director']);
   await page.goto('/');
 
   await expect(
@@ -83,8 +83,25 @@ test('shows access denied to an authenticated user without the rector role', asy
   await expect(page.getByText('Rector Dashboard')).toHaveCount(0);
 });
 
+test('denies a pepe-like read-only admin session (portal:admin only) on the rector portal', async ({
+  page,
+}) => {
+  await mockSession(page, 'http://localhost:3004', [], [
+    'portal:admin',
+    'iam:users:read',
+    'iam:roles:read',
+    'iam:audit:read',
+  ]);
+  await page.goto('/');
+
+  await expect(
+    page.getByRole('heading', { name: 'Acceso no autorizado' }),
+  ).toBeVisible();
+  await expect(page.getByText('Rector Dashboard')).toHaveCount(0);
+});
+
 test('keeps OLAP analysis inside the rector portal', async ({ page }) => {
-  await mockSession(page, 'http://localhost:3004', ['RECTOR']);
+  await mockSession(page, 'http://localhost:3004', ['RECTOR'], ['portal:rector']);
   await page.goto('/');
   await page.getByRole('link', { name: 'Espacio de análisis OLAP' }).click();
   await expect(page).toHaveURL(/\/analisis-olap$/, { timeout: 30_000 });
@@ -111,7 +128,7 @@ test('keeps OLAP analysis inside the rector portal', async ({ page }) => {
 
 test('opens the unified OLAP explorer on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockSession(page, 'http://localhost:3004', ['RECTOR']);
+  await mockSession(page, 'http://localhost:3004', ['RECTOR'], ['portal:rector']);
   await page.goto('/analisis-olap');
   await page.getByRole('button', { name: 'Explorar cubos' }).click();
   await expect(
@@ -140,7 +157,7 @@ test('protects the integrated OLAP route', async ({ page, baseURL }) => {
     }
     await expect(page).toHaveURL(destinationPredicate, { timeout: 25_000 });
   }
-  await mockSession(page, 'http://localhost:3004', ['DIRECTOR']);
+  await mockSession(page, 'http://localhost:3004', ['DIRECTOR'], ['portal:director']);
   await page.goto('/analisis-olap');
   await expect(
     page.getByRole('heading', { name: 'Acceso no autorizado' }),
@@ -151,6 +168,7 @@ async function mockSession(
   page: import('@playwright/test').Page,
   origin: string,
   roles: string[],
+  permissions: string[] = [],
 ) {
   await page.unroute('**/api/auth/**').catch(() => undefined);
   // The idle-session heartbeat refreshes the BFF session on page load; without
@@ -213,7 +231,7 @@ async function mockSession(
           academicContexts: [],
         },
         roles,
-        permissions: [],
+        permissions,
       }),
     });
   });

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 
 const nav = vi.hoisted(() => ({
   path: '/', push: vi.fn(), mounts: 0, loading: false,
-  permissions: ['prediction:forecast:read'] as string[],
+  permissions: ['portal:director', 'prediction:forecast:read'] as string[],
   groups: [] as { title: string; items: { title: string; href: string }[] }[],
 }));
 vi.mock('next/navigation', () => ({
@@ -21,12 +21,14 @@ vi.mock('@dss-monorepo/auth', () => ({
   LandingLoginRedirect: () => null,
 }));
 vi.mock('@dss-monorepo/rbac', () => ({
-  RoleGuard: ({ children }: { children: ReactNode }) => <>{children}</>,
+  Can: ({ permission, children, fallback }: { permission: string; children: ReactNode; fallback: ReactNode }) => (
+    <>{nav.permissions.includes(permission) ? children : fallback}</>
+  ),
 }));
 vi.mock('@dss-monorepo/design-system/portal', async () => {
   const React = await import('react');
   return {
-    AccessDenied: () => null,
+    AccessDenied: () => <div role="alert">Acceso no autorizado</div>,
     Loader: () => <span role="status">Verificando sesión…</span>,
     DashboardTemplate: ({ children, navGroups }: { children: ReactNode; navGroups: typeof nav.groups }) => {
       React.useState(() => ++nav.mounts);
@@ -76,11 +78,20 @@ describe('portal navigation shell', () => {
     expect(links()).toContain('/pronosticos');
     view.unmount();
 
-    nav.permissions = [];
+    nav.permissions = ['portal:director'];
     view = render(<PortalBoundary><p>Resumen</p></PortalBoundary>);
     expect(links()).not.toContain('/pronosticos');
     view.unmount();
-    nav.permissions = ['prediction:forecast:read'];
+    nav.permissions = ['portal:director', 'prediction:forecast:read'];
+  });
+  it('denies entry without the portal:director permission (IAM-024)', () => {
+    nav.path = '/';
+    nav.permissions = ['portal:rector', 'prediction:forecast:read'];
+    const view = render(<PortalBoundary><p>Contenido privado</p></PortalBoundary>);
+    expect(screen.getByRole('alert').textContent).toContain('Acceso no autorizado');
+    expect(screen.queryByText('Contenido privado')).toBeNull();
+    view.unmount();
+    nav.permissions = ['portal:director', 'prediction:forecast:read'];
   });
   it('keeps login outside the authenticated shell', () => {
     nav.path = '/login';

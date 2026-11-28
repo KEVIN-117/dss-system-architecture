@@ -9,7 +9,7 @@ no lee variables de entorno ni guarda tokens en React, `localStorage` o
 'use client';
 
 import { AuthProvider, ProtectedRoute } from '@dss-monorepo/auth';
-import { RoleGuard } from '@dss-monorepo/rbac';
+import { Can } from '@dss-monorepo/rbac';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
@@ -22,9 +22,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
 export function AdministrationPage() {
   return (
     <ProtectedRoute>
-      <RoleGuard rolesAllowed={['SUPERADMIN']}>
+      <Can permission="portal:admin">
         <main>Administración</main>
-      </RoleGuard>
+      </Can>
     </ProtectedRoute>
   );
 }
@@ -52,7 +52,7 @@ layout raíz:
 
 ```tsx
 import { ProtectedRoute } from '@dss-monorepo/auth';
-import { RoleGuard } from '@dss-monorepo/rbac';
+import { Can } from '@dss-monorepo/rbac';
 import { AccessDenied } from '@dss-monorepo/design-system';
 
 export default function DashboardPage() {
@@ -60,9 +60,9 @@ export default function DashboardPage() {
     <ProtectedRoute
       unauthenticatedFallback={<a href="/login">Iniciar sesión</a>}
     >
-      <RoleGuard rolesAllowed={['DECANO']} fallback={<AccessDenied portalName="del decano" />}>
+      <Can permission="portal:decano" fallback={<AccessDenied portalName="del decano" />}>
         <Dashboard />
-      </RoleGuard>
+      </Can>
     </ProtectedRoute>
   );
 }
@@ -71,7 +71,7 @@ export default function DashboardPage() {
 `ProtectedRoute` distingue la ausencia de sesión de la autorización: usa
 `unauthenticatedFallback` solo cuando no existe una sesión válida. La política
 de roles pertenece a `@dss-monorepo/rbac`; combina el guard de sesión con
-`RoleGuard` o `<Can>` para mostrar un estado de acceso no autorizado a un
+`<Can permission="portal:…">` (o `RoleGuard`, que se conserva) para mostrar un estado de acceso no autorizado a un
 usuario que sí inició sesión pero no tiene el rol necesario. `requiredRoles` y
 `unauthorizedFallback` se conservan temporalmente como API deprecada.
 

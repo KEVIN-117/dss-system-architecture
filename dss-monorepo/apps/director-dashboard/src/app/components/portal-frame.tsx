@@ -21,7 +21,7 @@ import {
   AcademicScopeHeader,
   AcademicScopeProvider,
 } from '@dss-monorepo/academic-analytics/panel/academic-scope';
-import { RoleGuard } from '@dss-monorepo/rbac';
+import { Can } from '@dss-monorepo/rbac';
 import { LayoutDashboard, Database, TrendingUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -91,8 +91,8 @@ function PortalFrameContent({ children }: { children: ReactNode }) {
         />
       }
     >
-      <RoleGuard
-        rolesAllowed={['DIRECTOR']}
+      <Can
+        permission="portal:director"
         fallback={
           <AccessDenied
             portalName="Dirección de carrera"
@@ -130,7 +130,7 @@ function PortalFrameContent({ children }: { children: ReactNode }) {
         >
           {children}
         </DashboardTemplate>
-      </RoleGuard>
+      </Can>
     </ProtectedRoute>
   );
 }

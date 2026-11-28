@@ -79,6 +79,38 @@ export function GatewayScene({
   );
 }
 
+/**
+ * Scene shown behind the panel: the traveler waits at the portal while the
+ * session resolves, walks through it once the portal is known, and finds it
+ * cracked when routing fails.
+ */
+export type SceneState = 'pending' | 'done' | 'error';
+
+export const SCENE_IMAGES: Record<SceneState, string> = {
+  pending: '/images/gateway-pending.webp',
+  done: '/images/gateway-done.webp',
+  error: '/images/gateway-error.webp',
+};
+
+export const SCENE_IMAGE_LIST = Object.values(SCENE_IMAGES);
+
+export function ArrowIcon({ className = 'size-4' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 8h10M9 4l4 4-4 4" />
+    </svg>
+  );
+}
+
 /** Small mono label that opens every gateway panel. */
 export function GatewayEyebrow({
   children = 'DSS · Acceso',

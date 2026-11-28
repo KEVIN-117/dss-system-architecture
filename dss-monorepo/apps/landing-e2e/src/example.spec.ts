@@ -32,7 +32,7 @@ test('presents the SSO login entry point without collecting credentials', async 
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
 });
 
-test('shows access denied when the session has no DSS role', async ({
+test('shows access denied when the session has no portal:* permission', async ({
   page,
 }) => {
   await mockBffSession(page, {
@@ -46,7 +46,7 @@ test('shows access denied when the session has no DSS role', async ({
       academicContexts: [],
     },
     roles: [],
-    permissions: [],
+    permissions: ['analytics:read'],
   });
 
   await page.goto('/auth/callback');
@@ -57,6 +57,63 @@ test('shows access denied when the session has no DSS role', async ({
   await expect(
     page.getByRole('link', { name: /cerrar sesión/i }),
   ).toHaveAttribute('href', /\/api\/auth\/logout$/);
+});
+
+test('sends a read-only admin session (portal:admin + iam:*:read) to the admin portal', async ({
+  page,
+}) => {
+  const adminUrl = process.env.NEXT_PUBLIC_ADMIN_PORTAL_URL ?? 'http://localhost:3001';
+  await page.route(`${new URL(adminUrl).origin}/**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: '<!DOCTYPE html><html><head><title>Admin portal</title></head><body><h1>Admin portal</h1></body></html>',
+    }),
+  );
+  await mockBffSession(page, sessionWith([], [
+    'portal:admin',
+    'iam:users:read',
+    'iam:roles:read',
+    'iam:audit:read',
+  ]));
+
+  await page.goto('/auth/callback');
+
+  await expect(page).toHaveURL(new RegExp(`^${new URL(adminUrl).origin}`), {
+    timeout: 30_000,
+  });
+});
+
+test('lets a session with portal:rector and portal:decano choose the application', async ({
+  page,
+}) => {
+  await mockBffSession(page, sessionWith(['RECTOR'], ['portal:rector', 'portal:decano']));
+
+  await page.goto('/auth/callback');
+
+  await expect(
+    page.getByRole('heading', { name: 'Elige a qué aplicación entrar' }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: /Dashboard rector/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Dashboard decano/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Dashboard director/ })).toHaveCount(0);
+
+  // Let the panel rise and the rows fade in before capturing.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    ),
+  );
+  await page.screenshot({ path: 'test-output/app-selector.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('link', { name: /Dashboard rector/ })).toBeVisible();
+  await page.screenshot({
+    path: 'test-output/app-selector-mobile.png',
+    fullPage: true,
+  });
 });
 
 test('returns to login when the BFF has no authenticated session', async ({
@@ -83,6 +140,22 @@ test('returns to login when the BFF has no authenticated session', async ({
   ).toHaveAttribute('href', '/login');
 });
 
+function sessionWith(roles: string[], permissions: string[]) {
+  return {
+    user: {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      username: 'pepe',
+      email: 'pepe@example.edu',
+      firstName: 'Pepe',
+      lastName: 'Lector',
+      isActive: true,
+      academicContexts: [],
+    },
+    roles,
+    permissions,
+  };
+}
+
 async function mockBffSession(page: Page, body: Record<string, unknown>) {
   const bffUrl = getBffUrl();
   await page.route(`${bffUrl}/api/auth/me`, (route) =>
@@ -90,6 +163,18 @@ async function mockBffSession(page: Page, body: Record<string, unknown>) {
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify(body),
+    }),
+  );
+  // Keep the idle-session heartbeat from reaching the real BFF (401 would log out).
+  await page.route(`${bffUrl}/api/auth/refresh`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        expiresAt: Date.now() + 3_600_000,
+        absoluteExpiresAt: Date.now() + 7_200_000,
+        idleTimeoutSeconds: 1800,
+      }),
     }),
   );
 }

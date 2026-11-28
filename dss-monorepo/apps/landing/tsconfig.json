@@ -72,6 +72,9 @@
     },
     {
       "path": "../../libs/auth"
+    },
+    {
+      "path": "../../libs/shared/auth-models"
     }
   ]
 }
