@@ -14,7 +14,7 @@ interface RouteContext {
   params: Promise<{ userId: string }>;
 }
 
-/** GET /api/admin/users/:userId — safe local user detail for SUPERADMIN. */
+/** GET /api/admin/users/:userId — safe local user detail, gated by `iam:users:read`. */
 export async function GET(request: Request, context: RouteContext): Promise<NextResponse> {
   const authentication = await authenticateRequest(request);
   if (!authentication.authenticated) return withCors(request, authentication.response);

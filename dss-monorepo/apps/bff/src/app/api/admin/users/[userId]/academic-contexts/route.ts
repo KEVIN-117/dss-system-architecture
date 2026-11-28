@@ -21,9 +21,9 @@ interface RouteContext {
 /**
  * PUT /api/admin/users/:userId/academic-contexts
  *
- * Exposes the auth-service administrative operation to SUPERADMIN users only.
+ * Exposes the auth-service administrative operation to users with `iam:users:write`.
  * The verified user's access token is forwarded so auth-service applies its
- * own ROLE_SUPERADMIN authorization as a second boundary.
+ * own `hasAuthority('iam:users:write')` check as a second boundary.
  */
 export async function PUT(
   request: Request,

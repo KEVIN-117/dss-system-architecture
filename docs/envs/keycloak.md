@@ -50,20 +50,19 @@ Desde IAM-002 (decisiones D1 y D4 de `docs/auth/rbac-iam-admin-proposal.md`), el
 - **Permisos que se asignan por usuario:** `olap:admin`, `olap:user`, `dw:closure:read`, `dw:closure:manage` y `prediction:publish` (IAM-013: iniciar el scoring poblacional). Ningún rol los incluye.
 - **Load Manager (LM-005):** `dw:etl-monitor:read`, `dw:etl:execute`, `dw:etl-schedule:manage` vienen en SUPERADMIN. A otros usuarios se asignan por separado: lectura y monitoreo, lanzar y detener cargas, y administrar programaciones. `iam-002-permission-catalog.sh` aplica estos cambios a un realm ya importado; se vuelve a ejecutar sin efectos duplicados.
 - **Permiso de servicio:** `context:read`, que tiene `service-account-olap-service`.
-- **Permisos de acceso a aplicaciones (IAM-020):** `portal:admin`, `portal:rector`, `portal:decano` y `portal:director`. Asignar un rol a una aplicación es que el rol contenga su `portal:*`; cada rol abre **una sola** aplicación, así que el permiso de portal no se hereda (RECTOR no incluye `portal:decano`). Por ahora solo llegan al token: la landing, los dashboards y el admin-portal empiezan a exigirlos en IAM-024.
+- **Permisos de acceso a aplicaciones (IAM-020):** `portal:admin`, `portal:rector`, `portal:decano` y `portal:director`. Asignar un rol a una aplicación es que el rol contenga su `portal:*`; cada rol abre **una sola** aplicación, así que el permiso de portal no se hereda (RECTOR no incluye `portal:decano`). La landing, los dashboards y el admin-portal los exigen para entrar (IAM-024): sin su `portal:*`, un usuario no abre esa aplicación.
 
 **Aplicaciones en un realm ya importado (IAM-020):**
 
 ```sh
 docker exec -i -e DRY_RUN=1 uatf-keycloak bash -s < infra/keycloak/migrations/iam-020-portal-permissions.sh   # revisar
-docker exec -i -e KEYCLOAK_PORTAL_ROLES='{"VICERRECTOR":"RECTOR"}' uatf-keycloak bash -s < infra/keycloak/migrations/iam-020-portal-permissions.sh
+docker exec -i uatf-keycloak bash -s < infra/keycloak/migrations/iam-020-portal-permissions.sh
 ```
 
 El script es aditivo e idempotente:
 1. Crea los cuatro `portal:*` y da a cada rol del sistema el suyo.
-2. Traduce el mapeo del BFF: pasar en `KEYCLOAK_PORTAL_ROLES` el mismo valor que usa el entorno; cada rol mapeado recibe el `portal:*` de su destino.
-3. Traduce el atributo `portal` (`admin`, `rector`, `decano` o `director`) de los roles creados desde el admin-portal.
-4. Un rol que ya abre una aplicación no recibe otra; el conflicto se informa con `AVISO`. Al final lista los roles propios que siguen sin aplicación.
+2. Traduce el atributo `portal` (`admin`, `rector`, `decano` o `director`) de los roles creados desde el admin-portal.
+3. Un rol que ya abre una aplicación no recibe otra; el conflicto se informa con `AVISO`. Al final lista los roles propios que siguen sin aplicación; a esos se les asigna su app en admin-portal → Roles → Aplicación.
 
 **Roles antiguos retirados (IAM-019):** los roles de cliente `uatf-auth-service:{SUPERADMIN,RECTOR,DECANO,DIRECTOR,CONTEXT_READER}`, `olap-service:{OLAP_ADMIN,OLAP_USER}` y `dw-control-service:{DW_CLOSURE_READ,DW_CLOSURE_MANAGE,DW_ETL_MONITOR_READ}` ya no existen. Todos los servicios leen solo `dss-permissions` y los roles del realm. Los clientes siguen existiendo. Como esos roles añadían el `aud` de su cliente («audience resolve»), las audiencias ahora son explícitas: `dss-bff` incluye `uatf-auth-service`, `olap-service` y `dw-control-service`, y `olap-service` incluye `uatf-auth-service`.
 

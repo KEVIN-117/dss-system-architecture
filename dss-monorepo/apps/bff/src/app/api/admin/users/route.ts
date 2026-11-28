@@ -11,7 +11,7 @@ import { authenticateRequest, requirePermissions } from '../../_lib/auth-guard';
 
 export const runtime = 'nodejs';
 
-/** GET /api/admin/users — SUPERADMIN-only proxy to the Auth Service directory. */
+/** GET /api/admin/users — proxy to the Auth Service directory, gated by `iam:users:read`. */
 export async function GET(request: Request): Promise<NextResponse> {
   const authentication = await authenticateRequest(request);
   if (!authentication.authenticated) return withCors(request, authentication.response);

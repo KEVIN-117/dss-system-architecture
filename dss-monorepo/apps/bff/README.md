@@ -85,15 +85,13 @@ Los permisos salen del token (`resource_access.dss-permissions.roles`); el BFF y
 | Resto de `/api/olap/**` y GraphQL de analítica | `analytics:read` + alcance (`analytics:global`/`faculty`/`career`), salvo `olap:admin` |
 | Entrenamiento, datasets y modelos en `/api/prediction/**` | `prediction:train` |
 
-Los **roles** solo deciden el portal (qué dashboard abre cada usuario). Un rol nuevo del realm no se descarta: se asigna a un portal con `KEYCLOAK_PORTAL_ROLES`. En los portales, `<Can permission…>`, `useCan` y `useMyPermissions` leen los permisos del token; La entrada a cada app también sigue los permisos `portal:*` (`<Can permission="portal:rector">`, IAM-024); `RoleGuard` y `usePermission` siguen existiendo y están basados en roles.
+La entrada a cada app se decide por los permisos `portal:*` que agrupa el rol (`<Can permission="portal:rector">`, IAM-024), no por el nombre del rol. En los portales, `<Can permission…>`, `useCan` y `useMyPermissions` leen los permisos del token; `RoleGuard` sigue existiendo y está basado en roles. `usePermission` se eliminó.
 
 ```dotenv
 KEYCLOAK_URL=http://localhost:8080
 KEYCLOAK_REALM=uatf-dss-realm
 KEYCLOAK_AUDIENCE=uatf-auth-service
 KEYCLOAK_PERMISSIONS_CLIENT_ID=dss-permissions
-# Opcional: roles nuevos del realm que abren un portal, por ejemplo {"VICERRECTOR":"RECTOR"}
-KEYCLOAK_PORTAL_ROLES=
 KEYCLOAK_BFF_CLIENT_ID=dss-bff
 KEYCLOAK_BFF_CLIENT_SECRET=<secreto-no-versionado>
 KEYCLOAK_BFF_REDIRECT_URI=http://localhost:3006/api/auth/callback

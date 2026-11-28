@@ -91,13 +91,11 @@ export function parseBffSessionResponse(value: unknown): BffSessionResponse {
     throw new AuthProfileError(502, 'BFF returned an invalid authentication response');
   }
 
+  // Roles outside the DSS vocabulary (custom realm roles) are dropped: they carry no portal access.
   const rawRoles: unknown[] = value.roles;
   const roles = rawRoles.filter(
     (role: unknown): role is DSSRole => typeof role === 'string' && isDSSRole(role),
   );
-  if (roles.length !== rawRoles.length) {
-    throw new AuthProfileError(502, 'BFF returned an invalid role set');
-  }
 
   const permissions = value.permissions.filter(
     (permission: unknown): permission is string => typeof permission === 'string' && permission.length > 0,

@@ -28,7 +28,7 @@ El menú lateral agrupa las secciones por servicio: **Plataforma**, **servicio d
 Toda la identidad del DSS se gestiona desde este portal; no hace falta entrar a Keycloak. El modelo tiene tres piezas:
 
 - **Permiso**: autoriza una acción concreta y se escribe `recurso:acción` (por ejemplo `analytics:faculty`, `dw:closure:manage`, `olap:admin`). Los servicios solo miran permisos.
-- **Rol**: agrupa permisos y decide a qué portal entra la persona. RECTOR, DECANO y DIRECTOR traen la analítica de su nivel; SUPERADMIN trae la administración de la plataforma, pero **no** datos académicos ni la administración de Saiku.
+- **Rol**: agrupa permisos. La aplicación a la que entra la persona sale del permiso `portal:*` que agrupa el rol. RECTOR, DECANO y DIRECTOR traen la analítica de su nivel; SUPERADMIN trae la administración de la plataforma, pero **no** datos académicos ni la administración de Saiku.
 - **Contexto académico**: la facultad o carrera sobre la que un Decano o Director ve datos. Se asigna en el usuario, no en el rol.
 
 Tareas habituales:
@@ -37,7 +37,7 @@ Tareas habituales:
 | --- | --- |
 | Dar acceso a una nueva autoridad | **Usuarios** → <Ui>Nuevo usuario</Ui> → rol (por ejemplo DECANO) en la pestaña **Roles** → facultad en **Contextos** (solo si el rol incluye `analytics:faculty` o `analytics:career`). |
 | Que alguien administre Saiku o los cierres del almacén | Asígnale `olap:admin` o `dw:closure:manage` en la pestaña **Permisos** del usuario, o crea un rol que los agrupe. Ningún rol del sistema los trae. |
-| Crear un cargo nuevo (por ejemplo VICERRECTOR) | **Roles** → <Ui>Nuevo rol</Ui> con su portal → sus permisos en **Matriz de acceso**. |
+| Crear un cargo nuevo (por ejemplo VICERRECTOR) | **Roles** → <Ui>Nuevo rol</Ui> con su aplicación → sus permisos en **Matriz de acceso**. |
 | Conectar una aplicación nueva | **Aplicaciones** → <Ui>Nueva aplicación</Ui>; guarda el secreto en ese momento. |
 | Saber quién cambió algo | **Auditoría**, filtrando por objetivo o por actor. |
 
@@ -70,13 +70,22 @@ Los cambios de roles y permisos llegan al usuario en su siguiente inicio de sesi
 
 ## Roles, permisos y matriz de acceso
 
-Un **permiso** autoriza una acción concreta y se escribe `recurso:acción` en minúsculas (por ejemplo `reports:export` o `dw:closure:read`; el recurso puede tener varios niveles). Un **rol** agrupa permisos y decide a qué portal entra quien lo tiene. Para consultar estas pantallas basta `iam:roles:read`; crear, editar, eliminar y guardar la matriz requieren `iam:roles:write`.
+Un **permiso** autoriza una acción concreta y se escribe `recurso:acción` en minúsculas (por ejemplo `reports:export` o `dw:closure:read`; el recurso puede tener varios niveles). Un **rol** agrupa permisos; la aplicación a la que entra quien lo tiene sale de su permiso `portal:*`. Para consultar estas pantallas basta `iam:roles:read`; crear, editar, eliminar y guardar la matriz requieren `iam:roles:write`.
 
 - <Ui>Roles</Ui>: <Ui>Nuevo rol</Ui> pide un nombre en MAYÚSCULAS (no se puede cambiar después), una descripción y la **aplicación** a la que entra quien lo tenga (Portal de administración, Dashboard rector, Dashboard decano o Dashboard director). Un rol sin aplicación se marca con el aviso «Sin aplicación: nadie podrá entrar con este rol». La aplicación es obligatoria y cada rol tiene una sola; se puede cambiar después, salvo en los roles del sistema. Los roles marcados **Sistema** (SUPERADMIN, RECTOR, DECANO, DIRECTOR) se pueden editar pero no eliminar.
-- <Ui>Permisos</Ui>: <Ui>Nuevo permiso</Ui> pide el nombre y una descripción obligatoria. Un permiso nuevo llega al token de quien lo recibe sin desplegar nada, pero solo tiene efecto cuando un servicio lo exige. Los permisos `iam:*` y `context:read` son del sistema y no se eliminan.
+- <Ui>Permisos</Ui>: <Ui>Nuevo permiso</Ui> pide el nombre y una descripción obligatoria. Un permiso nuevo llega al token de quien lo recibe sin desplegar nada, pero solo tiene efecto cuando un servicio lo exige. Los permisos `iam:*`, `context:read` y `portal:*` son del sistema y no se eliminan.
 - <Ui>Matriz de acceso</Ui>: cada fila es un permiso (agrupado por recurso) y cada columna un rol. Marca o desmarca las casillas; las celdas cambiadas se resaltan. <Ui>Revisar cambios</Ui> muestra, por rol, qué permisos **agrega** y cuáles **quita**; <Ui>Guardar cambios</Ui> los aplica rol por rol y, si alguno falla, ese rol queda pendiente con el motivo. <Ui>Descartar</Ui> vuelve al estado guardado. SUPERADMIN siempre conserva los permisos `iam:*`. Las filas `portal:*` muestran la aplicación de cada rol, pero no se pueden cambiar aquí: se cambian en el editor del rol.
 
 **Eliminar algo en uso.** Si un rol está asignado a usuarios, o un permiso lo agrupa un rol o lo tiene un usuario, el servicio se niega a eliminarlo y el diálogo muestra dónde se usa. Solo <Ui>Eliminar de todas formas</Ui> lo borra, quitándolo de todos los roles y usuarios. No se puede deshacer.
+
+### Dar acceso de solo lectura al portal de administración
+
+Ejemplo: una persona que debe consultar usuarios, roles y auditoría sin poder cambiar nada.
+
+1. En <Ui>Roles</Ui>, pulsa <Ui>Nuevo rol</Ui>. Escribe el nombre `LECTOR_ADMIN` (MAYÚSCULAS, números y guion bajo), una <Ui>Descripción</Ui> y elige en <Ui>Aplicación</Ui> el «Portal de administración». Pulsa <Ui>Crear rol</Ui>. La aplicación es obligatoria y es lo que permite entrar: un rol sin ella muestra «Sin aplicación: nadie podrá entrar con este rol».
+2. En <Ui>Matriz de acceso</Ui>, marca en la columna de `LECTOR_ADMIN` los permisos `iam:users:read`, `iam:roles:read` e `iam:audit:read`; agrega `iam:clients:read` si también debe ver **Aplicaciones**. Pulsa <Ui>Revisar cambios</Ui> y luego <Ui>Guardar cambios</Ui>. Las filas `portal:*` no se pueden cambiar aquí: vienen de la aplicación del rol.
+3. En <Ui>Usuarios</Ui>, abre a la persona con <Ui>Gestionar</Ui>, ve a la pestaña **Roles** y marca `LECTOR_ADMIN`. La persona ve el cambio en su siguiente inicio de sesión.
+4. Resultado: la persona entra al portal de administración y ve Usuarios, Roles y Auditoría sin acciones de escritura (no tiene ningún `*:write`). Si abre un dashboard por su URL, ve «no autorizado». Si sus roles abren varias aplicaciones, elige una en el selector de la página de inicio.
 
 ## Aplicaciones
 

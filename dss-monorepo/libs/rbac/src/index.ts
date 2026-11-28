@@ -1,7 +1,5 @@
 export {
   ROLE_HIERARCHY,
-  ROLE_WEIGHT,
-  getHighestRole,
   hasAllRoles,
   hasAnyRole,
   hasRequiredRoles,
@@ -34,4 +32,3 @@ export {
   useMyPermissions,
 } from './lib/useCan';
 export type { CanCheck, CanSubject } from './lib/can-access';
-export { usePermission } from './lib/usePermission';

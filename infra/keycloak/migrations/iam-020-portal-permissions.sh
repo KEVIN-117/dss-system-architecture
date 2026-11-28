@@ -10,22 +10,18 @@
 #   docker exec -i uatf-keycloak bash -s < infra/keycloak/migrations/iam-020-portal-permissions.sh
 # Simulación (no cambia nada, muestra lo que haría):
 #   docker exec -i -e DRY_RUN=1 uatf-keycloak bash -s < infra/keycloak/migrations/iam-020-portal-permissions.sh
-# Con el mapeo del BFF (el mismo valor de KEYCLOAK_PORTAL_ROLES que usa el entorno):
-#   docker exec -i -e KEYCLOAK_PORTAL_ROLES='{"VICERRECTOR":"RECTOR"}' uatf-keycloak bash -s < infra/keycloak/migrations/iam-020-portal-permissions.sh
 #
 # Variables (opcionales; por defecto toma las del contenedor):
 #   KC_SERVER   URL de Keycloak vista desde donde corre el script (default http://localhost:8080)
 #   KC_ADMIN / KC_ADMIN_PASSWORD   admin del realm master (default KC_BOOTSTRAP_ADMIN_USERNAME/PASSWORD)
 #   KCADM       ruta a kcadm.sh (default /opt/keycloak/bin/kcadm.sh)
-#   KEYCLOAK_PORTAL_ROLES   JSON rol → rol de portal del BFF, por ejemplo {"VICERRECTOR":"RECTOR"}
 #   DRY_RUN     1 para solo mostrar los cambios
 #
 # Efectos:
 #   1. Crea los permisos portal:admin, portal:rector, portal:decano y portal:director (o actualiza su descripción).
 #   2. Da a cada rol del sistema su aplicación: SUPERADMIN → portal:admin, RECTOR → portal:rector,
 #      DECANO → portal:decano, DIRECTOR → portal:director.
-#   3. Traduce KEYCLOAK_PORTAL_ROLES: el rol recibe el portal:* del rol de portal al que apuntaba.
-#   4. Traduce el atributo "portal" de los roles propios (admin, rector, decano o director) a su portal:*.
+#   3. Traduce el atributo "portal" de los roles propios (admin, rector, decano o director) a su portal:*.
 #   Un rol que ya tiene un portal:* no recibe otro (una sola aplicación por rol); el conflicto se informa.
 #   Al final lista los roles propios que siguen sin aplicación: nadie entra a ninguna app con ellos.
 set -euo pipefail
@@ -36,7 +32,6 @@ KCADM=${KCADM:-/opt/keycloak/bin/kcadm.sh}
 KC_SERVER=${KC_SERVER:-http://localhost:8080}
 KC_ADMIN=${KC_ADMIN:-${KC_BOOTSTRAP_ADMIN_USERNAME:?KC_ADMIN o KC_BOOTSTRAP_ADMIN_USERNAME requerido}}
 KC_ADMIN_PASSWORD=${KC_ADMIN_PASSWORD:-${KC_BOOTSTRAP_ADMIN_PASSWORD:?KC_ADMIN_PASSWORD o KC_BOOTSTRAP_ADMIN_PASSWORD requerido}}
-KEYCLOAK_PORTAL_ROLES=${KEYCLOAK_PORTAL_ROLES:-}
 DRY_RUN=${DRY_RUN:-0}
 
 # permiso|descripción|rol del sistema que lo recibe. Debe coincidir con el export (RealmPermissionCatalogTest).
@@ -157,29 +152,8 @@ for entry in "${PORTALS[@]}"; do
 done
 
 REALM_ROLES=$(kc get roles -r "$REALM" --fields name --format csv --noquotes)
-role_exists() { printf '%s\n' "$REALM_ROLES" | grep -qxF "$1"; }
 
-# 3. KEYCLOAK_PORTAL_ROLES: {"ROL":"RECTOR", ...} (formato validado por el BFF; sin espacios en los nombres)
-if [ -n "$KEYCLOAK_PORTAL_ROLES" ]; then
-  pairs=$(printf '%s' "$KEYCLOAK_PORTAL_ROLES" | tr -d '{}" \n\r' | tr ',' '\n')
-  while IFS=: read -r role target; do
-    [ -n "$role" ] || continue
-    portal=$(portal_of_system_role "$target")
-    if [ -z "$portal" ]; then
-      log "AVISO KEYCLOAK_PORTAL_ROLES: $role apunta a '$target', que no es un rol de portal; se omite"
-    elif ! role_exists "$role"; then
-      log "AVISO KEYCLOAK_PORTAL_ROLES: el rol $role no existe en el realm; se omite"
-    elif is_system_role "$role"; then
-      log "KEYCLOAK_PORTAL_ROLES: $role es un rol del sistema; ya tiene su aplicación"
-    elif planned "$portal"; then
-      log "(simulación) rol $role abriría $portal (KEYCLOAK_PORTAL_ROLES)"
-    else
-      assign_portal "$role" "$portal" "KEYCLOAK_PORTAL_ROLES"
-    fi
-  done <<<"$pairs"
-fi
-
-# 4. Atributo "portal" de los roles propios, y 5. roles que siguen sin aplicación
+# 3. Atributo "portal" de los roles propios, y 4. roles que siguen sin aplicación
 WITHOUT_APP=""
 while IFS= read -r role; do
   [ -n "$role" ] || continue

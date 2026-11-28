@@ -40,7 +40,7 @@ desde sus variables de entorno. `createAuthorizationUrl` genera la solicitud
 con `state`, `nonce` y PKCE S256; `exchangeAuthorizationCode` usa únicamente
 `grant_type=authorization_code` desde el servidor.
 
-`verifyKeycloakJwt` obtiene las claves del JWKS del realm y exige firma `RS256` de forma predeterminada, `iss`, `aud`, `exp` y `sub`. Los roles DSS salen solo de `realm_access.roles` (más `portalRoles`) y los permisos solo de `resource_access.dss-permissions.roles`; los roles de otros clientes se ignoran (los de `uatf-auth-service` se retiraron en IAM-019). `fetchUserProfile` exige una respuesta plana y válida de `auth-service`; sus roles no proceden de ese endpoint.
+`verifyKeycloakJwt` obtiene las claves del JWKS del realm y exige firma `RS256` de forma predeterminada, `iss`, `aud`, `exp` y `sub`. Los roles DSS salen solo de `realm_access.roles` y los permisos solo de `resource_access.dss-permissions.roles`; los roles de otros clientes se ignoran (los de `uatf-auth-service` se retiraron en IAM-019). `fetchUserProfile` exige una respuesta plana y válida de `auth-service`; sus roles no proceden de ese endpoint.
 
 `replaceUserAcademicContexts` consume `PUT /api/v1/admin/users/{userId}/academic-contexts` y valida tanto la solicitud como la respuesta. Es una operación exclusiva de administración: el BFF debe exigir `SUPERADMIN` antes de llamarla y reenviar el bearer token verificado para que `auth-service` aplique también su autorización `ROLE_SUPERADMIN`.
 
