@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.13.0...bff-v1.14.0) (2026-11-28)
+
+
+### Features
+
+* entrada a las aplicaciones por portal:* y selector en la landing (IAM-024) ([#436](https://github.com/KEVIN-117/dss-system-architecture/issues/436)) ([573e2f9](https://github.com/KEVIN-117/dss-system-architecture/commit/573e2f930c7a22016c175ac8158a596983afef48))
+
 ## [1.13.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.12.0...bff-v1.13.0) (2026-11-24)
 
 
