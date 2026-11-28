@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 import { nxE2EPreset } from '@nx/playwright/preset';
 import { workspaceRoot } from '@nx/devkit';
+import { resolve } from 'node:path';
 
 // For CI, you may want to set BASE_URL to the deployed application.
 const baseURL = process.env['BASE_URL'] || 'http://localhost:3000';
@@ -30,13 +31,18 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   /* Run your local dev server before starting the tests */
+  // Start `next dev` directly instead of a nested `nx run …:dev`: running that
+  // from Playwright under the Nx-driven e2e target can fail with "NX Recursive
+  // task invocation detected" when a stale `.nx/workspace-data` is restored from
+  // cache. The e2e target depends on `^build` (package.json), so the libraries
+  // are built before this runs.
   webServer: {
-    command: 'bun nx run @dss-monorepo/landing:dev',
+    command: `bun run next dev --webpack --port 3000`,
     url: 'http://localhost:3000',
     // `next dev` compiles on first request; slow CI runners exceed the 60 s default.
     timeout: 180_000,
     reuseExistingServer: true,
-    cwd: workspaceRoot,
+    cwd: resolve(workspaceRoot, 'apps/landing'),
     env: {
       NEXT_PUBLIC_BFF_URL:
         process.env['NEXT_PUBLIC_BFF_URL'] ?? 'http://localhost:3006',

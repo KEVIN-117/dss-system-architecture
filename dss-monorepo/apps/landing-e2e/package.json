@@ -1,5 +1,14 @@
 {
   "name": "@dss-monorepo/landing-e2e",
   "version": "0.0.1",
-  "private": true
+  "private": true,
+  "nx": {
+    "targets": {
+      "e2e": {
+        "dependsOn": [
+          "^build"
+        ]
+      }
+    }
+  }
 }
