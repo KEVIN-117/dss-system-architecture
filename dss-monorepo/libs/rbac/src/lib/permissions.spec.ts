@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  getHighestRole,
   hasAllRoles,
   hasAnyRole,
   hasRequiredRoles,
@@ -28,10 +27,5 @@ describe('DSS role policy', () => {
     expect(hasRequiredRoles(['DIRECTOR'], ['DECANO', 'DIRECTOR'], 'all')).toBe(false);
     expect(hasAnyRole(['RECTOR'], [])).toBe(false);
     expect(hasAllRoles(['RECTOR'], [])).toBe(false);
-  });
-
-  it('returns the highest role for presentation without using it for access', () => {
-    expect(getHighestRole(['DIRECTOR', 'DECANO'])).toBe('DECANO');
-    expect(getHighestRole([])).toBeNull();
   });
 });

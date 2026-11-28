@@ -16,17 +16,13 @@ describe('extractDssRoles', () => {
     expect(roles).toEqual(['RECTOR']);
   });
 
-  it('maps configured realm roles to a portal instead of discarding them (IAM-014)', () => {
+  it('filters out realm roles that are not DSS roles', () => {
     const claims = {
-      realm_access: { roles: ['VICERRECTOR', 'COORDINADOR', 'offline_access'] },
+      realm_access: { roles: ['VICERRECTOR', 'COORDINADOR', 'offline_access', 'toString'] },
     };
 
     expect(extractDssRoles(claims)).toEqual([]);
-    expect(extractDssRoles(claims, { VICERRECTOR: 'RECTOR' })).toEqual(['RECTOR']);
-    // Only realm roles are mapped; without them nothing opens.
-    expect(extractDssRoles({}, { VICERRECTOR: 'RECTOR' })).toEqual([]);
-    // Inherited object keys are not role mappings.
-    expect(extractDssRoles({ realm_access: { roles: ['toString'] } }, {})).toEqual([]);
+    expect(extractDssRoles({})).toEqual([]);
   });
 });
 

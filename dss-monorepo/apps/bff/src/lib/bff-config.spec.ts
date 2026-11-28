@@ -6,7 +6,6 @@ import {
   getBffAuthConfig,
   getBffSessionConfig,
   getDwControlServiceConfig,
-  getPortalRoleMap,
   getPredictionServiceUrl,
 } from './bff-config';
 
@@ -86,7 +85,6 @@ describe('BFF server configuration', () => {
         realm: 'uatf-dss-realm',
         audience: 'uatf-auth-service',
         permissionsClientId: 'dss-permissions',
-        portalRoles: {},
       },
       oidc: {
         keycloakUrl: 'https://keycloak.example.edu/auth',
@@ -178,12 +176,7 @@ describe('BFF server configuration', () => {
     );
   });
 
-  it('maps extra realm roles to a portal and rejects unknown portals (IAM-014)', () => {
-    expect(getPortalRoleMap({})).toEqual({});
-    expect(getPortalRoleMap({ KEYCLOAK_PORTAL_ROLES: ' {"VICERRECTOR":"RECTOR"} ' })).toEqual({ VICERRECTOR: 'RECTOR' });
-    for (const invalid of ['not-json', '[]', '{"X":"ADMIN"}', '{"X":3}']) {
-      expect(() => getPortalRoleMap({ KEYCLOAK_PORTAL_ROLES: invalid })).toThrow(BffConfigurationError);
-    }
+  it('reads the permissions catalog client from the environment (IAM-014)', () => {
     expect(
       getBffAuthConfig({ ...environment, KEYCLOAK_PERMISSIONS_CLIENT_ID: 'catalog' }).keycloak.permissionsClientId,
     ).toBe('catalog');

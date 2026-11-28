@@ -9,7 +9,6 @@ El BFF es el límite servidor para OAuth/OIDC, sesión web y llamadas a auth/OLA
 | `KEYCLOAK_REALM` | Sí | Realm OIDC. |
 | `KEYCLOAK_AUDIENCE` | Sí | Audiencia requerida al validar tokens. |
 | `KEYCLOAK_PERMISSIONS_CLIENT_ID` | Opcional | Cliente catálogo cuyos roles son los permisos; default `dss-permissions` (IAM-014). |
-| `KEYCLOAK_PORTAL_ROLES` | Opcional | JSON que asigna roles nuevos del realm a un portal, por ejemplo `{"VICERRECTOR":"RECTOR"}`. Solo admite `SUPERADMIN`, `RECTOR`, `DECANO` y `DIRECTOR` como destino; un valor inválido deja el BFF sin autenticación (500). |
 | `KEYCLOAK_BFF_CLIENT_ID` | Sí | Cliente confidencial para Authorization Code callback. |
 | `KEYCLOAK_BFF_CLIENT_SECRET` | Sí, secreto | Credencial del cliente BFF. Debe coincidir con Keycloak. |
 | `KEYCLOAK_BFF_REDIRECT_URI` | Sí | Callback `/api/auth/callback` registrado exactamente en Keycloak. |

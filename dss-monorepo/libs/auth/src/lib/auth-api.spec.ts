@@ -37,11 +37,17 @@ describe('BFF session contract', () => {
     });
   });
 
+  it('drops roles outside the DSS vocabulary instead of failing', () => {
+    expect(
+      parseBffSessionResponse({ user: profile, roles: ['NOT_A_DSS_ROLE', 'DIRECTOR', 3], permissions: [] }).roles,
+    ).toEqual(['DIRECTOR']);
+  });
+
   it('rejects an invalid profile, envelope or role set', () => {
     expect(() => parseBffSessionResponse({ data: profile, roles: ['DIRECTOR'], permissions: [] })).toThrow(
       AuthProfileError,
     );
-    expect(() => parseBffSessionResponse({ user: profile, roles: ['NOT_A_DSS_ROLE'], permissions: [] })).toThrow(
+    expect(() => parseBffSessionResponse({ user: profile, roles: 'DIRECTOR', permissions: [] })).toThrow(
       AuthProfileError,
     );
     expect(() => parseBffSessionResponse({ user: { ...profile, academicContexts: [{}] }, roles: [], permissions: [] })).toThrow(

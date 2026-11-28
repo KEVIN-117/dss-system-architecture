@@ -89,7 +89,6 @@ describe('BFF authentication guard', () => {
       realm: 'uatf-dss-realm',
       audience: 'uatf-auth-service',
       permissionsClientId: 'dss-permissions',
-      portalRoles: {},
     });
     expect(fetchUserProfile).toHaveBeenCalledWith(
       'http://auth-service:8000',

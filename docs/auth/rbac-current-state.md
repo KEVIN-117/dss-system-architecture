@@ -7,7 +7,7 @@
 ## Resumen
 
 - **Keycloak** (realm `uatf-dss-realm`) sigue siendo la fuente de verdad de usuarios, roles, permisos y clientes, pero **ya no hace falta abrir su consola**: todo se administra desde el admin-portal.
-- **Permiso** = rol del cliente catálogo `dss-permissions`, nombrado `recurso:acción`. **Rol** = rol del realm que agrupa permisos y abre un portal. **Usuario** = recibe roles y, para excepciones, permisos sueltos.
+- **Permiso** = rol del cliente catálogo `dss-permissions`, nombrado `recurso:acción`. **Rol** = rol del realm que agrupa permisos; la entrada a una aplicación es el permiso `portal:*` que agrupa, no el rol. **Usuario** = recibe roles y, para excepciones, permisos sueltos.
 - **auth-service** administra Keycloak con la Admin REST API (cuenta de servicio `uatf-auth-service`), guarda el contexto académico y la auditoría (`admin_audit_log`).
 - **Todos los servicios** (BFF, auth-service, olap-service, dw-control-service, prediction-service) autorizan con los permisos de `resource_access.dss-permissions.roles`. Los roles de cliente antiguos y los flags de convivencia se retiraron en IAM-019.
 
@@ -50,7 +50,7 @@ Un permiso nuevo se crea desde el admin-portal (**Permisos**) y llega al token s
 
 ### 1.2 Roles del realm
 
-| Rol | Portal | Permisos (compuestos) |
+| Rol | Aplicación (`portal:*`) | Permisos (compuestos) |
 |---|---|---|
 | `DIRECTOR` | director | `portal:director`, `analytics:read`, `analytics:career`, `prediction:forecast:read` |
 | `DECANO` | decano | `portal:decano` + analítica de DIRECTOR + `analytics:faculty`, `pipelines:read` |
@@ -78,8 +78,8 @@ Los clientes del sistema son de solo lectura en el admin-portal (**Aplicaciones*
 
 ### 1.4 Cómo llegan al JWT
 
-- `realm_access.roles`: roles del realm (deciden el portal).
-- `resource_access.dss-permissions.roles`: permisos (deciden qué se puede hacer).
+- `realm_access.roles`: roles del realm (solo los cuatro roles del sistema se reconocen como roles DSS; no deciden la entrada a las aplicaciones).
+- `resource_access.dss-permissions.roles`: permisos (deciden a qué aplicación se entra, con `portal:*`, y qué se puede hacer).
 - El contexto académico (facultad/carrera) **no** va en el token: auth-service lo devuelve en `/auth/me` (D2).
 - No se usan grupos, Authorization Services ni FGAP (D3).
 
@@ -123,7 +123,7 @@ El filtro por facultad/carrera de OLAP se aplica en el BFF; el backstop en Saiku
 ## 4. Frontend y BFF (`dss-monorepo`)
 
 - **Sesión**: OIDC Authorization Code + PKCE con `dss-bff` (`libs/connectors/auth-connector`), tokens cifrados en la cookie HttpOnly `dss_session`.
-- **Lectura del token** (`jwt-verifier.ts`): roles de portal solo desde `realm_access.roles` (más `KEYCLOAK_PORTAL_ROLES`, que mapea roles nuevos a un portal, IAM-014); permisos solo desde `dss-permissions`.
+- **Lectura del token** (`jwt-verifier.ts`): roles DSS solo desde `realm_access.roles` (los roles desconocidos se descartan); permisos solo desde `dss-permissions`.
 - **Autorización en el BFF** (`apps/bff/src/app/api/_lib/auth-guard.ts`): `requirePermissions` con los permisos del token. Las rutas de administración, DW, OLAP admin, IAM y predicción exigen su permiso; la analítica exige `analytics:read` y aplica el alcance académico.
 - **IAM en el BFF**: `/api/admin/iam/[...path]` reenvía a auth-service según la tabla `iam-operations.ts`, que fija método, ruta, validación del cuerpo y permiso de cada operación (IAM-015).
 - **Admin-portal**: cada sección se abre con su permiso (`ADMIN_PERMISSIONS` en `AdminPortalLayout.tsx`): Usuarios (`iam:users:read`), Roles/Permisos/Matriz (`iam:roles:read`), Aplicaciones (`iam:clients:read`), Auditoría (`iam:audit:read`), Cierres (`dw:closure:*`), Ejecuciones ETL (`dw:etl-monitor:read`), OLAP (`olap:admin`) y ML (`prediction:train`). La guía de uso está en `apps/docs-portal/src/content/guia-portal-administracion.mdx`.
@@ -135,6 +135,6 @@ El filtro por facultad/carrera de OLAP se aplica en el BFF; el backstop en Saiku
 
 ## 5. Qué queda fijo en el código
 
-1. `DSSRole` (los cuatro roles de portal) y su jerarquía (`libs/shared/rbac-server/src/permissions.ts`), y el enum `RoleType` de auth-service, que solo lista los roles del sistema (no borrables) y ya no decide las reglas de contexto académico (esas salen de los permisos `analytics:*`). Un rol nuevo **no** necesita código si se mapea a un portal con `KEYCLOAK_PORTAL_ROLES`; un portal nuevo sí.
+1. `DSSRole` (los cuatro roles de portal) y su jerarquía (`libs/shared/rbac-server/src/permissions.ts`), y el enum `RoleType` de auth-service, que solo lista los roles del sistema (no borrables) y ya no decide las reglas de contexto académico (esas salen de los permisos `analytics:*`). Un rol se crea en **Roles** con su **Aplicación** y no necesita código; una aplicación nueva sí lo necesita (`DSS_APPS`, su `portal:*` y la propia app).
 2. Qué permiso exige cada endpoint: está en el código de cada servicio (y en `iam-operations.ts` para IAM), como corresponde. Lo que cambia sin desplegar es **quién** tiene cada permiso.
 3. Las apps controlan el acceso a las pantallas en el navegador; los datos los protege siempre el BFF y cada servicio.

@@ -95,7 +95,7 @@ Este servicio implementa las reglas de negocio de la UATF para garantizar la pri
 
 ## Directorio administrativo de usuarios
 
-Las rutas de administración requieren un JWT válido con autoridad `ROLE_SUPERADMIN`:
+Las rutas de administración requieren un JWT válido con el permiso `iam:users:read` (`iam:users:write` para asignar contextos académicos):
 
 - `GET /admin/users`: listado paginado (por defecto `page=0`, `size=20`; máximo `size=100`). Admite `q` (búsqueda parcial por usuario, correo, nombre o apellido), `active`, `role`, `facultyId` y `careerId` (código de tres caracteres). La ordenación es estable por username y UUID local.
 - `GET /admin/users/{userId}`: detalle por UUID local.

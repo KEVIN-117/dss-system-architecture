@@ -20,11 +20,6 @@ export interface KeycloakJwtVerificationOptions {
   audience: string;
   /** Catalog client whose roles are the permissions (`dss-permissions`, IAM-014). */
   permissionsClientId?: string;
-  /**
-   * Realm roles that open a portal besides the four known ones, as `{ role: portalRole }`
-   * (for example `{ "VICERRECTOR": "RECTOR" }`). New roles are mapped, not discarded.
-   */
-  portalRoles?: Readonly<Record<string, DSSRole>>;
   /** Keycloak uses RS256 by default; override only when the realm is configured differently. */
   algorithms?: readonly JWSAlgorithm[];
 }
@@ -76,7 +71,7 @@ export async function verifyKeycloakJwt(
 
     return {
       claims,
-      roles: extractDssRoles(claims, options.portalRoles),
+      roles: extractDssRoles(claims),
       permissions: extractPermissions(
         claims,
         options.permissionsClientId ?? DEFAULT_PERMISSIONS_CLIENT_ID,
@@ -122,20 +117,13 @@ export async function verifyKeycloakIdToken(
 export const DEFAULT_PERMISSIONS_CLIENT_ID = 'dss-permissions';
 
 /**
- * Portal roles of the token: the known DSS roles among realm roles, plus realm roles mapped to a portal
- * role through `portalRoles`. Client roles never open a portal (the legacy `uatf-auth-service` roles
- * were retired in IAM-019).
+ * DSS roles of the token: the known DSS roles among realm roles. Client roles are ignored (the legacy
+ * `uatf-auth-service` roles were retired in IAM-019).
  */
 export function extractDssRoles(
   claims: Pick<KeycloakTokenClaims, 'realm_access'>,
-  portalRoles: Readonly<Record<string, DSSRole>> = {},
 ): DSSRole[] {
-  const realmRoles = claims.realm_access?.roles ?? [];
-  const mapped = realmRoles.flatMap((role) =>
-    Object.prototype.hasOwnProperty.call(portalRoles, role) ? [portalRoles[role]] : [],
-  );
-
-  return [...new Set([...realmRoles, ...mapped])].filter(isDSSRole);
+  return [...new Set(claims.realm_access?.roles ?? [])].filter(isDSSRole);
 }
 
 /** `resource_access.<permissionsClientId>.roles`; roles of any other client are not permissions. */
