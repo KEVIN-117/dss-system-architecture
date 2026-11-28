@@ -4,27 +4,36 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 
 import { useAuth } from '@dss-monorepo/auth';
-import { getHighestRole } from '@dss-monorepo/rbac';
+import { appsForPermissions } from '@dss-monorepo/auth-models';
 import { AccessDenied } from '@dss-monorepo/design-system';
 
-import { GatewayEyebrow, GatewayScene, type GatewayTone } from './GatewayScene';
+import { AppSelector, type AppChoice } from './AppSelector';
+import {
+  ArrowIcon,
+  GatewayEyebrow,
+  GatewayScene,
+  SCENE_IMAGE_LIST,
+  SCENE_IMAGES,
+  type GatewayTone,
+  type SceneState,
+} from './GatewayScene';
+import { GatewaySteps, type GatewayStep } from './GatewaySteps';
 import {
   currentPortalReturnTo,
-  pickPortalDestination,
   PORTAL_URLS,
-  type PortalRole,
+  type PortalApp,
   type PortalUrls,
 } from './portal-return';
 
-/** Resolves only absolute HTTP(S) destinations configured for a DSS role. */
+/** Resolves only absolute HTTP(S) destinations configured for a DSS app. */
 export function resolvePortalUrl(
-  role: PortalRole | null,
+  app: PortalApp | null,
   portalUrls: PortalUrls = PORTAL_URLS,
 ): string | null {
-  if (!role || !portalUrls[role]) return null;
+  if (!app || !portalUrls[app]) return null;
 
   try {
-    const target = new URL(portalUrls[role] as string);
+    const target = new URL(portalUrls[app] as string);
     return ['http:', 'https:'].includes(target.protocol)
       ? target.toString()
       : null;
@@ -33,52 +42,56 @@ export function resolvePortalUrl(
   }
 }
 
+/**
+ * Entry is decided by the `portal:*` permissions (IAM-024): no app denies
+ * access, one redirects, several let the user choose.
+ */
 export function TrafficRouter() {
-  const { isAuthenticated, isInitialized, isLoading, user, error } = useAuth();
+  const { isAuthenticated, isInitialized, isLoading, user, error, permissions } =
+    useAuth();
   const [routingError, setRoutingError] = useState<string | null>(null);
-  const highestRole = useMemo(
-    () => getHighestRole(user?.roles ?? []),
-    [user?.roles],
+  const apps = useMemo(
+    () => appsForPermissions(permissions ?? []),
+    [permissions],
   );
-  const configuredTargetUrl = highestRole
-    ? PORTAL_URLS[highestRole]
-    : undefined;
-  const targetUrl = resolvePortalUrl(highestRole);
+  // A deep link is honoured only when it belongs to an app the user can open.
+  const returnTo = useMemo(
+    () =>
+      currentPortalReturnTo(
+        PORTAL_URLS,
+        apps.map((app) => app.id),
+      ),
+    [apps],
+  );
+  const singleApp = apps.length === 1 ? apps[0] : null;
+  const configuredTargetUrl = singleApp ? PORTAL_URLS[singleApp.id] : undefined;
+  const targetUrl = resolvePortalUrl(singleApp?.id ?? null);
+  const ready = !isLoading && isInitialized && isAuthenticated && !!user;
 
   useEffect(() => {
-    if (
-      isLoading ||
-      !isInitialized ||
-      !isAuthenticated ||
-      !user ||
-      !highestRole
-    ) {
+    if (!ready || apps.length === 0) return;
+
+    if (returnTo) {
+      window.location.replace(returnTo);
       return;
     }
 
+    if (!singleApp) return;
+
     if (!configuredTargetUrl) {
-      setRoutingError(`No hay una URL configurada para el rol ${highestRole}.`);
+      setRoutingError(
+        `No hay una URL configurada para la aplicación ${singleApp.label}.`,
+      );
       return;
     }
 
     if (!targetUrl) {
-      setRoutingError('La URL del portal asignado no es válida.');
+      setRoutingError('La URL de la aplicación asignada no es válida.');
       return;
     }
 
-    // Reopen the page the user asked for when it belongs to their portal.
-    window.location.replace(
-      pickPortalDestination(targetUrl, currentPortalReturnTo()),
-    );
-  }, [
-    configuredTargetUrl,
-    highestRole,
-    isAuthenticated,
-    isInitialized,
-    isLoading,
-    targetUrl,
-    user,
-  ]);
+    window.location.replace(targetUrl);
+  }, [apps, configuredTargetUrl, ready, returnTo, singleApp, targetUrl]);
 
   if (isLoading || !isInitialized) {
     return (
@@ -111,7 +124,7 @@ export function TrafficRouter() {
     );
   }
 
-  if (!highestRole) {
+  if (apps.length === 0) {
     return (
       <AccessDenied portalName="del ecosistema DSS" logoutHref={logoutUrl()} />
     );
@@ -128,13 +141,22 @@ export function TrafficRouter() {
     );
   }
 
+  if (apps.length > 1 && !returnTo) {
+    const choices: AppChoice[] = apps.map((app) => ({
+      id: app.id,
+      label: app.label,
+      url: resolvePortalUrl(app.id),
+    }));
+    return <AppSelector choices={choices} logoutHref={logoutUrl()} />;
+  }
+
   return (
     <StatusMessage
       tone="working"
       step="portal"
       progress
       title="Redirigiendo"
-      detail={`Abriendo el portal de ${highestRole.toLowerCase()}…`}
+      detail={`Abriendo ${singleApp?.label.toLowerCase() ?? 'tu aplicación'}…`}
     />
   );
 }
@@ -146,50 +168,9 @@ function logoutUrl(): string | undefined {
     : undefined;
 }
 
-const GATEWAY_STEPS = [
-  { id: 'session', label: 'Sesión' },
-  { id: 'role', label: 'Rol' },
-  { id: 'portal', label: 'Portal' },
-] as const;
-
-type GatewayStep = (typeof GATEWAY_STEPS)[number]['id'];
-type StepState = 'done' | 'active' | 'error' | 'pending';
-
-const STEP_STATE_LABEL: Record<StepState, string> = {
-  done: 'completado',
-  active: 'en curso',
-  error: 'con error',
-  pending: 'pendiente',
-};
-
-/**
- * Scene shown behind the panel: the traveler waits at the portal while the
- * session resolves, walks through it once the portal is known, and finds it
- * cracked when routing fails. `active` steps keep the waiting scene.
- */
-type SceneState = Exclude<StepState, 'active'>;
-
-const SCENE_IMAGES: Record<SceneState, string> = {
-  pending: '/images/gateway-pending.webp',
-  done: '/images/gateway-done.webp',
-  error: '/images/gateway-error.webp',
-};
-
-const SCENE_IMAGE_LIST = Object.values(SCENE_IMAGES);
-
-function stepState(
-  index: number,
-  currentIndex: number,
-  tone: GatewayTone,
-): StepState {
-  if (index < currentIndex) return 'done';
-  if (index > currentIndex) return 'pending';
-  return tone === 'error' ? 'error' : 'active';
-}
-
 /**
  * Frosted-glass status panel floating over the portal scene. The step rail
- * mirrors the real routing sequence: session → highest role → portal.
+ * mirrors the real routing sequence: session → permissions → portal.
  */
 function StatusMessage({
   title,
@@ -206,7 +187,6 @@ function StatusMessage({
   step: GatewayStep;
   progress?: boolean;
 }) {
-  const currentIndex = GATEWAY_STEPS.findIndex((item) => item.id === step);
   const isError = tone === 'error';
   const scene: SceneState = isError ? 'error' : progress ? 'done' : 'pending';
 
@@ -234,37 +214,7 @@ function StatusMessage({
         </p>
       </div>
 
-      <ol
-        className="relative mt-8 flex items-center gap-2"
-        aria-label="Progreso del acceso"
-      >
-        {GATEWAY_STEPS.map((item, index) => {
-          const state = stepState(index, currentIndex, tone);
-          const labelColor =
-            state === 'pending'
-              ? 'text-white/35'
-              : state === 'error'
-                ? 'text-red-300'
-                : 'text-white/85';
-          return (
-            <li key={item.id} className="flex flex-1 items-center gap-2">
-              <StepDot state={state} />
-              <span
-                className={`text-xs font-medium transition-colors duration-500 ${labelColor}`}
-              >
-                {item.label}
-                <span className="sr-only"> ({STEP_STATE_LABEL[state]})</span>
-              </span>
-              {index < GATEWAY_STEPS.length - 1 ? (
-                <span
-                  aria-hidden="true"
-                  className={`h-px flex-1 transition-colors duration-500 ${index < currentIndex ? 'bg-linear-to-r from-dss-cyan-400/80 to-dss-blue-500/60' : 'bg-white/10'}`}
-                />
-              ) : null}
-            </li>
-          );
-        })}
-      </ol>
+      <GatewaySteps step={step} tone={tone} />
 
       {progress ? (
         <div
@@ -322,74 +272,5 @@ function StatusEmblem({ tone }: { tone: GatewayTone }) {
       />
       <span className="size-2 rounded-full bg-dss-cyan-400 shadow-[0_0_12px] shadow-dss-cyan-400" />
     </span>
-  );
-}
-
-function StepDot({ state }: { state: StepState }) {
-  if (state === 'done') {
-    return (
-      <span
-        aria-hidden="true"
-        className="grid size-5 shrink-0 place-items-center rounded-full bg-dss-cyan-400/20 text-dss-cyan-400 ring-1 ring-dss-cyan-400/50"
-      >
-        <svg
-          viewBox="0 0 16 16"
-          className="size-3"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="m3.5 8.5 3 3 6-7" />
-        </svg>
-      </span>
-    );
-  }
-  if (state === 'active') {
-    return (
-      <span
-        aria-hidden="true"
-        className="relative grid size-5 shrink-0 place-items-center"
-      >
-        <span className="absolute inset-0 animate-ping rounded-full bg-dss-cyan-400/40" />
-        <span className="size-2.5 rounded-full bg-dss-cyan-400 shadow-[0_0_10px] shadow-dss-cyan-400" />
-      </span>
-    );
-  }
-  if (state === 'error') {
-    return (
-      <span
-        aria-hidden="true"
-        className="grid size-5 shrink-0 place-items-center rounded-full bg-dss-red-500/20 ring-1 ring-dss-red-500/60"
-      >
-        <span className="size-2 rounded-full bg-red-400" />
-      </span>
-    );
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className="grid size-5 shrink-0 place-items-center rounded-full ring-1 ring-white/15"
-    >
-      <span className="size-1.5 rounded-full bg-white/25" />
-    </span>
-  );
-}
-
-function ArrowIcon() {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      className="size-4"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M3 8h10M9 4l4 4-4 4" />
-    </svg>
   );
 }

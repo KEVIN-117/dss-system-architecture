@@ -183,6 +183,7 @@
       "version": "0.0.1",
       "dependencies": {
         "@dss-monorepo/auth": "workspace:*",
+        "@dss-monorepo/auth-models": "workspace:*",
         "@dss-monorepo/design-system": "workspace:*",
         "@dss-monorepo/rbac": "workspace:*",
         "@phosphor-icons/react": "^2.1.10",
@@ -205,6 +206,7 @@
       "dependencies": {
         "@dss-monorepo/academic-analytics": "workspace:*",
         "@dss-monorepo/auth": "workspace:*",
+        "@dss-monorepo/auth-models": "workspace:*",
         "@dss-monorepo/charts": "workspace:*",
         "@dss-monorepo/design-system": "workspace:*",
         "@dss-monorepo/olap-connector": "workspace:*",

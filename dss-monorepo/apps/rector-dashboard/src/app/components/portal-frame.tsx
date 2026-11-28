@@ -12,7 +12,7 @@ import {
   Loader,
   type NavigationGroup,
 } from '@dss-monorepo/design-system/portal';
-import { RoleGuard } from '@dss-monorepo/rbac';
+import { Can } from '@dss-monorepo/rbac';
 import { LayoutDashboard, Database, BrainCircuit, TrendingUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
@@ -96,8 +96,8 @@ function PortalFrameContent({ children }: { children: ReactNode }) {
         />
       }
     >
-      <RoleGuard
-        rolesAllowed={['RECTOR']}
+      <Can
+        permission="portal:rector"
         fallback={
           <AccessDenied
             portalName="Rectoría"
@@ -135,7 +135,7 @@ function PortalFrameContent({ children }: { children: ReactNode }) {
         >
           {children}
         </DashboardTemplate>
-      </RoleGuard>
+      </Can>
     </ProtectedRoute>
   );
 }

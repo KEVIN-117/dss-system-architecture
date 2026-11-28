@@ -73,7 +73,7 @@ test('forwards the portal login route and callback errors to the landing', async
 test('shows access denied to an authenticated user without the director role', async ({
   page,
 }) => {
-  await mockSession(page, 'http://localhost:3003', ['SUPERADMIN']);
+  await mockSession(page, 'http://localhost:3003', ['SUPERADMIN'], ['portal:admin']);
   await page.goto('/');
 
   await expect(
@@ -84,7 +84,7 @@ test('shows access denied to an authenticated user without the director role', a
 });
 
 test('integrates OLAP into the portal sidebar', async ({ page }) => {
-  await mockSession(page, 'http://localhost:3003', ['DIRECTOR']);
+  await mockSession(page, 'http://localhost:3003', ['DIRECTOR'], ['portal:director']);
   await page.goto('/');
   await page.getByRole('link', { name: 'Espacio de análisis OLAP' }).click();
   await expect(page).toHaveURL(/\/analisis-olap$/);
@@ -108,7 +108,7 @@ test('integrates OLAP into the portal sidebar', async ({ page }) => {
 
 test('opens the OLAP explorer on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockSession(page, 'http://localhost:3003', ['DIRECTOR']);
+  await mockSession(page, 'http://localhost:3003', ['DIRECTOR'], ['portal:director']);
   await page.goto('/analisis-olap');
   await page.getByRole('button', { name: 'Explorar cubos' }).click();
   await expect(
@@ -119,7 +119,7 @@ test('opens the OLAP explorer on mobile', async ({ page }) => {
 });
 
 test('rejects another role on the OLAP route', async ({ page }) => {
-  await mockSession(page, 'http://localhost:3003', ['SUPERADMIN']);
+  await mockSession(page, 'http://localhost:3003', ['SUPERADMIN'], ['portal:admin']);
   await page.goto('/analisis-olap');
   await expect(
     page.getByRole('heading', { name: 'Acceso no autorizado' }),
@@ -130,6 +130,7 @@ async function mockSession(
   page: import('@playwright/test').Page,
   origin: string,
   roles: string[],
+  permissions: string[] = [],
 ) {
   await page.unroute('**/api/auth/**').catch(() => undefined);
   // The idle-session heartbeat refreshes the BFF session on page load; without
@@ -192,7 +193,7 @@ async function mockSession(
           academicContexts: [],
         },
         roles,
-        permissions: [],
+        permissions,
       }),
     });
   });

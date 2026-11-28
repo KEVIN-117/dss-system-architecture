@@ -91,7 +91,7 @@ async function mockBff(page: Page, origin: string, permissions: string[]): Promi
       idleTimeoutSeconds: 1800,
     }));
   await page.route('**/api/auth/me', (route) =>
-    answer(route, origin, 200, { user: ADMIN, roles: ['SUPERADMIN'], permissions }));
+    answer(route, origin, 200, { user: ADMIN, roles: ['SUPERADMIN'], permissions: ['portal:admin', ...permissions] }));
   await page.route('**/api/admin/iam/permissions', async (route) => {
     if (route.request().method() === 'POST') {
       state.createdPermission = route.request().postDataJSON() as Record<string, unknown>;

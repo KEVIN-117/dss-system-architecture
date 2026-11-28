@@ -234,6 +234,12 @@ export function AdminPortalLayout({
       ),
     ]),
   ];
+  const accessDenied = (
+    <AccessDenied
+      portalName="de administración"
+      logoutHref={`${process.env.NEXT_PUBLIC_BFF_URL}/api/auth/logout`}
+    />
+  );
   return (
     <ProtectedRoute
       loadingFallback={
@@ -249,33 +255,28 @@ export function AdminPortalLayout({
         />
       }
     >
-      <Can
-        permissions={access}
-        fallback={
-          <AccessDenied
-            portalName="de administración"
-            logoutHref={`${process.env.NEXT_PUBLIC_BFF_URL}/api/auth/logout`}
-          />
-        }
-      >
-        <DashboardTemplate
-          sidebarTitle="Administración DSS"
-          navGroups={navGroups}
-          surfaceMaterial="frosted"
-          user={
-            user
-              ? {
-                  name: `${user.firstName} ${user.lastName}`,
-                  email: user.email,
-                }
-              : undefined
-          }
-          onDisconnect={logout}
-          onNavigate={(href) => navigatePortal(href, router.push)}
-          headerContext={<EtlRunningIndicator enabled={canEtl} />}
-        >
-          {children}
-        </DashboardTemplate>
+      {/* IAM-024: entry needs portal:admin in addition to the page's own permission(s). */}
+      <Can permission="portal:admin" fallback={accessDenied}>
+        <Can permissions={access} fallback={accessDenied}>
+          <DashboardTemplate
+            sidebarTitle="Administración DSS"
+            navGroups={navGroups}
+            surfaceMaterial="frosted"
+            user={
+              user
+                ? {
+                    name: `${user.firstName} ${user.lastName}`,
+                    email: user.email,
+                  }
+                : undefined
+            }
+            onDisconnect={logout}
+            onNavigate={(href) => navigatePortal(href, router.push)}
+            headerContext={<EtlRunningIndicator enabled={canEtl} />}
+          >
+            {children}
+          </DashboardTemplate>
+        </Can>
       </Can>
     </ProtectedRoute>
   );

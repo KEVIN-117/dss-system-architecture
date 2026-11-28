@@ -6,15 +6,19 @@
  * parameter cannot be used as an open redirect.
  */
 
+/**
+ * Literal `process.env.NEXT_PUBLIC_*` reads: Next.js only inlines those, so
+ * `DSS_APPS.urlEnv` cannot be used to look the variable up by name.
+ */
 export const PORTAL_URLS = {
-  SUPERADMIN: process.env.NEXT_PUBLIC_ADMIN_PORTAL_URL,
-  RECTOR: process.env.NEXT_PUBLIC_RECTOR_DASHBOARD_URL,
-  DECANO: process.env.NEXT_PUBLIC_DECANO_DASHBOARD_URL,
-  DIRECTOR: process.env.NEXT_PUBLIC_DIRECTOR_DASHBOARD_URL,
+  admin: process.env.NEXT_PUBLIC_ADMIN_PORTAL_URL,
+  rector: process.env.NEXT_PUBLIC_RECTOR_DASHBOARD_URL,
+  decano: process.env.NEXT_PUBLIC_DECANO_DASHBOARD_URL,
+  director: process.env.NEXT_PUBLIC_DIRECTOR_DASHBOARD_URL,
 } as const;
 
-export type PortalRole = keyof typeof PORTAL_URLS;
-export type PortalUrls = Partial<Record<PortalRole, string | undefined>>;
+export type PortalApp = keyof typeof PORTAL_URLS;
+export type PortalUrls = Partial<Record<PortalApp, string | undefined>>;
 
 function httpOrigin(value: string | undefined): string | null {
   if (!value) return null;
@@ -29,30 +33,21 @@ function httpOrigin(value: string | undefined): string | null {
 /**
  * Returns `returnTo` as an absolute URL when it points at one of the
  * configured portals; anything else (relative paths, other hosts, other
- * schemes) is dropped.
+ * schemes) is dropped. With `allowedApps`, only the origins of those apps are
+ * accepted, so a deep link into an app the user cannot open is ignored.
  */
 export function resolvePortalReturnTo(
   returnTo: string | null | undefined,
   portalUrls: PortalUrls = PORTAL_URLS,
+  allowedApps?: readonly PortalApp[],
 ): string | null {
   const origin = httpOrigin(returnTo ?? undefined);
   if (!origin || !returnTo) return null;
 
-  const allowed = Object.values(portalUrls).map(httpOrigin);
+  const allowed = (Object.keys(portalUrls) as PortalApp[])
+    .filter((app) => !allowedApps || allowedApps.includes(app))
+    .map((app) => httpOrigin(portalUrls[app]));
   return allowed.includes(origin) ? new URL(returnTo).toString() : null;
-}
-
-/**
- * Chooses where a signed-in user lands: the requested page when it belongs to
- * the portal of their role, otherwise that portal's home. A deep link into a
- * portal the user cannot open would only end on an access-denied screen.
- */
-export function pickPortalDestination(
-  portalUrl: string,
-  returnTo: string | null,
-): string {
-  if (!returnTo) return portalUrl;
-  return httpOrigin(returnTo) === httpOrigin(portalUrl) ? returnTo : portalUrl;
 }
 
 /** Same-origin `/auth/callback` path that carries a validated `returnTo`. */
@@ -70,6 +65,7 @@ export function authCallbackPath(returnTo: string | null): string {
 export function portalReturnToFromLocation(
   location: Pick<Location, 'origin' | 'search'>,
   portalUrls: PortalUrls = PORTAL_URLS,
+  allowedApps?: readonly PortalApp[],
 ): string | null {
   let requested = new URLSearchParams(location.search).get('returnTo');
   try {
@@ -83,13 +79,14 @@ export function portalReturnToFromLocation(
   } catch {
     return null;
   }
-  return resolvePortalReturnTo(requested, portalUrls);
+  return resolvePortalReturnTo(requested, portalUrls, allowedApps);
 }
 
 /** Reads and validates `?returnTo=` from the current browser location. */
 export function currentPortalReturnTo(
   portalUrls: PortalUrls = PORTAL_URLS,
+  allowedApps?: readonly PortalApp[],
 ): string | null {
   if (typeof window === 'undefined') return null;
-  return portalReturnToFromLocation(window.location, portalUrls);
+  return portalReturnToFromLocation(window.location, portalUrls, allowedApps);
 }

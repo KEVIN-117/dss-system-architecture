@@ -26,6 +26,11 @@ export function dssAppById(id: string | null | undefined): DssApp | undefined {
   return DSS_APPS.find((app) => app.id === id);
 }
 
+/** Applications a session may enter: those whose `portal:*` permission it holds, in `DSS_APPS` order. */
+export function appsForPermissions(permissions: readonly string[]): DssApp[] {
+  return DSS_APPS.filter((app) => permissions.includes(app.permission));
+}
+
 /** Whether a permission is an application access permission (`portal:*`), known or not. */
 export function isPortalPermission(permission: string): boolean {
   return permission.startsWith(PORTAL_PERMISSION_PREFIX);

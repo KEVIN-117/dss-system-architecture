@@ -58,7 +58,7 @@ async function mockBff(page: Page, origin: string, permissions: string[]): Promi
       idleTimeoutSeconds: 1800,
     }));
   await page.route('**/api/auth/me', (route) =>
-    answer(route, origin, 200, { user: ADMIN, roles: ['SUPERADMIN'], permissions }));
+    answer(route, origin, 200, { user: ADMIN, roles: ['SUPERADMIN'], permissions: ['portal:admin', ...permissions] }));
   await page.route('**/api/admin/academic-catalog', (route) =>
     answer(route, origin, 200, { faculties: [], careers: [] }));
   await page.route('**/api/admin/users?*', (route) =>

@@ -2,14 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   authCallbackPath,
-  pickPortalDestination,
   portalReturnToFromLocation,
   resolvePortalReturnTo,
 } from '../src/components/auth/portal-return';
 
 const portals = {
-  RECTOR: 'http://localhost:3004/',
-  DECANO: 'http://localhost:3002/',
+  rector: 'http://localhost:3004/',
+  decano: 'http://localhost:3002/',
 };
 
 describe('resolvePortalReturnTo', () => {
@@ -30,26 +29,17 @@ describe('resolvePortalReturnTo', () => {
   });
 });
 
-describe('pickPortalDestination', () => {
-  it('reopens the requested page inside the user portal', () => {
+describe('resolvePortalReturnTo with allowed apps', () => {
+  it('accepts a returnTo only when its origin belongs to one of the allowed apps', () => {
     expect(
-      pickPortalDestination(
-        'http://localhost:3002/',
-        'http://localhost:3002/reportes/admision/sexo',
-      ),
-    ).toBe('http://localhost:3002/reportes/admision/sexo');
-  });
-
-  it('falls back to the portal home for another portal or no deep link', () => {
+      resolvePortalReturnTo('http://localhost:3002/reportes', portals, ['decano']),
+    ).toBe('http://localhost:3002/reportes');
     expect(
-      pickPortalDestination(
-        'http://localhost:3004/',
-        'http://localhost:3002/reportes',
-      ),
-    ).toBe('http://localhost:3004/');
-    expect(pickPortalDestination('http://localhost:3004/', null)).toBe(
-      'http://localhost:3004/',
-    );
+      resolvePortalReturnTo('http://localhost:3002/reportes', portals, ['rector']),
+    ).toBeNull();
+    expect(
+      resolvePortalReturnTo('http://localhost:3002/reportes', portals, []),
+    ).toBeNull();
   });
 });
 
@@ -69,6 +59,14 @@ describe('portalReturnToFromLocation', () => {
     expect(portalReturnToFromLocation({ origin, search }, portals)).toBe(
       'http://localhost:3002/reportes',
     );
+  });
+});
+
+describe('portalReturnToFromLocation with allowed apps', () => {
+  it('ignores a returnTo into an app the user cannot open', () => {
+    const origin = 'http://localhost:3000';
+    const search = `?returnTo=${encodeURIComponent('http://localhost:3002/reportes')}`;
+    expect(portalReturnToFromLocation({ origin, search }, portals, ['rector'])).toBeNull();
   });
 });
 

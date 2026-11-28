@@ -66,7 +66,7 @@ afterEach(() => vi.clearAllMocks());
 /** IAM-014: the admin portal follows token permissions, not the SUPERADMIN role. */
 describe('AdminPortalLayout', () => {
   it('shows only the sections the permissions open', () => {
-    useAuth.mockReturnValue(session([], ['iam:users:read']));
+    useAuth.mockReturnValue(session([], ['portal:admin', 'iam:users:read']));
     render(<AdminPortalLayout><p>contenido</p></AdminPortalLayout>);
 
     expect(screen.getByText('contenido')).toBeTruthy();
@@ -78,7 +78,7 @@ describe('AdminPortalLayout', () => {
   });
 
   it('opens roles, permissions and the matrix with iam:roles:read alone', () => {
-    useAuth.mockReturnValue(session([], ['iam:roles:read']));
+    useAuth.mockReturnValue(session([], ['portal:admin', 'iam:roles:read']));
     render(<AdminPortalLayout access={ADMIN_PERMISSIONS.roles}><p>roles</p></AdminPortalLayout>);
 
     expect(screen.getByText('roles')).toBeTruthy();
@@ -89,7 +89,7 @@ describe('AdminPortalLayout', () => {
   });
 
   it('shows applications and audit only with their own permissions', () => {
-    useAuth.mockReturnValue(session([], ['iam:audit:read']));
+    useAuth.mockReturnValue(session([], ['portal:admin', 'iam:audit:read']));
     render(<AdminPortalLayout access={ADMIN_PERMISSIONS.audit}><p>auditoría</p></AdminPortalLayout>);
 
     expect(screen.getByText('auditoría')).toBeTruthy();
@@ -99,7 +99,7 @@ describe('AdminPortalLayout', () => {
   });
 
   it('denies a page to SUPERADMIN when the token lacks its permission', () => {
-    useAuth.mockReturnValue(session(['SUPERADMIN'], ['iam:users:read']));
+    useAuth.mockReturnValue(session(['SUPERADMIN'], ['portal:admin', 'iam:users:read']));
     render(<AdminPortalLayout access={ADMIN_PERMISSIONS.ml}><p>modelos</p></AdminPortalLayout>);
 
     expect(screen.getByText('Acceso restringido')).toBeTruthy();
@@ -107,7 +107,7 @@ describe('AdminPortalLayout', () => {
   });
 
   it('opens a page with its permission even without any portal role', () => {
-    useAuth.mockReturnValue(session([], ['prediction:train']));
+    useAuth.mockReturnValue(session([], ['portal:admin', 'prediction:train']));
     render(<AdminPortalLayout access={ADMIN_PERMISSIONS.ml}><p>modelos</p></AdminPortalLayout>);
 
     expect(screen.getByText('modelos')).toBeTruthy();
@@ -119,7 +119,7 @@ describe('AdminPortalLayout', () => {
   });
 
   it('opens DW pages with their dw:* permissions only (IAM-019)', () => {
-    useAuth.mockReturnValue(session([], ['dw:etl-monitor:read']));
+    useAuth.mockReturnValue(session([], ['portal:admin', 'dw:etl-monitor:read']));
     const { unmount } = render(<AdminPortalLayout access={ADMIN_PERMISSIONS.etl}><p>ejecuciones</p></AdminPortalLayout>);
 
     expect(screen.getByText('ejecuciones')).toBeTruthy();
@@ -132,14 +132,35 @@ describe('AdminPortalLayout', () => {
     unmount();
 
     // Without the permission the page is denied: the retired DW_* roles no longer exist to fall back on.
-    useAuth.mockReturnValue(session(['SUPERADMIN'], ['iam:users:read']));
+    useAuth.mockReturnValue(session(['SUPERADMIN'], ['portal:admin', 'iam:users:read']));
     render(<AdminPortalLayout access={ADMIN_PERMISSIONS.closures}><p>cierres</p></AdminPortalLayout>);
     expect(screen.getByText('Acceso restringido')).toBeTruthy();
     expect(screen.queryByText('cierres')).toBeNull();
   });
 
-  it('navigates the sidebar client-side so the session is not re-verified', () => {
+  it('denies admin permissions without portal:admin (IAM-024)', () => {
     useAuth.mockReturnValue(session([], ['iam:users:read', 'iam:roles:read']));
+    render(<AdminPortalLayout><p>contenido</p></AdminPortalLayout>);
+
+    expect(screen.getByText('Acceso restringido')).toBeTruthy();
+    expect(screen.queryByText('contenido')).toBeNull();
+  });
+
+  it('gives a read-only LECTOR_ADMIN session users, roles and audit but no applications', () => {
+    useAuth.mockReturnValue(
+      session([], ['portal:admin', 'iam:users:read', 'iam:roles:read', 'iam:audit:read']),
+    );
+    render(<AdminPortalLayout><p>contenido</p></AdminPortalLayout>);
+
+    expect(screen.getByText('contenido')).toBeTruthy();
+    expect(screen.getByText('Usuarios')).toBeTruthy();
+    expect(screen.getByText('Roles')).toBeTruthy();
+    expect(screen.getByText('Auditoría')).toBeTruthy();
+    expect(screen.queryByText('Aplicaciones')).toBeNull();
+  });
+
+  it('navigates the sidebar client-side so the session is not re-verified', () => {
+    useAuth.mockReturnValue(session([], ['portal:admin', 'iam:users:read', 'iam:roles:read']));
     render(<AdminPortalLayout><p>contenido</p></AdminPortalLayout>);
 
     fireEvent.click(screen.getByText('Roles'));

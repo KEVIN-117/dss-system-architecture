@@ -85,7 +85,7 @@ Los permisos salen del token (`resource_access.dss-permissions.roles`); el BFF y
 | Resto de `/api/olap/**` y GraphQL de analítica | `analytics:read` + alcance (`analytics:global`/`faculty`/`career`), salvo `olap:admin` |
 | Entrenamiento, datasets y modelos en `/api/prediction/**` | `prediction:train` |
 
-Los **roles** solo deciden el portal (qué dashboard abre cada usuario). Un rol nuevo del realm no se descarta: se asigna a un portal con `KEYCLOAK_PORTAL_ROLES`. En los portales, `<Can permission…>`, `useCan` y `useMyPermissions` leen los permisos del token; `RoleGuard` y `usePermission` siguen basados en roles porque representan el portal.
+Los **roles** solo deciden el portal (qué dashboard abre cada usuario). Un rol nuevo del realm no se descarta: se asigna a un portal con `KEYCLOAK_PORTAL_ROLES`. En los portales, `<Can permission…>`, `useCan` y `useMyPermissions` leen los permisos del token; La entrada a cada app también sigue los permisos `portal:*` (`<Can permission="portal:rector">`, IAM-024); `RoleGuard` y `usePermission` siguen existiendo y están basados en roles.
 
 ```dotenv
 KEYCLOAK_URL=http://localhost:8080

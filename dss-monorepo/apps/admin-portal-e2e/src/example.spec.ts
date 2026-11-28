@@ -70,10 +70,10 @@ test('forwards the portal login route and callback errors to the landing', async
   );
 });
 
-test('shows access denied to an authenticated user without the administration role', async ({
+test('shows access denied to an authenticated user without portal:admin', async ({
   page,
 }) => {
-  await mockSession(page, 'http://localhost:3001', ['DIRECTOR']);
+  await mockSession(page, 'http://localhost:3001', ['DIRECTOR'], ['portal:director']);
   await page.goto('/');
 
   await expect(
@@ -90,6 +90,7 @@ async function mockSession(
   page: import('@playwright/test').Page,
   origin: string,
   roles: string[],
+  permissions: string[] = [],
 ) {
   await page.unroute('**/api/auth/**').catch(() => undefined);
   // The idle-session heartbeat refreshes the BFF session on page load; without
@@ -152,7 +153,7 @@ async function mockSession(
           academicContexts: [],
         },
         roles,
-        permissions: [],
+        permissions,
       }),
     });
   });
