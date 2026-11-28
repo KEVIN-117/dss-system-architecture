@@ -6,7 +6,8 @@ COPY gradlew settings.gradle build.gradle ./
 COPY gradle ./gradle
 RUN chmod +x ./gradlew
 
-RUN ./gradlew --no-daemon dependencies
+# Retry with backoff: Maven Central answers 429 when several release builds run at once.
+RUN for i in 1 2 3 4; do ./gradlew --no-daemon dependencies && exit 0; echo "gradle dependencies failed (attempt $i), retrying"; sleep $((i * 20)); done; exit 1
 
 COPY src ./src
 RUN ./gradlew --no-daemon clean bootJar -x test
