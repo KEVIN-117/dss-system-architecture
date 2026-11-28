@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.6.0...rector-dashboard-v1.7.0) (2026-11-28)
+
+
+### Features
+
+* entrada a las aplicaciones por portal:* y selector en la landing (IAM-024) ([#436](https://github.com/KEVIN-117/dss-system-architecture/issues/436)) ([573e2f9](https://github.com/KEVIN-117/dss-system-architecture/commit/573e2f930c7a22016c175ac8158a596983afef48))
+
 ## [1.6.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.5.0...rector-dashboard-v1.6.0) (2026-11-26)
 
 
