@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.16.2...bff-v1.17.0) (2026-11-29)
+
+
+### Features
+
+* **olap-service:** selector de miembros por ámbito, filtros y privacidad k≥5 ([#483](https://github.com/KEVIN-117/dss-system-architecture/issues/483)) ([c4d6527](https://github.com/KEVIN-117/dss-system-architecture/commit/c4d6527a17004e00bd6fdef5842b26bc37e43cdb))
+
 ## [1.16.2](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.16.1...bff-v1.16.2) (2026-11-29)
 
 
