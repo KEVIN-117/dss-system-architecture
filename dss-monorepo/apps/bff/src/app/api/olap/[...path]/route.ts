@@ -12,6 +12,12 @@ import {
   buildAcademicScopeFilter,
   deriveAcademicScope,
 } from '../../_lib/academic-scope';
+import {
+  PRIVACY_COUNT_MEASURE as PRIVACY_MEASURE_NAME,
+  PrivacyEnforcementError,
+  isPrivacyCountMeasure,
+  maskCellsetBelowK,
+} from '../../_lib/privacy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -79,6 +85,9 @@ async function proxy(
   }
 
   let proxiedBody: BodyInit | undefined;
+  // True for non-admin query execution: the BFF forces a JSON upstream response and masks
+  // every cell below k (OLAP-101) before anything reaches the client.
+  let maskCellset = false;
   // A Saiku administrator (olap:admin) manages OLAP infrastructure and is not
   // narrowed to an academic scope. Everyone else needs analytics:read and only
   // reaches metadata and scoped queries. SUPERADMIN gets no implicit business
@@ -145,11 +154,14 @@ async function proxy(
       }
       try {
         rejectPrivacyMeasure(query);
-        proxiedBody = scope.kind === 'global'
-          ? rawBody
-          : JSON.stringify(
-              applyScopeToQueryModel(query, buildAcademicScopeFilter(scope)),
-            );
+        rejectCalculatedDefinitions(query);
+        const scoped = scope.kind === 'global'
+          ? query
+          : applyScopeToQueryModel(query, buildAcademicScopeFilter(scope));
+        // Applies to ALL non-admin scopes, global included: the privacy measure must be
+        // injected server-side so the masking below can pair every cell with its count.
+        proxiedBody = JSON.stringify(prepareQueryForPrivacy(scoped));
+        maskCellset = true;
       } catch (error) {
         if (error instanceof ScopeQueryError) {
           return withCors(
@@ -195,6 +207,7 @@ async function proxy(
   const upstreamPath = `/${safeSegments.map(encodeURIComponent).join('/')}${
     incoming.pathname.endsWith('/') ? '/' : ''
   }`;
+  if (maskCellset) incoming.searchParams.delete('format');
   const target = new URL(
     `${upstreamPath}${incoming.search}`,
     targetBase,
@@ -205,6 +218,11 @@ async function proxy(
   for (const name of REQUEST_HEADERS) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
+  }
+  if (maskCellset) {
+    // Arrow cannot be masked here; Saiku negotiates the format purely on the Accept header.
+    headers.set('accept', 'application/json');
+    headers.set('content-type', 'application/json');
   }
 
   const timeoutController = new AbortController();
@@ -243,6 +261,34 @@ async function proxy(
       responseBody
     ) {
       responseBody = hidePrivacyMeasure(responseBody, upstream.headers.get('content-type'));
+    }
+    if (maskCellset && responseBody) {
+      const masked = maskExecuteResponse(responseBody, upstream.ok);
+      if (masked.kind === 'error') {
+        return withCors(
+          request,
+          NextResponse.json(
+            {
+              error: 'The OLAP result could not be verified for privacy',
+              code: 'PRIVACY_ENFORCEMENT_FAILED',
+            },
+            { status: 502, headers: { 'Cache-Control': 'no-store' } },
+          ),
+        );
+      }
+      if (masked.kind === 'masked') {
+        return withCors(
+          request,
+          new Response(masked.body, {
+            status: upstream.status,
+            statusText: upstream.statusText,
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-store',
+            },
+          }),
+        );
+      }
     }
     const response = new Response(
       responseBody,
@@ -382,6 +428,183 @@ function rejectPrivacyMeasure(value: unknown): void {
     throw new ScopeQueryError(
       'The internal privacy measure is not available to portal users',
       'MEASURE_FORBIDDEN',
+    );
+  }
+}
+
+function hasEntries(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (isRecord(value)) return Object.keys(value).length > 0;
+  return false;
+}
+
+/**
+ * Calculated members/measures/sets can read cells other than the displayed tuple, or scale the
+ * privacy count itself, so they defeat the per-tuple k check. The workspace UI never sends them
+ * (they are not used in olap-query-workspace.tsx), so every non-admin scope rejects them.
+ * Saiku evidence: Fat.convert applies model.calculatedMembers / calculatedMeasures
+ * (Fat.java:77-80), ThinHierarchy.cmembers (Fat.java:338) and namedSets as WITH definitions.
+ * An empty `cmembers: {}` (added by applyScopeToQueryModel) is fine.
+ *
+ *
+ * `axis.mdx` is rejected outright (AXIS_MDX_FORBIDDEN): a `Filter(members, [Measures].[X] > n)`
+ * repeated over n is an oracle that reconstructs the exact value of any masked cell. Saiku splices
+ * it as a set expression (Fat.java:456).
+ *
+ * `axis.filters` use a strict allowlist (AXIS_FILTER_FORBIDDEN): only `{filterType, count}` with
+ * filterType TopCount/BottomCount and an integer count in 1..1000, the exact shape the UI sends
+ * (olap-query-workspace.tsx:1064-1069). Accepted limitation: TopCount/BottomCount reveal the
+ * ordering among members, not their values.
+ */
+function rejectCalculatedDefinitions(value: unknown): void {
+  const forbidden = () =>
+    new ScopeQueryError(
+      'Calculated members, measures and sets are not available for this role',
+      'CALCULATED_MEMBERS_FORBIDDEN',
+    );
+  if (!isRecord(value) || !isRecord(value.queryModel)) return;
+  const model = value.queryModel;
+  if (
+    hasEntries(model.calculatedMeasures) ||
+    hasEntries(model.calculatedMembers) ||
+    hasEntries(model.namedSets)
+  ) {
+    throw forbidden();
+  }
+  if (!isRecord(model.axes)) return;
+  for (const axis of Object.values(model.axes)) {
+    if (!isRecord(axis)) continue;
+    if (typeof axis.mdx === 'string' && axis.mdx.trim()) {
+      throw new ScopeQueryError('Custom MDX on axes is not available for this role', 'AXIS_MDX_FORBIDDEN');
+    }
+    if (axis.filters !== undefined && axis.filters !== null) {
+      if (!Array.isArray(axis.filters) || !axis.filters.every(isAllowedAxisFilter)) {
+        throw new ScopeQueryError(
+          'Only TopCount/BottomCount axis limits are available for this role',
+          'AXIS_FILTER_FORBIDDEN',
+        );
+      }
+    }
+    if (!Array.isArray(axis.hierarchies)) continue;
+    for (const hierarchy of axis.hierarchies) {
+      if (!isRecord(hierarchy)) continue;
+      if (hasEntries(hierarchy.cmembers) || hasEntries(hierarchy.calculatedMembers)) throw forbidden();
+      if (isRecord(hierarchy.levels)) {
+        for (const level of Object.values(hierarchy.levels)) {
+          if (isRecord(level) && (hasEntries(level.cmembers) || hasEntries(level.calculatedMembers))) {
+            throw forbidden();
+          }
+        }
+      }
+    }
+  }
+}
+
+function isAllowedAxisFilter(filter: unknown): boolean {
+  if (!isRecord(filter)) return false;
+  const keys = Object.keys(filter);
+  return (
+    keys.length === 2 &&
+    keys.includes('filterType') &&
+    keys.includes('count') &&
+    (filter.filterType === 'TopCount' || filter.filterType === 'BottomCount') &&
+    typeof filter.count === 'number' &&
+    Number.isInteger(filter.count) &&
+    filter.count >= 1 &&
+    filter.count <= 1000
+  );
+}
+
+/**
+ * Final shape of a non-admin execute query: structured model only, privacy measure injected on
+ * the COLUMNS measure axis, and no totals (Saiku would compute them from unmasked data).
+ *
+ * Decisions: raw MDX is rejected (no way to inject the measure), and a measures axis other than
+ * COLUMNS is rejected with 400 instead of silently rewritten, because moving measures changes the
+ * layout the user asked for; the UI always uses COLUMNS.
+ */
+function prepareQueryForPrivacy(value: unknown): unknown {
+  if (!isRecord(value) || value.type !== 'QUERYMODEL' || !isRecord(value.queryModel)) {
+    throw new ScopeQueryError(
+      'Only structured OLAP queries can be executed with this role',
+      'SCOPED_QUERY_MODEL_REQUIRED',
+    );
+  }
+  const model = value.queryModel;
+  const details = isRecord(model.details) ? model.details : {};
+  if (details.axis !== undefined && details.axis !== null && details.axis !== 'COLUMNS') {
+    throw new ScopeQueryError(
+      'Measures must be placed on the COLUMNS axis',
+      'MEASURES_AXIS_UNSUPPORTED',
+    );
+  }
+  const measures = Array.isArray(details.measures) ? details.measures : [];
+  model.details = {
+    ...details,
+    axis: 'COLUMNS',
+    measures: [
+      ...measures,
+      {
+        name: PRIVACY_MEASURE_NAME,
+        uniqueName: `[Measures].[${PRIVACY_MEASURE_NAME}]`,
+        caption: PRIVACY_MEASURE_NAME,
+        type: 'EXACT',
+      },
+    ],
+  };
+  model.visualTotals = false;
+  model.visualTotalsPattern = null;
+  if (isRecord(model.axes)) {
+    for (const axis of Object.values(model.axes)) {
+      if (isRecord(axis)) axis.aggs = [];
+    }
+  }
+  return value;
+}
+
+type MaskedExecuteResponse =
+  | { kind: 'masked'; body: string }
+  | { kind: 'passthrough' }
+  | { kind: 'error' };
+
+/** Parses the upstream execute body and masks it; never returns an unmasked cellset. */
+function maskExecuteResponse(body: ArrayBuffer, upstreamOk: boolean): MaskedExecuteResponse {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(body)) as unknown;
+  } catch {
+    // A non-JSON error body cannot carry a JSON cellset; a non-JSON success cannot be verified.
+    return upstreamOk ? { kind: 'error' } : { kind: 'passthrough' };
+  }
+  if (!upstreamOk && isRecord(parsed) && (parsed.cellset === null || parsed.cellset === undefined)) {
+    return { kind: 'passthrough' };
+  }
+  try {
+    const masked = maskCellsetBelowK(parsed);
+    removePrivacyMeasureFromEchoedQuery(masked);
+    return { kind: 'masked', body: JSON.stringify(masked) };
+  } catch (error) {
+    if (!(error instanceof PrivacyEnforcementError)) throw error;
+    console.error('[bff] OLAP privacy enforcement failed', error.message);
+    return { kind: 'error' };
+  }
+}
+
+/** Saiku echoes the executed query; hide the injected privacy measure so a client re-send is not rejected. */
+function removePrivacyMeasureFromEchoedQuery(result: Record<string, unknown>): void {
+  const query = result.query;
+  const details = isRecord(query) && isRecord(query.queryModel) && isRecord(query.queryModel.details)
+    ? query.queryModel.details
+    : null;
+  if (details && Array.isArray(details.measures)) {
+    details.measures = details.measures.filter(
+      (measure) =>
+        !isRecord(measure) ||
+        !(
+          (typeof measure.name === 'string' && isPrivacyCountMeasure(measure.name)) ||
+          (typeof measure.uniqueName === 'string' &&
+            measure.uniqueName.toLocaleLowerCase().includes(PRIVACY_COUNT_MEASURE))
+        ),
     );
   }
 }

@@ -55,6 +55,89 @@ const superadminWithoutOlapAdmin = {
   },
 };
 
+const EXECUTE_PATH = ['rest', 'saiku', 'api', 'query', 'execute'];
+const PRIVACY_UNIQUE_NAME = '[Measures].[Conteo de privacidad]';
+
+function cellsetResult(rows: Array<[number | null, number | null]>, extra: Record<string, unknown> = {}) {
+  const header = (value: string, uniquename: string) => ({
+    value,
+    type: 'COLUMN_HEADER',
+    properties: { uniquename },
+  });
+  const data = (raw: number | null) => ({
+    value: raw === null ? '' : String(raw),
+    type: 'DATA_CELL',
+    properties: raw === null ? {} : { raw: String(raw) },
+  });
+  return {
+    cellset: [
+      [
+        { value: 'Carrera', type: 'ROW_HEADER_HEADER', properties: {} },
+        header('Matriculados', '[Measures].[Matriculados]'),
+        header('Conteo de privacidad', PRIVACY_UNIQUE_NAME),
+      ],
+      ...rows.map(([measure, count], index) => [
+        { value: `C${index}`, type: 'ROW_HEADER', properties: {} },
+        data(measure),
+        data(count),
+      ]),
+    ],
+    width: 3,
+    height: rows.length + 1,
+    ...extra,
+  };
+}
+
+function executeRequest(query: unknown, search = '') {
+  return new Request(`http://bff/api/olap/rest/saiku/api/query/execute${search}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/vnd.apache.arrow.stream, application/json;q=0.1',
+    },
+    body: JSON.stringify(query),
+  });
+}
+
+function executeQuery(overrides: Record<string, unknown> = {}) {
+  return {
+    type: 'QUERYMODEL',
+    queryModel: {
+      axes: {
+        FILTER: { hierarchies: [], aggs: [] },
+        COLUMNS: { hierarchies: [], aggs: ['SUM'] },
+        ROWS: { hierarchies: [], aggs: ['SUM'] },
+        PAGES: { hierarchies: [], aggs: [] },
+      },
+      visualTotals: true,
+      visualTotalsPattern: 'Total',
+      details: {
+        axis: 'COLUMNS',
+        location: 'BOTTOM',
+        measures: [
+          {
+            name: 'Matriculados',
+            uniqueName: '[Measures].[Matriculados]',
+            caption: 'Matriculados',
+            type: 'EXACT',
+          },
+        ],
+      },
+      ...overrides,
+    },
+  };
+}
+
+const globalAuthentication = {
+  authenticated: true as const,
+  value: {
+    token: 'verified-global-token',
+    user: { id: 'rector-1', username: 'rector', roles: ['RECTOR'] },
+    roles: ['RECTOR'],
+    permissions: ['analytics:read', 'analytics:global'],
+  },
+};
+
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -301,7 +384,7 @@ describe('OLAP BFF proxy route', () => {
       },
     }));
     vi.stubEnv('OLAP_SERVICE_URL', 'http://olap-service:8080');
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(cellsetResult([[5, 9]])));
     vi.stubGlobal('fetch', fetchMock);
     const query = {
       type: 'QUERYMODEL',
@@ -374,5 +457,271 @@ describe('OLAP BFF proxy route', () => {
     authenticateRequest.mockResolvedValue(adminAuthentication);
     expect((await graphql()).status).toBe(200);
     expect(requirePermissions).not.toHaveBeenCalled();
+  });
+  describe('k-anonymity on non-admin query execution (OLAP-101)', () => {
+    const careerScopes = JSON.stringify({
+      career: {
+        dimension: 'Ámbito de carrera',
+        hierarchy: 'Carrera',
+        level: 'Carrera',
+        memberTemplate: '[Ámbito de carrera].[Carrera].[Carrera].&[{id}]',
+      },
+    });
+    const run = (query: unknown, upstream: Response, search = '') => {
+      vi.stubEnv('OLAP_ACADEMIC_SCOPE_FILTERS', careerScopes);
+      vi.stubEnv('OLAP_SERVICE_URL', 'http://olap-service:8080');
+      const fetchMock = vi.fn().mockResolvedValue(upstream);
+      vi.stubGlobal('fetch', fetchMock);
+      return POST(executeRequest(query, search), {
+        params: Promise.resolve({ path: EXECUTE_PATH }),
+      }).then((response) => ({ response, fetchMock }));
+    };
+
+    it('injects the privacy measure, forces JSON, strips totals and masks cells below k', async () => {
+      authenticateRequest.mockResolvedValue(authentication);
+      const { response, fetchMock } = await run(
+        executeQuery(),
+        Response.json(
+          cellsetResult([[100, 4], [200, 5], [300, null]], {
+            rowTotalsLists: [[{ cells: [[{ value: '600' }]] }]],
+            colTotalsLists: [[{ cells: [[{ value: '600' }]] }]],
+            query: {
+              queryModel: {
+                details: {
+                  measures: [
+                    { name: 'Matriculados', uniqueName: '[Measures].[Matriculados]' },
+                    { name: 'Conteo de privacidad', uniqueName: PRIVACY_UNIQUE_NAME },
+                  ],
+                },
+              },
+            },
+          }),
+          { headers: { 'content-length': '999999' } },
+        ),
+        '?format=arrow',
+      );
+
+      const [target, options] = fetchMock.mock.calls[0] as [URL, RequestInit];
+      expect(String(target)).not.toContain('format=');
+      const headers = new Headers(options.headers);
+      expect(headers.get('accept')).toBe('application/json');
+      const sent = JSON.parse(String(options.body));
+      expect(sent.queryModel.details.measures.map((m: { uniqueName: string }) => m.uniqueName)).toEqual([
+        '[Measures].[Matriculados]',
+        PRIVACY_UNIQUE_NAME,
+      ]);
+      expect(sent.queryModel.details.axis).toBe('COLUMNS');
+      expect(sent.queryModel.visualTotals).toBe(false);
+      for (const axis of Object.values(sent.queryModel.axes) as Array<{ aggs: unknown[] }>) {
+        expect(axis.aggs).toEqual([]);
+      }
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('application/json');
+      expect(response.headers.get('content-length')).not.toBe('999999');
+      const body = await response.json();
+      expect(body).not.toHaveProperty('rowTotalsLists');
+      expect(body).not.toHaveProperty('colTotalsLists');
+      expect(body.width).toBe(2);
+      expect(body.cellset.map((row: Array<{ value: string; type: string }>) => row.map((c) => c.value))).toEqual([
+        ['Carrera', 'Matriculados'],
+        ['C0', ''],
+        ['C1', '200'],
+        ['C2', ''],
+      ]);
+      expect(body.cellset[1][1].type).toBe('EMPTY');
+      expect(JSON.stringify(body)).not.toContain('privacidad');
+    });
+
+    it('masks global-scope (rector) results too, without adding a scope filter', async () => {
+      authenticateRequest.mockResolvedValue(globalAuthentication);
+      const { response, fetchMock } = await run(
+        executeQuery(),
+        Response.json(cellsetResult([[10, 2], [20, 8]])),
+      );
+      const sent = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
+      expect(sent.queryModel.axes.FILTER.hierarchies).toEqual([]);
+      expect(sent.queryModel.details.measures.at(-1).uniqueName).toBe(PRIVACY_UNIQUE_NAME);
+      const body = await response.json();
+      expect(body.cellset[1][1].value).toBe('');
+      expect(body.cellset[2][1].value).toBe('20');
+    });
+
+    it('rejects a client that requests the privacy measure', async () => {
+      authenticateRequest.mockResolvedValue(authentication);
+      const query = executeQuery();
+      query.queryModel.details.measures.push({
+        name: 'Conteo de privacidad',
+        uniqueName: PRIVACY_UNIQUE_NAME,
+        caption: 'Conteo de privacidad',
+        type: 'EXACT',
+      });
+      const { response, fetchMock } = await run(query, Response.json({}));
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({ code: 'MEASURE_FORBIDDEN' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects measures placed on the ROWS axis and raw MDX queries', async () => {
+      authenticateRequest.mockResolvedValue(globalAuthentication);
+      const rows = executeQuery();
+      rows.queryModel.details.axis = 'ROWS';
+      const first = await run(rows, Response.json({}));
+      expect(first.response.status).toBe(400);
+      await expect(first.response.json()).resolves.toMatchObject({ code: 'MEASURES_AXIS_UNSUPPORTED' });
+
+      const second = await run({ type: 'MDX', mdx: 'SELECT FROM [x]' }, Response.json({}));
+      expect(second.response.status).toBe(400);
+      expect(second.fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('returns 502 without data when the upstream result lacks the privacy column', async () => {
+      authenticateRequest.mockResolvedValue(authentication);
+      const unmasked = cellsetResult([[100, 4]]);
+      unmasked.cellset = unmasked.cellset.map((row) => row.slice(0, 2));
+      const { response } = await run(executeQuery(), Response.json(unmasked));
+      expect(response.status).toBe(502);
+      const text = await response.text();
+      expect(JSON.parse(text)).toMatchObject({ code: 'PRIVACY_ENFORCEMENT_FAILED' });
+      expect(text).not.toContain('Matriculados');
+      expect(text).not.toContain('"100"');
+    });
+
+    it('returns 502 when a successful upstream body is not JSON', async () => {
+      authenticateRequest.mockResolvedValue(authentication);
+      const { response } = await run(executeQuery(), new Response('not json', { status: 200 }));
+      expect(response.status).toBe(502);
+    });
+
+    it('passes an upstream error envelope through but masks any cellset it carries', async () => {
+      authenticateRequest.mockResolvedValue(authentication);
+      const envelope = await run(
+        executeQuery(),
+        Response.json({ cellset: null, error: 'Unknown member' }, { status: 400 }),
+      );
+      expect(envelope.response.status).toBe(400);
+      await expect(envelope.response.json()).resolves.toEqual({ cellset: null, error: 'Unknown member' });
+
+      const withCells = await run(
+        executeQuery(),
+        Response.json(cellsetResult([[100, 1]], { error: 'partial' }), { status: 500 }),
+      );
+      expect(withCells.response.status).toBe(500);
+      const body = await withCells.response.json();
+      expect(body.cellset[1][1].value).toBe('');
+    });
+
+    it.each([
+      ['calculatedMeasures', { calculatedMeasures: [{ name: 'X', formula: '([Measures].[A], [C].[X])' }] }],
+      ['calculatedMembers', { calculatedMembers: [{ name: 'X', formula: '[C].[X] * 1000' }] }],
+      ['namedSets', { namedSets: [{ name: 'S', mdx: '{[C].[X]}' }] }],
+    ])('rejects %s for non-admin users in every scope', async (_label, override) => {
+      for (const caller of [authentication, globalAuthentication]) {
+        authenticateRequest.mockResolvedValue(caller);
+        const { response, fetchMock } = await run(executeQuery(override), Response.json({}));
+        expect(response.status).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({ code: 'CALCULATED_MEMBERS_FORBIDDEN' });
+        expect(fetchMock).not.toHaveBeenCalled();
+      }
+    });
+
+    it('rejects non-empty cmembers on a hierarchy or level', async () => {
+      authenticateRequest.mockResolvedValue(globalAuthentication);
+      const onHierarchy = executeQuery();
+      (onHierarchy.queryModel.axes.ROWS.hierarchies as unknown[]).push({
+        name: '[C].[C]', levels: {}, cmembers: { '[C].[X]': '[C].[X]' },
+      });
+      const onLevel = executeQuery();
+      (onLevel.queryModel.axes.ROWS.hierarchies as unknown[]).push({
+        name: '[C].[C]', levels: { L: { name: 'L', cmembers: { m: 'm' } } }, cmembers: {},
+      });
+      for (const query of [onHierarchy, onLevel]) {
+        const { response, fetchMock } = await run(query, Response.json({}));
+        expect(response.status).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({ code: 'CALCULATED_MEMBERS_FORBIDDEN' });
+        expect(fetchMock).not.toHaveBeenCalled();
+      }
+    });
+
+    it('rejects any non-empty axis.mdx for global and career scopes, accepting empty or absent mdx', async () => {
+      for (const caller of [globalAuthentication, authentication]) {
+        authenticateRequest.mockResolvedValue(caller);
+        const query = executeQuery();
+        query.queryModel.axes.ROWS.mdx = 'Filter([C].Members, [Measures].[X] > 3)';
+        const { response, fetchMock } = await run(query, Response.json({}));
+        expect(response.status).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({ code: 'AXIS_MDX_FORBIDDEN' });
+        expect(fetchMock).not.toHaveBeenCalled();
+      }
+      authenticateRequest.mockResolvedValue(globalAuthentication);
+      const empty = executeQuery();
+      empty.queryModel.axes.ROWS.mdx = '';
+      expect((await run(empty, Response.json(cellsetResult([[10, 9]])))).response.status).toBe(200);
+      const absent = executeQuery();
+      delete (absent.queryModel.axes.ROWS as { mdx?: string }).mdx;
+      expect((await run(absent, Response.json(cellsetResult([[10, 9]])))).response.status).toBe(200);
+    });
+
+    it.each([
+      ['TopCount 10', { filterType: 'TopCount', count: 10 }],
+      ['BottomCount 5', { filterType: 'BottomCount', count: 5 }],
+      ['count 1000', { filterType: 'TopCount', count: 1000 }],
+    ])('accepts the axis filter %s', async (_label, filter) => {
+      authenticateRequest.mockResolvedValue(globalAuthentication);
+      const query = executeQuery();
+      (query.queryModel.axes.ROWS as { filters: unknown[] }).filters = [filter];
+      const { response } = await run(query, Response.json(cellsetResult([[10, 9]])));
+      expect(response.status).toBe(200);
+    });
+
+    it.each([
+      ['count 0', { filterType: 'TopCount', count: 0 }],
+      ['count 1001', { filterType: 'TopCount', count: 1001 }],
+      ['non-integer count', { filterType: 'TopCount', count: 2.5 }],
+      ['string count', { filterType: 'TopCount', count: '10' }],
+      ['unknown filterType', { filterType: 'Filter', count: 10 }],
+      ['TopPercent', { filterType: 'TopPercent', count: 10 }],
+      ['extra expression field', { filterType: 'TopCount', count: 10, expressions: ['[Measures].[X] > 3'] }],
+      ['saiku-native generic filter', { flavour: 'Generic', function: 'Filter', expressions: ['x'] }],
+      ['non-object entry', 'TopCount'],
+    ])('rejects the axis filter %s', async (_label, filter) => {
+      for (const caller of [globalAuthentication, authentication]) {
+        authenticateRequest.mockResolvedValue(caller);
+        const query = executeQuery();
+        (query.queryModel.axes.ROWS as { filters: unknown[] }).filters = [filter];
+        const { response, fetchMock } = await run(query, Response.json({}));
+        expect(response.status).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({ code: 'AXIS_FILTER_FORBIDDEN' });
+        expect(fetchMock).not.toHaveBeenCalled();
+      }
+    });
+
+    it('still accepts a normal workspace query and empty cmembers', async () => {
+      authenticateRequest.mockResolvedValue(globalAuthentication);
+      const query = executeQuery({ calculatedMeasures: [], calculatedMembers: [], namedSets: [] });
+      (query.queryModel.axes.ROWS.hierarchies as unknown[]).push({
+        name: '[C].[C]', levels: { L: { name: 'L' } }, cmembers: {},
+      });
+      const { response } = await run(query, Response.json(cellsetResult([[10, 9]])));
+      expect(response.status).toBe(200);
+      const scoped = await run(executeQuery({}), Response.json(cellsetResult([[10, 9]])));
+      authenticateRequest.mockResolvedValue(authentication);
+      const career = await run(executeQuery(), Response.json(cellsetResult([[10, 9]])));
+      expect(scoped.response.status).toBe(200);
+      expect(career.response.status).toBe(200);
+    });
+
+    it('forwards olap:admin execution unchanged: no injection, no masking, original Accept', async () => {
+      authenticateRequest.mockResolvedValue(adminAuthentication);
+      const query = executeQuery();
+      const upstreamBody = cellsetResult([[100, 1]], { rowTotalsLists: [[{ cells: [] }]] });
+      const { response, fetchMock } = await run(query, Response.json(upstreamBody), '?format=arrow');
+
+      const [target, options] = fetchMock.mock.calls[0] as [URL, RequestInit];
+      expect(String(target)).toContain('format=arrow');
+      expect(JSON.parse(new TextDecoder().decode(options.body as ArrayBuffer))).toEqual(query);
+      expect(new Headers(options.headers).get('accept')).toContain('arrow');
+      await expect(response.json()).resolves.toEqual(upstreamBody);
+    });
   });
 });
