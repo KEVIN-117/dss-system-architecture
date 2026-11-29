@@ -148,18 +148,18 @@ export const DEFAULT_LIGHT_THEME: ChartThemeTokens = {
   alpha: hexWithAlpha,
 };
 
-/** Fallback for dark mode — aligned with tokens.css [data-theme='dark']. */
+/** Fallback for dark mode — mirrors the design-system `.dark` (Pizarra) tokens. */
 export const DEFAULT_DARK_THEME: ChartThemeTokens = {
   chartColors: DARK_CHART_COLORS,
-  foreground: hslToHex(220, 15, 99), // --slate-25      ≈ #fcfcfd
-  mutedForeground: hslToHex(220, 10, 50), // --slate-400 ≈ #737d8c
-  background: hslToHex(220, 15, 10), // --slate-900      ≈ #161921
-  gridLine: hslToHex(220, 13, 22), // --slate-700      ≈ #313845
-  destructive: hslToHex(0, 72, 82), // --error-200      ≈ #f1a0a0
+  foreground: '#eef2f8', // --foreground
+  mutedForeground: '#b3bdcd', // --muted-foreground
+  background: '#1d2431', // --background
+  gridLine: '#455064', // --border
+  destructive: '#ff9aa2', // --destructive
   riskColors: {
-    high: hslToHex(0, 72, 82), // --error-200 (dark uses lighter tint)
-    medium: hslToHex(32, 80, 76), // --warning-200
-    none: hslToHex(158, 55, 76), // --success-200
+    high: '#ff9aa2', // --destructive
+    medium: '#ffcc66', // --warning
+    none: '#6ee7d2', // --success
   },
   sequentialColors: DARK_SEQUENTIAL_COLORS,
   alpha: hexWithAlpha,

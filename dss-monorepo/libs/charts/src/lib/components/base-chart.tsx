@@ -134,7 +134,7 @@ export function BaseChart(props: BaseChartProps) {
     ) {
       mutations.observe(parent, {
         attributes: true,
-        attributeFilter: ['class', 'data-theme', 'style'],
+        attributeFilter: ['class', 'data-theme', 'data-palette', 'style'],
       });
     }
     motion.addEventListener('change', schedule);

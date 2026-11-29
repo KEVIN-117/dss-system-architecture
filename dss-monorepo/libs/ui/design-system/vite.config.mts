@@ -1,3 +1,4 @@
+/// <reference types='vitest' />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import dts from 'vite-plugin-dts';
@@ -17,7 +18,6 @@ const externalPackages = [
   'cn',
   'date-fns',
   'lucide-react',
-  'next-themes',
   'radix-ui',
   'react-day-picker',
   'react-grid-layout',
@@ -73,5 +73,14 @@ export default defineConfig(() => ({
         banner: '"use client";',
       },
     },
+  },
+  test: {
+    name: 'design-system',
+    watch: false,
+    globals: true,
+    environment: 'jsdom',
+    setupFiles: ['./src/test-setup.ts'],
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    reporters: ['default'],
   },
 }));
