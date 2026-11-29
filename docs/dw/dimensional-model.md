@@ -12,6 +12,13 @@ Se conservan únicamente `dw.fact_admision`, `dw.fact_cursado` y `dw.fact_retenc
 
 `fact_enrollment` queda para una ampliación futura. `fact_graduation` también queda fuera del DDL y las cargas del MVP: `actas_graduacion.graduados` es la fuente oficial identificada para una futura issue, que deberá fijar el grano, el evento de graduación y su correspondencia temporal. Ambas fuentes quedan fuera de los nueve contratos actuales. Esta decisión no cambia silenciosamente las reglas de egreso ni los denominadores de retención. Véase [la base consolidada](mvp-direct-hop.md).
 
+### Dimensión Docente y oferta académica (OLAP, épica #458)
+
+- `dim_docente` es SCD1, con miembros técnicos −1 (sin asignación) y 0; fuente: [contrato 10](source-contracts/10-docentes.md), sin PII fuera de `nombre_completo` (visible solo en ámbito académico con k≥5).
+- `fact_cursado.docente_sk` se resuelve con el [contrato 11](source-contracts/11-dct-asignaciones.md) usando `pln_materias.id_programa` (no `alumnos.id_programa`); `−1` cuando no hay coincidencia o `id_docente = 0`.
+- La dimensión "Oferta académica" (`programa_oferta_sk`) es condicional al resultado de la medición M1 en Jachasun real; si es ≈ 0 %, no se crea.
+- Estas fuentes aún no están entre los nueve contratos del extractor (OLAP-104, #454).
+
 ## Principios de diseño
 
 - Cada hecho responde a un proceso de negocio y tiene un grano propio. No existe una tabla de hechos única que mezcle admisiones, calificaciones y snapshots de permanencia.
