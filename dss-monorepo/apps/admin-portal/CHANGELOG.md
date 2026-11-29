@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.15.0...admin-portal-v1.16.0) (2026-11-29)
+
+
+### Features
+
+* Contraseña temporal generada desde el admin-portal ([#460](https://github.com/KEVIN-117/dss-system-architecture/issues/460)) ([03dd870](https://github.com/KEVIN-117/dss-system-architecture/commit/03dd870d064aff2ae70b64ce66e704a276ac667c))
+
 ## [1.15.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.14.0...admin-portal-v1.15.0) (2026-11-28)
 
 
