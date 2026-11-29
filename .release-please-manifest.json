@@ -1,5 +1,5 @@
 {
-  "auth-service": "1.13.0",
+  "auth-service": "1.14.0",
   "olap-service": "1.4.0",
   "infra/keycloak": "1.11.0",
   "etl-layer/apache-hop": "1.4.0",
