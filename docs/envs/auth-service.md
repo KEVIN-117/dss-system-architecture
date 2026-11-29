@@ -43,9 +43,10 @@ Traducción de errores de Keycloak a excepciones de dominio:
 
 ### Administración de usuarios (IAM-006)
 
-`/api/v1/admin/iam/users` crea usuarios en Keycloak, los actualiza o desactiva, reenvía invitaciones y reemplaza sus roles y permisos directos. Las lecturas exigen `iam:users:read` y las escrituras `iam:users:write`. Requisitos del entorno:
+`/api/v1/admin/iam/users` crea usuarios en Keycloak, los actualiza o desactiva, reenvía invitaciones y reemplaza sus roles y permisos directos. Las lecturas exigen `iam:users:read` y las escrituras `iam:users:write`; generar una contraseña temporal (`POST /{userId}/temporary-password`, IAM-027) exige `iam:users:credentials`. Requisitos del entorno:
 
 - La cuenta de servicio de `uatf-auth-service` con los roles de `realm-management` de IAM-001 y `KEYCLOAK_AUTH_SERVICE_CLIENT_SECRET` configurado.
+- La cuenta de servicio ya cubre las contraseñas temporales: `manage-users` restablece la contraseña y cierra las sesiones, y `view-realm` permite leer la política de contraseñas del realm para que la contraseña generada la cumpla. No requiere SMTP.
 - **SMTP configurado en el realm** (Realm settings → Email) para que lleguen las invitaciones y los correos de restablecimiento. Sin SMTP, crear usuarios funciona, pero `invitationSent` vuelve `false` y `actions-email` responde 502.
 
 ### Roles y permisos (IAM-007)

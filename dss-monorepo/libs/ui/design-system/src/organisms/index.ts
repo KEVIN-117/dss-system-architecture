@@ -1,4 +1,5 @@
 export * from './header';
+export * from './refresh-permissions-button';
 export * from './auth-landing';
 export * from './access-denied';
 export * from './sidebar';
@@ -8,3 +9,4 @@ export * from './dashboard';
 export * from './app-builder';
 export * from './admin';
 export * from './cube-designer';
+export * from './insufficient-permissions';

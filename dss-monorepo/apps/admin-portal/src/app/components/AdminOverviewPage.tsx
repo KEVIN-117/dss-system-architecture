@@ -132,6 +132,22 @@ interface DwReportResult {
   closures: AcademicClosure[];
 }
 
+function formatDwMetric(
+  closureCount: number | null | undefined,
+  executionCount: number | null | undefined,
+): string {
+  return [
+    { value: closureCount, label: 'cierres' },
+    { value: executionCount, label: 'ejecuciones' },
+  ]
+    .filter(
+      (entry): entry is { value: number; label: string } =>
+        typeof entry.value === 'number' && Number.isFinite(entry.value),
+    )
+    .map((entry) => `${entry.value} ${entry.label}`)
+    .join(' · ');
+}
+
 async function loadDwReport(): Promise<DwReportResult> {
   let capabilities: DwClosureCapabilities;
   try {
@@ -180,7 +196,10 @@ async function loadDwReport(): Promise<DwReportResult> {
           : successfulQueries === 1
             ? 'degraded'
             : 'unavailable',
-      metric: `${closurePage?.totalElements ?? '—'} cierres · ${executionPage?.totalElements ?? '—'} ejecuciones`,
+      metric: formatDwMetric(
+        closurePage?.totalElements,
+        executionPage?.totalElements,
+      ),
       description:
         successfulQueries === 2
           ? 'Gestión de cierres y seguimiento ETL disponibles.'
@@ -303,10 +322,14 @@ function ServiceCard({
           </div>
         ) : (
           <>
-            <p className="text-xl font-semibold tracking-tight">
-              {report.metric}
-            </p>
-            <p className={`mt-1 text-sm leading-5 ${stateTone(report.state)}`}>
+            {report.metric ? (
+              <p className="text-xl font-semibold tracking-tight">
+                {report.metric}
+              </p>
+            ) : null}
+            <p
+              className={`${report.metric ? 'mt-1 ' : ''}text-sm leading-5 ${stateTone(report.state)}`}
+            >
               {report.description}
             </p>
             <Link

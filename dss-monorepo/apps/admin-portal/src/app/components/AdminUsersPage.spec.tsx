@@ -176,7 +176,42 @@ describe('AdminUsersPage', () => {
     fireEvent.change(form.getByLabelText(/^Correo electrónico/), { target: { value: 'x@uatf.edu.bo' } });
     fireEvent.click(form.getByRole('button', { name: 'Crear usuario' }));
 
-    expect(await screen.findByText(/no se pudo enviar la invitación/)).toBeTruthy();
+    const notice = await screen.findByText(/no se pudo enviar la invitación/);
+    expect(notice.textContent).toContain('generar una contraseña temporal desde «Gestionar»');
+  });
+
+  it('does not suggest a temporary password without iam:users:credentials', async () => {
+    useHasPermission.mockImplementation((permission: string) => permission !== 'iam:users:credentials');
+    iam.createIamUser.mockResolvedValue({
+      id: '323e4567-e89b-42d3-a456-426614174000', username: 'sin.correo', email: 'x@uatf.edu.bo',
+      firstName: null, lastName: null, enabled: true, emailVerified: false, createdAt: null, invitationSent: false, academicScope: 'NONE',
+    });
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo usuario' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Nuevo usuario' }));
+    fireEvent.change(form.getByLabelText(/^Usuario/), { target: { value: 'sin.correo' } });
+    fireEvent.change(form.getByLabelText(/^Correo electrónico/), { target: { value: 'x@uatf.edu.bo' } });
+    fireEvent.click(form.getByRole('button', { name: 'Crear usuario' }));
+
+    const notice = await screen.findByText(/no se pudo enviar la invitación/);
+    expect(notice.textContent).not.toContain('contraseña temporal');
+  });
+
+  it('suggests a temporary password when no invitation was requested', async () => {
+    iam.createIamUser.mockResolvedValue({
+      id: '323e4567-e89b-42d3-a456-426614174000', username: 'sin.correo', email: 'x@uatf.edu.bo',
+      firstName: null, lastName: null, enabled: true, emailVerified: false, createdAt: null, invitationSent: null, academicScope: 'NONE',
+    });
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo usuario' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Nuevo usuario' }));
+    fireEvent.change(form.getByLabelText(/^Usuario/), { target: { value: 'sin.correo' } });
+    fireEvent.change(form.getByLabelText(/^Correo electrónico/), { target: { value: 'x@uatf.edu.bo' } });
+    fireEvent.click(form.getByRole('button', { name: 'Crear usuario' }));
+
+    expect(await screen.findByText('Usuario @sin.correo creado. También puedes generar una contraseña temporal desde «Gestionar».')).toBeTruthy();
   });
 
   it('updates the row when the account is deactivated from the panel', async () => {

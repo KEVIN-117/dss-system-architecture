@@ -13,7 +13,7 @@ export const DSS_PERMISSIONS = [
   'prediction:train', 'prediction:publish', 'prediction:forecast:read',
   'olap:admin', 'olap:user',
   'dw:closure:read', 'dw:closure:manage', 'dw:etl-monitor:read', 'dw:etl:execute', 'dw:etl-schedule:manage',
-  'iam:users:read', 'iam:users:write', 'iam:roles:read', 'iam:roles:write',
+  'iam:users:read', 'iam:users:write', 'iam:users:credentials', 'iam:roles:read', 'iam:roles:write',
   'iam:clients:read', 'iam:clients:write', 'iam:audit:read',
   // IAM-020: access to each application; a role opens exactly one.
   'portal:admin', 'portal:rector', 'portal:decano', 'portal:director',

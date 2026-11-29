@@ -14,6 +14,9 @@ public interface IamUserAdministrationUseCase {
 
     void sendActionsEmail(IamUserCommands.SendActionsEmail command);
 
+    /** Generates a temporary password, sets it in Keycloak and closes the user's sessions. Returned only once. */
+    IamUserViews.TemporaryPassword generateTemporaryPassword(IamUserCommands.GenerateTemporaryPassword command);
+
     IamUserViews.IamAssignments getRoles(UUID userId);
 
     IamUserViews.IamAssignments replaceRoles(IamUserCommands.ReplaceRoles command);

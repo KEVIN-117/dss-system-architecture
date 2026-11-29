@@ -31,4 +31,10 @@ public interface IdentityUserAdminPort {
 
     /** Sends the user an e-mail to complete the given actions (set password, verify e-mail, ...). */
     void sendRequiredActionsEmail(String userId, Set<IdentityRequiredAction> actions, Duration lifespan);
+
+    /** Sets a <em>temporary</em> password: the user must change it at the next login (UPDATE_PASSWORD). */
+    void resetPassword(String userId, String password);
+
+    /** Closes every session of the user. */
+    void logout(String userId);
 }

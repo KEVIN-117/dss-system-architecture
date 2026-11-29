@@ -47,6 +47,10 @@ public final class IamUserCommands {
         }
     }
 
+    /** Sets a random temporary password on the user (IAM-027). */
+    public record GenerateTemporaryPassword(AuditActor actor, UUID userId) {
+    }
+
     /** Replaces the user's direct realm roles; Keycloak's built-in roles are never touched. */
     public record ReplaceRoles(AuditActor actor, UUID userId, Set<String> roles) {
         public ReplaceRoles {

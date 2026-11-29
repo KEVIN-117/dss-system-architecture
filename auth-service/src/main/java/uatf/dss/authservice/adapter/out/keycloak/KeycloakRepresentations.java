@@ -66,12 +66,21 @@ final class KeycloakRepresentations {
             Map<String, String> attributes) {
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record CredentialRepresentation(String type, String value) {
+    record CredentialRepresentation(String type, String value, Boolean temporary) {
+        CredentialRepresentation(String type, String value) {
+            this(type, value, null);
+        }
+
         @Override
         public String toString() {
-            return "CredentialRepresentation[type=" + type + ", value=****]";
+            return "CredentialRepresentation[type=" + type + ", value=****, temporary=" + temporary + "]";
         }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record RealmRepresentation(String realm, String passwordPolicy) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -19,7 +19,31 @@ El Compose raíz utiliza `KC_BOOTSTRAP_ADMIN_USERNAME` y `KC_BOOTSTRAP_ADMIN_PAS
 
 No se otorgan `realm-admin`, `manage-authorization`, `manage-identity-providers` ni `manage-events`. `RealmAuthServiceAdminAccessTest` (módulo `keycloak-webhook`) verifica este conjunto exacto. El secreto se exige al interpolar Compose y se usa al importar el realm.
 
-**Realms ya importados:** `--import-realm` no sobrescribe un realm existente. En un entorno que ya tiene `uatf-dss-realm`, aplicar a mano (consola o `kcadm`): volver confidencial `olap-service` con service account y el secreto anterior, desactivar standard flow y aplicar los scripts de `infra/keycloak/migrations/` en orden (`iam-002` crea el catálogo y da `context:read` a `service-account-olap-service`; `iam-019` retira los roles antiguos; `iam-020` agrega los permisos de acceso a aplicaciones `portal:*`).
+**Realms ya importados:** `--import-realm` no sobrescribe un realm existente. Los cambios de modelo viven en los scripts idempotentes de `infra/keycloak/migrations/` (`iam-002` crea el catálogo y da `context:read` a `service-account-olap-service`; `iam-019` retira los roles antiguos; `iam-020` agrega los permisos de acceso a aplicaciones `portal:*`), y la imagen los aplica sola al arrancar (ver [Migraciones automáticas](#migraciones-automáticas)). Siguen siendo manuales los pasos de IAM-001 de abajo: volver confidencial `olap-service` con service account y el secreto anterior, y desactivar su standard flow.
+
+### Migraciones automáticas
+
+La imagen `dss-keycloak` trae los scripts en `/opt/keycloak/migrations` y su entrypoint (`infra/keycloak/bin/dss-entrypoint.sh`) arranca `kc.sh` con los mismos argumentos. En `start` o `start-dev`, lanza en segundo plano `dss-migrate.sh`, que:
+
+1. Espera a que Keycloak responda (`$KC_SERVER/realms/master`) e inicia sesión con `KC_BOOTSTRAP_ADMIN_*`.
+2. Recorre los scripts por nombre (`sort -V`) y ejecuta los **nuevos o modificados**. Cada script aplicado queda registrado en un atributo del realm, `dssMigration.<script>` = sha256 de su contenido. Un script que ya está registrado con el mismo contenido no se repite, para no deshacer en cada reinicio lo que se editó después desde el admin-portal. Editar un script existente (como hizo LM-005 con `iam-002`) hace que se vuelva a aplicar una vez.
+3. Si un script falla, se detiene, no lo registra y lo reintenta en el siguiente arranque. Keycloak sigue en marcha; el error queda en el log con el prefijo `[dss-migrate] ERROR`.
+
+En un realm recién importado los scripts no cambian nada (el export ya tiene el estado final), pero quedan registrados.
+
+| Variable | Valor | Efecto |
+|---|---|---|
+| `DSS_KEYCLOAK_MIGRATIONS` | `apply` (default) | Aplica y registra |
+| | `dry-run` | Ejecuta los pendientes con `DRY_RUN=1`; no cambia ni registra nada |
+| | `off` | No hace nada |
+| `DSS_KEYCLOAK_MIGRATIONS_BASELINE` | ids o prefijos, p. ej. `iam-002 iam-020` | Los registra como aplicados **sin ejecutarlos**, si aún no tienen registro. Para un entorno donde ya se aplicaron a mano |
+| `DSS_KEYCLOAK_MIGRATIONS_TIMEOUT` | segundos (default `300`) | Espera máxima a que Keycloak responda |
+
+**Primer despliegue en un entorno existente:** sin registro previo, el runner ejecuta todos los scripts. Son idempotentes, pero `iam-002` vuelve a añadir los compuestos de los roles del sistema. Si desde el admin-portal se quitaron permisos a esos roles, define antes `DSS_KEYCLOAK_MIGRATIONS_BASELINE` con los scripts que ya se aplicaron a mano, o arranca una vez con `DSS_KEYCLOAK_MIGRATIONS=dry-run` para revisar qué haría.
+
+**Script nuevo:** se añade a `infra/keycloak/migrations/` con un nombre que lo ordene después de los existentes (`iam-0NN-descripcion.sh`). Debe ser idempotente y soportar `DRY_RUN=1`, y leer `KC_SERVER`, `KC_ADMIN`, `KC_ADMIN_PASSWORD` y `KCADM` como los actuales. Se aplica en el siguiente despliegue de la imagen.
+
+Ver el estado: `kcadm.sh get realms/uatf-dss-realm` y buscar `dssMigration.` en `attributes`; el log de cada arranque resume lo aplicado (`docker logs <keycloak> | grep dss-migrate`).
 
 Para `uatf-auth-service` (IAM-001), con `kcadm.sh` dentro del contenedor:
 
@@ -45,10 +69,11 @@ Desde IAM-002 (decisiones D1 y D4 de `docs/auth/rbac-iam-admin-proposal.md`), el
 | DIRECTOR | `portal:director`, `analytics:read`, `analytics:career`, `prediction:forecast:read` |
 | DECANO | `portal:decano` + los de analítica de DIRECTOR + `analytics:faculty`, `pipelines:read` |
 | RECTOR | `portal:rector` + los de analítica de DECANO + `analytics:global`, `connectors:read` |
-| SUPERADMIN | `portal:admin`, `connectors:read`, `connectors:write`, `pipelines:read`, `pipelines:execute`, `prediction:train`, `prediction:forecast:read`, `iam:users:read`, `iam:users:write`, `iam:roles:read`, `iam:roles:write`, `iam:clients:read`, `iam:clients:write`, `iam:audit:read`, `dw:etl-monitor:read`, `dw:etl:execute`, `dw:etl-schedule:manage` (Load Manager, LM-005) |
+| SUPERADMIN | `portal:admin`, `connectors:read`, `connectors:write`, `pipelines:read`, `pipelines:execute`, `prediction:train`, `prediction:forecast:read`, `iam:users:read`, `iam:users:write`, `iam:users:credentials`, `iam:roles:read`, `iam:roles:write`, `iam:clients:read`, `iam:clients:write`, `iam:audit:read`, `dw:etl-monitor:read`, `dw:etl:execute`, `dw:etl-schedule:manage` (Load Manager, LM-005) |
 
 - **Permisos que se asignan por usuario:** `olap:admin`, `olap:user`, `dw:closure:read`, `dw:closure:manage` y `prediction:publish` (IAM-013: iniciar el scoring poblacional). Ningún rol los incluye.
 - **Load Manager (LM-005):** `dw:etl-monitor:read`, `dw:etl:execute`, `dw:etl-schedule:manage` vienen en SUPERADMIN. A otros usuarios se asignan por separado: lectura y monitoreo, lanzar y detener cargas, y administrar programaciones. `iam-002-permission-catalog.sh` aplica estos cambios a un realm ya importado; se vuelve a ejecutar sin efectos duplicados.
+- **Contraseñas temporales (IAM-027):** `iam:users:credentials` viene en SUPERADMIN y permite generar una contraseña temporal para otro usuario desde el admin-portal. `iam-002-permission-catalog.sh` lo agrega a un realm ya importado y se lo da a SUPERADMIN; el script no tiene `DRY_RUN`, así que aplica los cambios al ejecutarse.
 - **Permiso de servicio:** `context:read`, que tiene `service-account-olap-service`.
 - **Permisos de acceso a aplicaciones (IAM-020):** `portal:admin`, `portal:rector`, `portal:decano` y `portal:director`. Asignar un rol a una aplicación es que el rol contenga su `portal:*`; cada rol abre **una sola** aplicación, así que el permiso de portal no se hereda (RECTOR no incluye `portal:decano`). La landing, los dashboards y el admin-portal los exigen para entrar (IAM-024): sin su `portal:*`, un usuario no abre esa aplicación.
 
@@ -82,13 +107,14 @@ El script es idempotente: agrega las audiencias que falten, da a cada usuario, c
 
 `RealmPermissionCatalogTest` (módulo `keycloak-webhook`) verifica este modelo, que cada rol del sistema abra exactamente una aplicación y que los scripts `iam-002` e `iam-020` declaren el mismo catálogo que el export.
 
-**Realms ya importados:** aplicar el script idempotente:
+**Realms ya importados:** la imagen aplica los scripts al arrancar ([Migraciones automáticas](#migraciones-automáticas)). Para ejecutarlos a mano en un contenedor que ya está en marcha (todos soportan `DRY_RUN=1`):
 
 ```sh
+docker exec -i -e DRY_RUN=1 uatf-keycloak bash -s < infra/keycloak/migrations/iam-002-permission-catalog.sh   # revisar
 docker exec -i uatf-keycloak bash -s < infra/keycloak/migrations/iam-002-permission-catalog.sh
 ```
 
-Usa las credenciales `KC_BOOTSTRAP_ADMIN_*` del contenedor. Para otro servidor, definir `KC_SERVER`, `KC_ADMIN` y `KC_ADMIN_PASSWORD`. Eliminar `uatf-dss-spa` no se puede deshacer. Los usuarios necesitan volver a iniciar sesión para recibir tokens con los permisos.
+Una ejecución manual no queda registrada: el siguiente arranque la repetirá, salvo que el script figure en `DSS_KEYCLOAK_MIGRATIONS_BASELINE`. Usa las credenciales `KC_BOOTSTRAP_ADMIN_*` del contenedor. Para otro servidor, definir `KC_SERVER`, `KC_ADMIN` y `KC_ADMIN_PASSWORD`. Eliminar `uatf-dss-spa` no se puede deshacer. Los usuarios necesitan volver a iniciar sesión para recibir tokens con los permisos.
 
 ## Provider de eventos
 

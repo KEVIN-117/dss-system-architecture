@@ -39,7 +39,7 @@ export function PortalFrame({ children }: { children: ReactNode }) {
 function PortalFrameContent({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '';
   const router = useRouter();
-  const { user, logout, hasPermission } = useAuth();
+  const { user, logout, hasPermission, refreshPermissions } = useAuth();
   const { setTarget, expanded, setExpanded } = useOlapSidebar();
   const navGroups: NavigationGroup[] = [
     {
@@ -126,6 +126,7 @@ function PortalFrameContent({ children }: { children: ReactNode }) {
               : undefined
           }
           onDisconnect={logout}
+          onRefreshPermissions={refreshPermissions}
           onNavigate={(href) => navigatePortal(href, router.push)}
         >
           {children}

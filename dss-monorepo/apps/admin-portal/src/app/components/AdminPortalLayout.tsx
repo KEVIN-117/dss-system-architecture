@@ -30,6 +30,7 @@ import {
 } from '@dss-monorepo/auth';
 import {
   AccessDenied,
+  InsufficientPermission,
   DashboardTemplate,
   Loader,
   type NavigationGroup,
@@ -78,7 +79,7 @@ export function AdminPortalLayout({
   /** Any of the listed permissions opens the page. */
   access?: readonly DSSPermission[];
 }) {
-  const { user, permissions, logout } = useAuth();
+  const { user, permissions, logout, refreshPermissions } = useAuth();
   const pathname = usePathname() ?? '';
   const router = useRouter();
   const [navigationReady, setNavigationReady] = useState(false);
@@ -182,35 +183,43 @@ export function AdminPortalLayout({
     ]),
     // dw-control-service: academic closures plus the Load Manager (LM-007), which operates and schedules the ETL from
     // the portal; Hop Web is only for editing workflows.
-    ...group(canClosures || canEtl, 'Servicio de control del almacén de datos', [
-      ...(canClosures
-        ? [
-            navigationItem(
-              'Cierres académicos',
-              '/academic-closures',
-              <CalendarClock aria-hidden="true" />,
-            ),
-          ]
-        : []),
-      ...(canEtl
-        ? [
-            navigationItem('Panel ETL', '/etl', <Gauge aria-hidden="true" />),
-            navigationItem(
-              'Ejecuciones ETL',
-              '/etl-executions',
-              <Activity aria-hidden="true" />,
-            ),
-            navigationItem(
-              'Programaciones ETL',
-              '/etl-schedules',
-              <CalendarRange aria-hidden="true" />,
-            ),
-          ]
-        : []),
-    ]),
+    ...group(
+      canClosures || canEtl,
+      'Servicio de control del almacén de datos',
+      [
+        ...(canClosures
+          ? [
+              navigationItem(
+                'Cierres académicos',
+                '/academic-closures',
+                <CalendarClock aria-hidden="true" />,
+              ),
+            ]
+          : []),
+        ...(canEtl
+          ? [
+              navigationItem('Panel ETL', '/etl', <Gauge aria-hidden="true" />),
+              navigationItem(
+                'Ejecuciones ETL',
+                '/etl-executions',
+                <Activity aria-hidden="true" />,
+              ),
+              navigationItem(
+                'Programaciones ETL',
+                '/etl-schedules',
+                <CalendarRange aria-hidden="true" />,
+              ),
+            ]
+          : []),
+      ],
+    ),
     // PRED-107: ML Studio guides the whole lifecycle; the other pages stay for direct access.
     ...group(canMl, 'Servicio de aprendizaje automático', [
-      navigationItem('ML Studio', '/ml-studio', <Sparkles aria-hidden="true" />),
+      navigationItem(
+        'ML Studio',
+        '/ml-studio',
+        <Sparkles aria-hidden="true" />,
+      ),
       navigationItem('Jobs ML', '/ml-jobs', <ListChecks aria-hidden="true" />),
       navigationItem(
         'Pronósticos',
@@ -240,6 +249,10 @@ export function AdminPortalLayout({
       logoutHref={`${process.env.NEXT_PUBLIC_BFF_URL}/api/auth/logout`}
     />
   );
+
+  const insufficientPermission = (
+    <InsufficientPermission portalName="de administración" />
+  );
   return (
     <ProtectedRoute
       loadingFallback={
@@ -257,26 +270,27 @@ export function AdminPortalLayout({
     >
       {/* IAM-024: entry needs portal:admin in addition to the page's own permission(s). */}
       <Can permission="portal:admin" fallback={accessDenied}>
-        <Can permissions={access} fallback={accessDenied}>
-          <DashboardTemplate
-            sidebarTitle="Administración DSS"
-            navGroups={navGroups}
-            surfaceMaterial="frosted"
-            user={
-              user
-                ? {
-                    name: `${user.firstName} ${user.lastName}`,
-                    email: user.email,
-                  }
-                : undefined
-            }
-            onDisconnect={logout}
-            onNavigate={(href) => navigatePortal(href, router.push)}
-            headerContext={<EtlRunningIndicator enabled={canEtl} />}
-          >
+        <DashboardTemplate
+          sidebarTitle="Administración DSS"
+          navGroups={navGroups}
+          surfaceMaterial="frosted"
+          user={
+            user
+              ? {
+                  name: `${user.firstName} ${user.lastName}`,
+                  email: user.email,
+                }
+              : undefined
+          }
+          onDisconnect={logout}
+          onRefreshPermissions={refreshPermissions}
+          onNavigate={(href) => navigatePortal(href, router.push)}
+          headerContext={<EtlRunningIndicator enabled={canEtl} />}
+        >
+          <Can permissions={access} fallback={insufficientPermission}>
             {children}
-          </DashboardTemplate>
-        </Can>
+          </Can>
+        </DashboardTemplate>
       </Can>
     </ProtectedRoute>
   );

@@ -51,7 +51,27 @@ export async function refreshBffSession(
   bffBaseUrl: string,
   signal?: AbortSignal,
 ): Promise<BffSessionHeartbeat> {
-  const response = await fetch(bffUrl(bffBaseUrl, '/api/auth/refresh'), {
+  return postRefresh(bffBaseUrl, '/api/auth/refresh', signal);
+}
+
+/**
+ * Same heartbeat, but asks the BFF to renew the Keycloak access token right
+ * now so role and permission changes made by an administrator are picked up.
+ * The BFF ignores it when the token was renewed a few seconds ago.
+ */
+export async function forceRefreshBffSession(
+  bffBaseUrl: string,
+  signal?: AbortSignal,
+): Promise<BffSessionHeartbeat> {
+  return postRefresh(bffBaseUrl, '/api/auth/refresh?force=1', signal);
+}
+
+async function postRefresh(
+  bffBaseUrl: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<BffSessionHeartbeat> {
+  const response = await fetch(bffUrl(bffBaseUrl, path), {
     method: 'POST',
     headers: { Accept: 'application/json' },
     credentials: 'include',

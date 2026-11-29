@@ -13,7 +13,12 @@ import {
   Search,
 } from 'lucide-react';
 import { ProtectedRoute, useAuth } from '@dss-monorepo/auth';
-import { AccessDenied, Button, ThemeToggle } from '@dss-monorepo/design-system';
+import {
+  AccessDenied,
+  Button,
+  RefreshPermissionsButton,
+  ThemeToggle,
+} from '@dss-monorepo/design-system';
 import { appsForPermissions } from '@dss-monorepo/auth-models';
 import { Can, hasPermission } from '@dss-monorepo/rbac';
 import { getBffBaseUrl } from '../lib/auth-config';
@@ -48,7 +53,7 @@ function getPortalUrl(permissions: readonly string[]): string | null {
 }
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
-  const { user, permissions, logout, login } = useAuth();
+  const { user, permissions, logout, login, refreshPermissions } = useAuth();
   const pathname = usePathname() ?? '';
   const portalUrl = getPortalUrl(permissions);
   // IAM-014: the technical Saiku tools (dashboards, MDX editor, apps) follow the olap:admin permission;
@@ -152,6 +157,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                     Portal de regreso no configurado
                   </span>
                 )}
+                <RefreshPermissionsButton
+                  variant="outline"
+                  size="sm"
+                  layout="inline"
+                  onRefresh={refreshPermissions}
+                />
                 <Button variant="outline" size="sm" onClick={logout}>
                   <LogOut aria-hidden="true" className="size-4" />
                   Cerrar sesión

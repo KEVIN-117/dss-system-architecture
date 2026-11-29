@@ -134,6 +134,16 @@ export function sendIamActionsEmail(
   return iamRequest('POST', `${user(userId)}/actions-email`, 'No se pudo enviar el correo', { actions }, signal);
 }
 
+export interface IamTemporaryPassword {
+  password: string;
+  temporary: true;
+}
+
+/** IAM-027: the password comes back once; callers must not keep it beyond showing it. */
+export function generateIamTemporaryPassword(userId: string, signal?: AbortSignal): Promise<IamTemporaryPassword> {
+  return iamRequest('POST', `${user(userId)}/temporary-password`, 'No se pudo generar la contraseña temporal', undefined, signal);
+}
+
 export function getIamUserRoles(userId: string, signal?: AbortSignal): Promise<IamAssignments> {
   return iamRequest('GET', `${user(userId)}/roles`, 'No se pudieron cargar los roles', undefined, signal);
 }

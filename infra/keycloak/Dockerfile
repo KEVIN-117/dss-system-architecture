@@ -37,7 +37,13 @@ USER root
 COPY --from=ubi-micro-build /mnt/rootfs /
 USER keycloak
 
-ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
+# Migraciones del realm: dss-entrypoint.sh arranca kc.sh y, en start/start-dev, aplica en segundo plano los
+# scripts nuevos o modificados de migrations/ (dss-migrate.sh). Se controla con DSS_KEYCLOAK_MIGRATIONS
+# (apply | dry-run | off); ver docs/envs/keycloak.md.
+COPY --chmod=0755 migrations/ /opt/keycloak/migrations/
+COPY --chmod=0755 bin/dss-entrypoint.sh bin/dss-migrate.sh /opt/keycloak/bin/
+
+ENTRYPOINT ["/opt/keycloak/bin/dss-entrypoint.sh"]
 
 # Default: producción. Override en docker-compose para dev.
 CMD ["start", "--optimized"]

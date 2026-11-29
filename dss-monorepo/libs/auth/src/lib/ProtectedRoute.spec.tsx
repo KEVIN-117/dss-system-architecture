@@ -26,6 +26,7 @@ describe('ProtectedRoute', () => {
       getUser: vi.fn(),
       hasRole: vi.fn(),
       hasPermission: vi.fn(),
+      refreshPermissions: vi.fn(),
     });
 
     render(
@@ -64,6 +65,7 @@ describe('ProtectedRoute', () => {
       getUser: vi.fn(),
       hasRole: vi.fn(),
       hasPermission: vi.fn(),
+      refreshPermissions: vi.fn(),
     });
 
     render(

@@ -13,6 +13,7 @@ const meta = {
     onMenuClick: fn(),
     onSearch: fn(),
     onDisconnect: fn(),
+    onRefreshPermissions: fn(() => Promise.resolve()),
     onProfileClick: fn(),
     onNotificationsClick: fn(),
   },
@@ -62,6 +63,52 @@ export const LoggedIn: Story = {
     await expect(
       canvas.getByRole('button', { name: 'Cuenta de María Fernández' }),
     ).toHaveFocus();
+  },
+};
+
+export const RefreshPermissions: Story = {
+  args: {
+    user: { name: 'María Fernández', email: 'maria.fernandez@example.edu' },
+  },
+  play: async ({ canvasElement, args, userEvent }) => {
+    const canvas = within(canvasElement);
+    const previewBody = (
+      canvasElement as HTMLElement & { ownerDocument: { body: HTMLElement } }
+    ).ownerDocument.body;
+    const page = within(previewBody);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Cuenta de María Fernández' }),
+    );
+    await userEvent.click(
+      page.getByRole('button', { name: 'Actualizar permisos' }),
+    );
+    await expect(args.onRefreshPermissions).toHaveBeenCalled();
+    await expect(await page.findByText('Permisos actualizados')).toBeVisible();
+  },
+};
+
+export const RefreshPermissionsError: Story = {
+  args: {
+    user: { name: 'María Fernández', email: 'maria.fernandez@example.edu' },
+    onRefreshPermissions: fn(() => Promise.reject(new Error('offline'))),
+  },
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    const previewBody = (
+      canvasElement as HTMLElement & { ownerDocument: { body: HTMLElement } }
+    ).ownerDocument.body;
+    const page = within(previewBody);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Cuenta de María Fernández' }),
+    );
+    await userEvent.click(
+      page.getByRole('button', { name: 'Actualizar permisos' }),
+    );
+    await expect(
+      await page.findByText(
+        'No se pudieron actualizar los permisos. Intenta de nuevo.',
+      ),
+    ).toBeVisible();
   },
 };
 

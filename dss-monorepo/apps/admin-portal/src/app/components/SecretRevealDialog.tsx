@@ -15,15 +15,29 @@ import { Check, Copy, TriangleAlert } from 'lucide-react';
 
 interface SecretRevealDialogProps {
   /** `null` closes the dialog and drops the secret from memory. */
-  secret: { clientId: string; value: string } | null;
+  secret: { clientId?: string; value: string } | null;
   onClose: () => void;
+  /** Defaults to "Secreto de {clientId}". */
+  title?: string;
+  label?: string;
+  inputId?: string;
+  description?: string;
+  warning?: string;
 }
 
 /**
  * Shows a client secret the only time the platform returns it. It is not stored anywhere: closing the
  * dialog forgets it, so the copy has to happen here.
  */
-export function SecretRevealDialog({ secret, onClose }: SecretRevealDialogProps) {
+export function SecretRevealDialog({
+  secret,
+  onClose,
+  title,
+  label = 'Secreto',
+  inputId = 'client-secret',
+  description = 'Cópialo y guárdalo en el gestor de secretos de la aplicación. No se volverá a mostrar.',
+  warning = 'Al cerrar esta ventana el secreto se descarta. Si lo pierdes, tendrás que rotarlo.',
+}: SecretRevealDialogProps) {
   const [copied, setCopied] = React.useState<'ok' | 'failed' | null>(null);
 
   React.useEffect(() => setCopied(null), [secret]);
@@ -42,16 +56,14 @@ export function SecretRevealDialog({ secret, onClose }: SecretRevealDialogProps)
     <Dialog open={secret !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Secreto de {secret?.clientId ?? ''}</DialogTitle>
-          <DialogDescription>
-            Cópialo y guárdalo en el gestor de secretos de la aplicación. No se volverá a mostrar.
-          </DialogDescription>
+          <DialogTitle>{title ?? `Secreto de ${secret?.clientId ?? ''}`}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
-          <label htmlFor="client-secret" className="text-sm font-medium">Secreto</label>
+          <label htmlFor={inputId} className="text-sm font-medium">{label}</label>
           <div className="flex gap-2">
             <Input
-              id="client-secret"
+              id={inputId}
               readOnly
               value={secret?.value ?? ''}
               className="font-mono text-xs"
@@ -71,7 +83,7 @@ export function SecretRevealDialog({ secret, onClose }: SecretRevealDialogProps)
           )}
           <p className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <span>Al cerrar esta ventana el secreto se descarta. Si lo pierdes, tendrás que rotarlo.</span>
+            <span>{warning}</span>
           </p>
         </div>
         <DialogFooter>

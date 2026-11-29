@@ -16,6 +16,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.web.client.RestClient;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -32,6 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -92,6 +94,13 @@ class IamUserControllerIntegrationTest {
     private static RequestPostProcessor actingAs(String keycloakId) {
         return jwt().jwt(token -> token.subject(keycloakId).claim("preferred_username", "ana.admin"))
                 .authorities(new SimpleGrantedAuthority("iam:users:read"), new SimpleGrantedAuthority("iam:users:write"));
+    }
+
+    /** Holds {@code iam:users:credentials} on top of the read/write permissions. */
+    private static RequestPostProcessor credentialsAdmin(String keycloakId) {
+        return jwt().jwt(token -> token.subject(keycloakId).claim("preferred_username", "ana.admin"))
+                .authorities(new SimpleGrantedAuthority("iam:users:read"), new SimpleGrantedAuthority("iam:users:write"),
+                        new SimpleGrantedAuthority("iam:users:credentials"));
     }
 
     private static String unique(String prefix) {
@@ -357,6 +366,111 @@ class IamUserControllerIntegrationTest {
 
         assertThat(audit("USER_PERMISSIONS_REPLACED")).extracting(row -> row.get("outcome"))
                 .containsExactly("SUCCESS", "SUCCESS", "FAILURE");
+    }
+
+    // ---- POST /admin/iam/users/{id}/temporary-password ---------------------------------------------------------
+
+    @Test
+    @DisplayName("POST temporary-password sets a temporary password, answers no-store, audits without it, and Keycloak does not store it")
+    void generatesTemporaryPassword() throws Exception {
+        UUID localId = createUser(unique("iam027-temp"));
+        String keycloakId = keycloakIdOf(localId);
+
+        MvcResult result = mockMvc.perform(post(BASE + "/{id}/temporary-password", localId)
+                        .with(credentialsAdmin(ADMIN_KEYCLOAK_ID)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.temporary").value(true))
+                .andExpect(jsonPath("$.password").isString())
+                .andReturn();
+        JsonNode response = json(result);
+        assertThat(response.propertyNames()).containsExactlyInAnyOrder("password", "temporary");
+        String password = response.get("password").asString();
+        assertThat(password).hasSize(20);
+
+        // Keycloak flagged the credential as temporary.
+        assertThat(keycloakUser(keycloakId).get("requiredActions").toString()).contains("UPDATE_PASSWORD");
+
+        // The audit row carries the action and the flags, never the password.
+        assertThat(audit("USER_TEMPORARY_PASSWORD_SET")).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.get("outcome")).isEqualTo("SUCCESS");
+                    assertThat(row.get("target_id")).isEqualTo(localId.toString());
+                });
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM admin_audit_log");
+        assertThat(rows).isNotEmpty().allSatisfy(row -> assertThat(row.toString()).doesNotContain(password));
+        assertThat(jdbcTemplate.queryForObject("SELECT after_state::text FROM admin_audit_log WHERE action = ?",
+                String.class, "USER_TEMPORARY_PASSWORD_SET")).contains("\"temporary\"").contains("\"sessionsClosed\"");
+
+        // Keycloak's admin events (details enabled) must not keep the credential.
+        String events = keycloakAdminEvents(keycloakId);
+        assertThat(events).as("the reset-password admin event was recorded").contains("reset-password");
+        assertThat(events).doesNotContain(password);
+    }
+
+    @Test
+    @DisplayName("POST temporary-password requires iam:users:credentials, not just iam:users:write")
+    void temporaryPasswordRequiresItsOwnPermission() throws Exception {
+        UUID localId = createUser(unique("iam027-perm"));
+
+        mockMvc.perform(post(BASE + "/{id}/temporary-password", localId).with(admin()))
+                .andExpect(status().isForbidden());
+        assertThat(audit("USER_TEMPORARY_PASSWORD_SET")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("POST temporary-password refuses the caller's own account (409, audited, no password)")
+    void temporaryPasswordRefusesOneself() throws Exception {
+        UUID localId = createUser(unique("iam027-self"));
+
+        String response = mockMvc.perform(post(BASE + "/{id}/temporary-password", localId)
+                        .with(credentialsAdmin(keycloakIdOf(localId))))
+                .andExpect(status().isConflict())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(response).doesNotContain("\"password\"");
+        assertThat(audit("USER_TEMPORARY_PASSWORD_SET")).singleElement().satisfies(row -> {
+            assertThat(row.get("outcome")).isEqualTo("FAILURE");
+            assertThat((String) row.get("failure_reason")).contains("a ti mismo");
+        });
+    }
+
+    @Test
+    @DisplayName("POST temporary-password refuses disabled users and SUPERADMIN targets (409)")
+    void temporaryPasswordRefusesDisabledUsersAndSuperadmins() throws Exception {
+        UUID disabled = createUser(unique("iam027-off"));
+        mockMvc.perform(patch(BASE + "/{id}", disabled).with(admin()).contentType(MediaType.APPLICATION_JSON)
+                .content(body(Map.of("enabled", false)))).andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/{id}/temporary-password", disabled).with(credentialsAdmin(ADMIN_KEYCLOAK_ID)))
+                .andExpect(status().isConflict());
+
+        UUID superadmin = createUser(unique("iam027-sa"));
+        identityMappings.addUserRealmRoles(keycloakIdOf(superadmin), Set.of("SUPERADMIN"));
+        mockMvc.perform(post(BASE + "/{id}/temporary-password", superadmin).with(credentialsAdmin(ADMIN_KEYCLOAK_ID)))
+                .andExpect(status().isConflict());
+        identityMappings.removeUserRealmRoles(keycloakIdOf(superadmin), Set.of("SUPERADMIN"));
+
+        mockMvc.perform(post(BASE + "/{id}/temporary-password", UUID.randomUUID())
+                        .with(credentialsAdmin(ADMIN_KEYCLOAK_ID)))
+                .andExpect(status().isNotFound());
+        assertThat(audit("USER_TEMPORARY_PASSWORD_SET")).extracting(row -> row.get("outcome"))
+                .containsExactly("FAILURE", "FAILURE");
+    }
+
+    private Map<?, ?> keycloakUser(String keycloakId) {
+        return RestClient.create(KeycloakTestRealm.baseUrl()).get()
+                .uri("/admin/realms/{realm}/users/{id}", KeycloakTestRealm.REALM, keycloakId)
+                .header("Authorization", "Bearer " + KeycloakTestRealm.masterAdminToken())
+                .retrieve().body(Map.class);
+    }
+
+    /** Every stored admin event of the user, including the representation, as raw JSON. */
+    private String keycloakAdminEvents(String keycloakId) {
+        return RestClient.create(KeycloakTestRealm.baseUrl()).get()
+                .uri("/admin/realms/{realm}/admin-events?resourcePath={path}&max=200",
+                        KeycloakTestRealm.REALM, "users/" + keycloakId + "*")
+                .header("Authorization", "Bearer " + KeycloakTestRealm.masterAdminToken())
+                .retrieve().body(String.class);
     }
 
     @Test

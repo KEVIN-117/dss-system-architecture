@@ -179,3 +179,46 @@ test('a reader sees users but no write actions', async ({ page, baseURL }) => {
   await expect(page.getByText(/Vista de solo lectura/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Desactivar usuario' })).toHaveCount(0);
 });
+
+test('an administrator generates a temporary password, sees it once and it is gone after closing (IAM-027)', async ({ page, context, baseURL }) => {
+  const origin = originOf(baseURL);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  const password = 'Xy7#q2Lm-9Tz!kRw';
+  const bff = await mockBff(page, origin, ['iam:users:read', 'iam:users:credentials']);
+  bff.users.push({
+    id: NEW_USER_ID,
+    username: 'ana.directora',
+    email: 'ana@uatf.edu.bo',
+    firstName: 'Ana',
+    lastName: 'García',
+    isActive: true,
+    roles: ['DIRECTOR'],
+    academicScope: 'CAREER',
+    academicContexts: [],
+  });
+  let requests = 0;
+  await page.route(`**/api/admin/iam/users/*/temporary-password`, async (route) => {
+    if (route.request().method() === 'OPTIONS') return answer(route, origin, 204);
+    requests += 1;
+    await answer(route, origin, 200, { password, temporary: true });
+  });
+
+  await page.goto('/users');
+  await expect(page.getByText('Ana García')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Gestionar a ana.directora' }).click();
+  await page.getByRole('button', { name: 'Generar contraseña temporal' }).click();
+  await page.getByRole('dialog', { name: '¿Generar una contraseña temporal?' })
+    .getByRole('button', { name: 'Generar contraseña' }).click();
+
+  const reveal = page.getByRole('dialog', { name: 'Contraseña temporal de @ana.directora' });
+  await expect(reveal.getByLabel('Contraseña temporal')).toHaveValue(password);
+  expect(requests).toBe(1);
+  await reveal.getByRole('button', { name: 'Copiar' }).click();
+  await expect(reveal.getByRole('button', { name: 'Copiado' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(password);
+
+  await reveal.getByRole('button', { name: 'Ya lo guardé' }).click();
+  await expect(reveal).toHaveCount(0);
+  await expect(page.locator('input[value="Xy7#q2Lm-9Tz!kRw"]')).toHaveCount(0);
+  expect(await page.content()).not.toContain(password);
+});

@@ -17,6 +17,8 @@ export interface BffSession {
   refreshTokenExpiresAt?: number;
   createdAt: number;
   lastActivityAt: number;
+  /** When the access token was last renewed with the refresh token (throttles forced renewals). */
+  renewedAt?: number;
 }
 
 /** Back-compatible input: callers may omit timestamps; they default to "now". */
@@ -72,6 +74,7 @@ export async function sealSession(
     ...(input.refreshTokenExpiresAt ? { refreshTokenExpiresAt: input.refreshTokenExpiresAt } : {}),
     createdAt: input.createdAt ?? now,
     lastActivityAt: input.lastActivityAt ?? now,
+    ...(input.renewedAt ? { renewedAt: input.renewedAt } : {}),
   };
   const expiresAt = sessionExpiresAt(session, config);
   const key = await getEncryptionKey(config.secret);
@@ -157,7 +160,8 @@ function parseSession(value: unknown): BffSession | null {
     !isInteger(record.lastActivityAt) ||
     !isOptionalString(record.idToken) ||
     !isOptionalString(record.refreshToken) ||
-    (record.refreshTokenExpiresAt !== undefined && !isInteger(record.refreshTokenExpiresAt))
+    (record.refreshTokenExpiresAt !== undefined && !isInteger(record.refreshTokenExpiresAt)) ||
+    (record.renewedAt !== undefined && !isInteger(record.renewedAt))
   ) {
     return null;
   }
@@ -171,6 +175,7 @@ function parseSession(value: unknown): BffSession | null {
       : {}),
     createdAt: record.createdAt,
     lastActivityAt: record.lastActivityAt,
+    ...(isInteger(record.renewedAt) ? { renewedAt: record.renewedAt } : {}),
   };
 }
 

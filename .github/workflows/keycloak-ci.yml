@@ -47,6 +47,13 @@ jobs:
       - name: Validate realm import JSON
         run: python -m json.tool infra/keycloak/realm/uatf-dss-realm-realm.json > /dev/null
 
+      - name: Check migration and entrypoint scripts
+        run: |
+          shellcheck --severity=warning infra/keycloak/bin/*.sh infra/keycloak/migrations/*.sh
+          for script in infra/keycloak/migrations/*.sh; do
+            grep -q 'DRY_RUN' "$script" || { echo "::error file=$script::falta soporte de DRY_RUN"; exit 1; }
+          done
+
       - name: Build Keycloak image
         run: docker build --tag dss-keycloak:${{ github.sha }} infra/keycloak
 

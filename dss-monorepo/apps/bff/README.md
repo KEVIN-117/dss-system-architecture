@@ -49,6 +49,7 @@ Configura `apps/bff/.env` a partir de `.env.example`:
 | `users/resync` | POST | `iam:users:write` |
 | `users/{userId}` | PATCH | `iam:users:write` |
 | `users/{userId}/actions-email` | POST | `iam:users:write` |
+| `users/{userId}/temporary-password` | POST | `iam:users:credentials` |
 | `users/{userId}/roles`, `users/{userId}/permissions` | GET / PUT | `iam:users:read` / `iam:users:write` |
 | `roles` | GET / POST | `iam:roles:read` / `iam:roles:write` |
 | `roles/{name}` | GET / PATCH / DELETE (`?force=`) | `iam:roles:read` / `iam:roles:write` |
@@ -76,6 +77,7 @@ Los permisos salen del token (`resource_access.dss-permissions.roles`); el BFF y
 |---|---|
 | `GET /api/admin/users*`, `GET /api/admin/academic-catalog` | `iam:users:read` |
 | `PUT /api/admin/users/:userId/academic-contexts` | `iam:users:write` |
+| `POST /api/admin/iam/users/:userId/temporary-password` | `iam:users:credentials` |
 | `/api/admin/dw/academic-closures*` | `dw:closure:read` / `dw:closure:manage` |
 | `/api/admin/dw/etl/executions*` | `dw:etl-monitor:read` |
 | `GET /api/admin/dw/etl/{health,status,processes,launches*,schedules*}` | `dw:etl-monitor:read` |

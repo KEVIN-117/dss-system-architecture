@@ -12,6 +12,7 @@ vi.mock('@dss-monorepo/auth', () => ({
 }));
 vi.mock('@dss-monorepo/design-system', () => ({
   AccessDenied: () => <p>Acceso restringido</p>,
+  InsufficientPermission: () => <p>Permiso insuficiente</p>,
   Loader: () => null,
   DashboardTemplate: ({
     navGroups,
@@ -98,11 +99,13 @@ describe('AdminPortalLayout', () => {
     expect(screen.queryByText('Roles')).toBeNull();
   });
 
-  it('denies a page to SUPERADMIN when the token lacks its permission', () => {
+  it('keeps the portal shell and shows InsufficientPermission when the page permission is missing', () => {
     useAuth.mockReturnValue(session(['SUPERADMIN'], ['portal:admin', 'iam:users:read']));
     render(<AdminPortalLayout access={ADMIN_PERMISSIONS.ml}><p>modelos</p></AdminPortalLayout>);
 
-    expect(screen.getByText('Acceso restringido')).toBeTruthy();
+    expect(screen.getByText('Permiso insuficiente')).toBeTruthy();
+    expect(screen.getByText('Usuarios')).toBeTruthy();
+    expect(screen.queryByText('Acceso restringido')).toBeNull();
     expect(screen.queryByText('modelos')).toBeNull();
   });
 
@@ -134,7 +137,7 @@ describe('AdminPortalLayout', () => {
     // Without the permission the page is denied: the retired DW_* roles no longer exist to fall back on.
     useAuth.mockReturnValue(session(['SUPERADMIN'], ['portal:admin', 'iam:users:read']));
     render(<AdminPortalLayout access={ADMIN_PERMISSIONS.closures}><p>cierres</p></AdminPortalLayout>);
-    expect(screen.getByText('Acceso restringido')).toBeTruthy();
+    expect(screen.getByText('Permiso insuficiente')).toBeTruthy();
     expect(screen.queryByText('cierres')).toBeNull();
   });
 
@@ -143,6 +146,18 @@ describe('AdminPortalLayout', () => {
     render(<AdminPortalLayout><p>contenido</p></AdminPortalLayout>);
 
     expect(screen.getByText('Acceso restringido')).toBeTruthy();
+    expect(screen.queryByText('Permiso insuficiente')).toBeNull();
+    expect(screen.queryByText('contenido')).toBeNull();
+    expect(screen.queryByText('Usuarios')).toBeNull();
+  });
+
+  it('enters with only portal:admin and shows InsufficientPermission in the content', () => {
+    useAuth.mockReturnValue(session([], ['portal:admin']));
+    render(<AdminPortalLayout><p>contenido</p></AdminPortalLayout>);
+
+    expect(screen.getByRole('navigation')).toBeTruthy();
+    expect(screen.getByText('Permiso insuficiente')).toBeTruthy();
+    expect(screen.queryByText('Acceso restringido')).toBeNull();
     expect(screen.queryByText('contenido')).toBeNull();
   });
 

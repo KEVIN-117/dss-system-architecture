@@ -257,6 +257,37 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '502': { $ref: '#/components/responses/BadGateway' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/iam/users/{userId}/temporary-password:
+    post:
+      tags: [Administración de identidad]
+      operationId: generateIamUserTemporaryPassword
+      summary: Genera una contraseña temporal para el usuario
+      x-required-permission: iam:users:credentials
+      x-audit-action: USER_TEMPORARY_PASSWORD_SET
+      description: >-
+        Genera una contraseña aleatoria, la establece en Keycloak como temporal (el usuario debe cambiarla en su
+        próximo inicio de sesión) y cierra sus sesiones activas. La devuelve una sola vez (`Cache-Control: no-store`);
+        no se guarda en la auditoría ni se escribe en los logs. No aplica a la propia cuenta, a usuarios desactivados
+        ni a usuarios con el rol SUPERADMIN (409). Si Keycloak rechaza la contraseña por la política del realm, la
+        respuesta es 502. Si el cierre de sesiones falla, la contraseña sigue siendo válida y se devuelve igualmente;
+        la auditoría registra `sessionsClosed: false`.
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: Contraseña temporal generada.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IamTemporaryPassword' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /admin/iam/users/{userId}/roles:
     get:
       tags: [Administración de identidad]
@@ -1041,6 +1072,12 @@ components:
       properties:
         clientId: { type: string }
         secret: { type: string, description: Se muestra una única vez. }
+    IamTemporaryPassword:
+      type: object
+      required: [password, temporary]
+      properties:
+        password: { type: string, description: Se muestra una única vez. }
+        temporary: { type: boolean, description: Siempre `true`; el usuario debe cambiarla al iniciar sesión. }
     AdminAuditEntry:
       type: object
       required: [id, occurredAt, actor, action, targetType, outcome]
