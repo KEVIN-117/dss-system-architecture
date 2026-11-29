@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.11.0...docs-portal-v1.12.0) (2026-11-29)
+
+
+### Features
+
+* Contraseña temporal generada desde el admin-portal ([#460](https://github.com/KEVIN-117/dss-system-architecture/issues/460)) ([03dd870](https://github.com/KEVIN-117/dss-system-architecture/commit/03dd870d064aff2ae70b64ce66e704a276ac667c))
+
 ## [1.11.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.10.0...docs-portal-v1.11.0) (2026-11-29)
 
 
