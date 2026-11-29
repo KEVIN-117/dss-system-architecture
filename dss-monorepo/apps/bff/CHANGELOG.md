@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.14.0...bff-v1.15.0) (2026-11-29)
+
+
+### Features
+
+* Retirar KEYCLOAK_PORTAL_ROLES y documentar roles por aplicación ([#446](https://github.com/KEVIN-117/dss-system-architecture/issues/446)) ([a486427](https://github.com/KEVIN-117/dss-system-architecture/commit/a486427fe49de2c3764cf3fe35f9a6d3aa5b38d9))
+
 ## [1.14.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.13.0...bff-v1.14.0) (2026-11-28)
 
 
