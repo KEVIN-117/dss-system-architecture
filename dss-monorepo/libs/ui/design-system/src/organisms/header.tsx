@@ -11,7 +11,7 @@ import {
 } from '../atoms/input-group';
 import { Avatar, AvatarFallback, AvatarImage } from '../atoms/avatar';
 import { Badge } from '../atoms/badge';
-import { ThemeToggle } from '../atoms/theme-toggle';
+import { AppearanceMenu } from '../theme/appearance-menu';
 import { RefreshPermissionsButton } from './refresh-permissions-button';
 import {
   Popover,
@@ -149,7 +149,7 @@ export function Header({
 
       <div className="flex min-w-0 items-center justify-end gap-2 md:order-3">
         {contextSlot ? <div className="min-w-0 shrink">{contextSlot}</div> : null}
-        <ThemeToggle />
+        <AppearanceMenu />
         {onNotificationsClick && (
           <Button
             type="button"

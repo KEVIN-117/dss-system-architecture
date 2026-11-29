@@ -153,48 +153,99 @@
   --sidebar-ring: var(--dss-cyan-500);
 }
 
+/* Dark palettes. `.dark` is Pizarra (the default); Índigo overrides it below.
+   The DOM contract is <html class="dark" data-palette="pizarra|indigo"
+   data-theme="<role>">. `data-theme` is reserved for role accents. */
 .dark {
   /* Native controls (select lists, scrollbars, date pickers) follow the theme. */
   color-scheme: dark;
-  --background: var(--dss-navy-950);
-  /* Dark steps of the same eight hues, validated on #060b14 and #0b1a38. */
+  --background: #1d2431;
+  /* Dark steps of the same eight hues, validated on both dark card colours. */
   --chart-1: #3987e5;
   --chart-2: #d95926;
   --chart-3: #199e70;
   --chart-4: #c98500;
   --chart-5: #d55181;
-  --chart-6: #008300;
+  --chart-6: #309e30;
   --chart-7: #9085e9;
   --chart-8: #e66767;
-  --foreground: #f3f7ff;
-  --card: var(--dss-navy-900);
-  --card-foreground: #f3f7ff;
-  --popover: var(--dss-navy-900);
-  --popover-foreground: #f3f7ff;
-  --primary: var(--dss-blue-500);
-  --primary-foreground: #ffffff;
-  --secondary: var(--dss-navy-800);
-  --secondary-foreground: #f3f7ff;
-  --muted: #122746;
-  --muted-foreground: #b2c5df;
-  --accent: #12385e;
-  --accent-foreground: #e5fbff;
-  --destructive: #f87171;
-  --success: var(--dss-cyan-400);
-  --warning: var(--dss-gold-400);
-  --info: var(--dss-blue-500);
-  --scrim: var(--dss-navy-950);
-  --border: #24416d;
-  --input: #24416d;
-  --ring: var(--dss-cyan-400);
-  --sidebar: #08162c;
-  --sidebar-foreground: #f3f7ff;
-  --sidebar-primary: var(--dss-blue-500);
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #12385e;
-  --sidebar-accent-foreground: #e5fbff;
-  --sidebar-border: #24416d;
-  --sidebar-ring: var(--dss-cyan-400);
+  --foreground: #eef2f8;
+  --card: #252d3c;
+  --card-foreground: #eef2f8;
+  --popover: #2b3444;
+  --popover-foreground: #eef2f8;
+  --primary: #7cb0ff;
+  --primary-foreground: #0d1626;
+  --secondary: #2e3748;
+  --secondary-foreground: #eef2f8;
+  --muted: #2a3240;
+  --muted-foreground: #b3bdcd;
+  --accent: #33405a;
+  --accent-foreground: #eef2f8;
+  /* Destructive is text/icon colour on tinted backgrounds (bg-destructive/10-20
+     under text-destructive), never a solid fill under white text. */
+  --destructive: #ff9aa2;
+  --success: #6ee7d2;
+  --warning: #ffcc66;
+  --info: #7cb0ff;
+  --scrim: #0e1218;
+  --border: #455064;
+  --input: #455064;
+  --ring: #7cc8ff;
+  --sidebar: #212835;
+  --sidebar-foreground: #eef2f8;
+  --sidebar-primary: #7cb0ff;
+  --sidebar-primary-foreground: #0d1626;
+  --sidebar-accent: #33405a;
+  --sidebar-accent-foreground: #eef2f8;
+  --sidebar-border: #455064;
+  --sidebar-ring: #7cc8ff;
+}
+
+/* Índigo. Selectors cover `.dark` and `data-palette` on <html>, on the same
+   element, or on separate wrappers (Storybook). The glass tokens are repeated
+   because they are derived from --card/--popover and would otherwise be
+   inherited already resolved from an outer `.dark`. */
+.dark[data-palette='indigo'],
+[data-palette='indigo'] .dark,
+.dark [data-palette='indigo'],
+[data-palette='indigo'].dark {
+  --background: #1b2340;
+  --foreground: #eef1ff;
+  --card: #232c4e;
+  --card-foreground: #eef1ff;
+  --popover: #28325a;
+  --popover-foreground: #eef1ff;
+  --primary: #8c9bff;
+  --primary-foreground: #111735;
+  --secondary: #2c375e;
+  --secondary-foreground: #eef1ff;
+  --muted: #283157;
+  --muted-foreground: #b9c1e0;
+  --accent: #323d6e;
+  --accent-foreground: #eef1ff;
+  --destructive: #ff9aa2;
+  --success: #6ee7d2;
+  --warning: #ffcc66;
+  --info: #8c9bff;
+  --scrim: #0c1024;
+  --border: #414c78;
+  --input: #414c78;
+  --ring: #8fdcff;
+  --sidebar: #1f2747;
+  --sidebar-foreground: #eef1ff;
+  --sidebar-primary: #8c9bff;
+  --sidebar-primary-foreground: #111735;
+  --sidebar-accent: #323d6e;
+  --sidebar-accent-foreground: #eef1ff;
+  --sidebar-border: #414c78;
+  --sidebar-ring: #8fdcff;
+  --glass-chrome: color-mix(in srgb, var(--card) 58%, transparent);
+  --glass-surface: color-mix(in srgb, var(--card) 82%, transparent);
+  --glass-overlay: color-mix(in srgb, var(--popover) 92%, transparent);
+  --glass-shadow: 0 1px 0 0 var(--glass-highlight) inset, 0 24px 60px -24px rgb(8 11 28 / 0.55);
+  --raised-shadow: 0 30px 80px -20px rgb(8 11 28 / 0.7);
+  --orb-primary: color-mix(in srgb, #8c9bff 20%, transparent);
 }
 
 /* ==========================================================================
@@ -218,12 +269,12 @@
 [data-theme='admin'].dark,
 [data-theme='admin'] .dark,
 .dark [data-theme='admin'] {
-  --role-accent: var(--dss-blue-500);
-  --primary: var(--dss-blue-500);
-  --primary-foreground: #ffffff;
-  --ring: var(--dss-cyan-400);
-  --sidebar-primary: var(--dss-blue-500);
-  --sidebar-primary-foreground: #ffffff;
+  --role-accent: #a5b4fc;
+  --primary: #a5b4fc;
+  --primary-foreground: #0d1626;
+  --ring: #a5b4fc;
+  --sidebar-primary: #a5b4fc;
+  --sidebar-primary-foreground: #0d1626;
 }
 
 /* Rector — institutional electric blue. */
@@ -240,12 +291,12 @@
 [data-theme='rector'].dark,
 [data-theme='rector'] .dark,
 .dark [data-theme='rector'] {
-  --role-accent: var(--dss-blue-500);
-  --primary: var(--dss-blue-500);
-  --primary-foreground: #ffffff;
-  --ring: var(--dss-cyan-400);
-  --sidebar-primary: var(--dss-blue-500);
-  --sidebar-primary-foreground: #ffffff;
+  --role-accent: #7cb0ff;
+  --primary: #7cb0ff;
+  --primary-foreground: #0d1626;
+  --ring: #7cb0ff;
+  --sidebar-primary: #7cb0ff;
+  --sidebar-primary-foreground: #0d1626;
 }
 
 /* Decano — academic cyan. */
@@ -262,12 +313,12 @@
 [data-theme='decano'].dark,
 [data-theme='decano'] .dark,
 .dark [data-theme='decano'] {
-  --role-accent: var(--dss-cyan-400);
-  --primary: var(--dss-cyan-400);
-  --primary-foreground: var(--dss-navy-950);
-  --ring: var(--dss-cyan-400);
-  --sidebar-primary: var(--dss-cyan-400);
-  --sidebar-primary-foreground: var(--dss-navy-950);
+  --role-accent: #22d3ee;
+  --primary: #22d3ee;
+  --primary-foreground: #0d1626;
+  --ring: #22d3ee;
+  --sidebar-primary: #22d3ee;
+  --sidebar-primary-foreground: #0d1626;
 }
 
 /* Director — operational gold / amber. */
@@ -284,12 +335,12 @@
 [data-theme='director'].dark,
 [data-theme='director'] .dark,
 .dark [data-theme='director'] {
-  --role-accent: var(--dss-gold-400);
-  --primary: var(--dss-gold-400);
-  --primary-foreground: var(--dss-navy-950);
-  --ring: var(--dss-gold-400);
-  --sidebar-primary: var(--dss-gold-400);
-  --sidebar-primary-foreground: var(--dss-navy-950);
+  --role-accent: #fbbf24;
+  --primary: #fbbf24;
+  --primary-foreground: #0d1626;
+  --ring: #fbbf24;
+  --sidebar-primary: #fbbf24;
+  --sidebar-primary-foreground: #0d1626;
 }
 
 /* ==========================================================================
@@ -304,7 +355,7 @@
   --glass-chrome: color-mix(in srgb, var(--card) 72%, transparent);
   --glass-surface: color-mix(in srgb, var(--card) 86%, transparent);
   --glass-overlay: color-mix(in srgb, var(--popover) 94%, transparent);
-  --glass-border: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --glass-border: color-mix(in srgb, var(--foreground) 17%, transparent);
   --glass-highlight: color-mix(in srgb, #ffffff 90%, transparent);
   --glass-track: color-mix(in srgb, var(--foreground) 7%, transparent);
   --blur-chrome: 20px;
@@ -312,7 +363,7 @@
   --blur-overlay: 28px;
   --gradient-brand: linear-gradient(90deg, var(--dss-cyan-400), var(--dss-blue-500));
   --gradient-hairline: linear-gradient(90deg, transparent, color-mix(in srgb, var(--dss-cyan-400) 70%, transparent), transparent);
-  --glass-shadow: 0 1px 0 0 var(--glass-highlight) inset, 0 24px 60px -30px rgb(11 26 56 / 0.28);
+  --glass-shadow: 0 1px 0 0 var(--glass-highlight) inset, 0 24px 60px -30px rgb(11 26 56 / 0.28), 0 1px 2px rgb(11 26 56 / 0.06);
   --raised-shadow: 0 30px 80px -30px rgb(11 26 56 / 0.35);
   --glow-accent: 0 10px 30px -10px color-mix(in srgb, var(--dss-cyan-400) 70%, transparent);
   --orb-primary: color-mix(in srgb, var(--dss-blue-700) 16%, transparent);
@@ -329,12 +380,12 @@
   --glass-chrome: color-mix(in srgb, var(--card) 58%, transparent);
   --glass-surface: color-mix(in srgb, var(--card) 82%, transparent);
   --glass-overlay: color-mix(in srgb, var(--popover) 92%, transparent);
-  --glass-border: color-mix(in srgb, #ffffff 9%, transparent);
+  --glass-border: color-mix(in srgb, #ffffff 11%, transparent);
   --glass-highlight: color-mix(in srgb, #ffffff 7%, transparent);
   --glass-track: color-mix(in srgb, #ffffff 8%, transparent);
-  --glass-shadow: 0 1px 0 0 var(--glass-highlight) inset, 0 24px 60px -24px rgb(0 0 0 / 0.6);
-  --raised-shadow: 0 30px 80px -20px rgb(6 11 20 / 0.9);
-  --orb-primary: color-mix(in srgb, var(--dss-blue-700) 28%, transparent);
+  --glass-shadow: 0 1px 0 0 var(--glass-highlight) inset, 0 24px 60px -24px rgb(10 13 20 / 0.55);
+  --raised-shadow: 0 30px 80px -20px rgb(10 13 20 / 0.7);
+  --orb-primary: color-mix(in srgb, #7cb0ff 20%, transparent);
   --orb-role: color-mix(in srgb, var(--role-accent) 16%, transparent);
 }
 

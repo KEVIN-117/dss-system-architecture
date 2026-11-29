@@ -1,4 +1,11 @@
 /*
+  NOTE (UI-101): this file is NOT imported by any app, library or Storybook
+  (charts Storybook loads the design-system `globals.css`). It is dead
+  Saiku-era code and its dark layer does not follow the DSS Pizarra/Índigo
+  palettes. `globals.css` is the single source of dark tokens; do not import
+  this file alongside it.
+*/
+/*
   =============================================================================
   Saiku Design System — Tokens  (ported from saiku-cloud, saiku#1636)
   =============================================================================

@@ -230,6 +230,37 @@ describe('BaseChart lifecycle', () => {
     );
   });
 
+  it('observes class, data-theme, data-palette and style on ancestors and redraws on a palette change', () => {
+    const observe = vi.fn();
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        constructor(callback: () => void) {
+          changeTheme = callback;
+        }
+        observe = observe;
+        disconnect = disconnectMutation;
+      },
+    );
+    const view = render(
+      <BaseChart option={(theme) => ({ color: [theme.foreground] })} />,
+    );
+    flush();
+    expect(observe).toHaveBeenCalled();
+    for (const call of observe.mock.calls) {
+      expect(call[1].attributeFilter).toEqual(
+        expect.arrayContaining(['class', 'data-theme', 'data-palette', 'style']),
+      );
+    }
+    const before = charts[0].setOption.mock.calls.length;
+    document.documentElement.setAttribute('data-palette', 'indigo');
+    changeTheme();
+    flush();
+    document.documentElement.removeAttribute('data-palette');
+    expect(view.container).toBeTruthy();
+    expect(charts[0].setOption.mock.calls.length).toBeGreaterThan(before);
+  });
+
   it('prioritizes loading over invalid and empty data, then clears stale output', () => {
     const view = render(
       <BaseChart
