@@ -64,7 +64,7 @@ beforeEach(() => {
     },
   }));
   listServerOlapCubes.mockResolvedValue([cube]);
-  executeServerOlapQuery.mockResolvedValue({ status: 'SUCCESS', data: [{ Enrolled: { value: 20 } }], totalRows: 1 });
+  executeServerOlapQuery.mockResolvedValue({ status: 'SUCCESS', data: [{ Enrolled: { value: 20 }, 'Conteo de privacidad': { value: 20 } }], totalRows: 1 });
 });
 
 afterEach(() => {
@@ -239,7 +239,49 @@ describe('BFF analytic GraphQL resolvers', () => {
     expect(executeServerOlapQuery).toHaveBeenCalledWith(
       expect.anything(), expect.objectContaining({ measures: [{ name: 'Enrolled Students' }, { name: 'Conteo de privacidad' }] }),
     );
-    expect(result.data).toEqual([{ Career: '025', Enrolled: { value: 20 } }]);
+    // Count 3 < k: the measure cell is nulled, the dimension cell and totals are kept.
+    expect(result.data).toEqual([{ Career: '025', Enrolled: null }]);
+  });
+
+  it('publishes a row whose private count reaches k and masks only the small rows', async () => {
+    executeServerOlapQuery.mockResolvedValueOnce({
+      status: 'SUCCESS',
+      data: [
+        { Career: '025', Enrolled: { value: 20 }, 'Conteo de privacidad': { value: 5 } },
+        { Career: '026', Enrolled: { value: 4 }, 'Conteo de privacidad': { value: 4 } },
+      ],
+      totalRows: 2,
+    });
+    const result = await resolver().analyticQuery({}, {
+      input: { cubeId, measures: [{ name: 'Enrolled Students' }] },
+    }, ctx()) as { data: Array<Record<string, unknown>> };
+
+    expect(result.data).toEqual([
+      { Career: '025', Enrolled: { value: 20 } },
+      { Career: '026', Enrolled: null },
+    ]);
+  });
+
+  it('still rejects a client that asks for the privacy measure', async () => {
+    await expect(resolver().analyticQuery({}, {
+      input: { cubeId, measures: [{ name: ' conteo de PRIVACIDAD ' }] },
+    }, ctx())).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } });
+    expect(executeServerOlapQuery).not.toHaveBeenCalled();
+  });
+
+  it('fails closed with a GraphQL error and no data when the privacy column is missing', async () => {
+    executeServerOlapQuery.mockResolvedValueOnce({
+      status: 'SUCCESS',
+      data: [{ Career: '025', Enrolled: { value: 2 } }],
+      totalRows: 1,
+    });
+    const outcome = await resolver().analyticQuery({}, {
+      input: { cubeId, measures: [{ name: 'Enrolled Students' }] },
+    }, ctx()).then((value) => ({ value }), (error: unknown) => ({ error }));
+
+    expect(outcome).not.toHaveProperty('value');
+    expect((outcome as { error: { extensions: { code: string } } }).error.extensions.code).toBe('PRIVACY_ENFORCEMENT_FAILED');
+    expect(JSON.stringify(outcome)).not.toContain('"value":2');
   });
 
   it('rejects attempts to override the server-owned scope hierarchy', async () => {

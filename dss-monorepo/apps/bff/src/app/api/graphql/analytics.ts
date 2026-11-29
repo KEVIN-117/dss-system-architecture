@@ -18,6 +18,13 @@ import {
   deriveAcademicScope,
   type AcademicScope,
 } from '../_lib/academic-scope';
+import {
+  PRIVACY_COUNT_MEASURE,
+  PrivacyEnforcementError,
+  isPrivacyCountMeasure,
+  maskRecordsBelowK,
+  normalizeMeasureName,
+} from '../_lib/privacy';
 
 const JSONScalar = new GraphQLScalarType({
   name: 'JSON',
@@ -27,9 +34,9 @@ const JSONScalar = new GraphQLScalarType({
   parseLiteral: (node) => parseJsonLiteral(node),
 });
 
-// Every published academic cube must expose this internal measure so Saiku can
-// apply its k-anonymity policy. It must never be queryable or visible to clients.
-const PRIVACY_COUNT_MEASURE = 'Conteo de privacidad';
+// Every published academic cube must expose the internal privacy count measure. It must never be
+// queryable or visible to clients. The BFF enforces k >= PRIVACY_K itself (see _lib/privacy.ts)
+// because Saiku's KAnonymityFilter does not recognise this Spanish measure name.
 /** Student-level objectives with population publications: dropout, backlog (rezago) and GPA (PPA). */
 const PREDICTION_EVENT_TYPES = new Set(['program_dropout', 'student_backlog', 'student_gpa']);
 
@@ -277,10 +284,24 @@ export function createAnalyticsResolvers() {
         if (result.error || (result.status && result.status !== 'SUCCESS')) {
           throw queryResultError(result);
         }
+        let published: ReturnType<typeof maskRecordsBelowK>;
+        try {
+          published = maskRecordsBelowK(result.data ?? [], {
+            requestedMeasures: args.input.measures.map((measure) => measure.name),
+            metadata: result.metadata,
+          });
+        } catch (error) {
+          if (error instanceof PrivacyEnforcementError) {
+            throw new GraphQLError('The result cannot be published because privacy rules could not be verified', {
+              extensions: { code: 'PRIVACY_ENFORCEMENT_FAILED', http: { status: 502 } },
+            });
+          }
+          throw error;
+        }
         return {
           status: result.status ?? 'SUCCESS',
           queryId: result.queryId,
-          data: stripPrivacyCount(result.data ?? []),
+          data: published.rows,
           metadata: result.metadata ?? null,
           totalRows: result.totalRows ?? result.data?.length ?? 0,
           runtimeMs: result.runtimeMs ?? null,
@@ -304,14 +325,6 @@ function sameName(left: unknown, right: string): boolean {
   return typeof left === 'string' && left.toLocaleLowerCase() === right.toLocaleLowerCase();
 }
 
-function normalizeMeasureName(name: string): string {
-  return name.trim().toLocaleLowerCase();
-}
-
-function isPrivacyCountMeasure(measure: { name: string }): boolean {
-  return normalizeMeasureName(measure.name) === normalizeMeasureName(PRIVACY_COUNT_MEASURE);
-}
-
 function hidePrivacyMeasure(schema: unknown): unknown {
   if (!isRecord(schema)) return schema;
   if (Array.isArray(schema.measures)) {
@@ -333,12 +346,6 @@ function hidePrivacyMeasure(schema: unknown): unknown {
       }),
     ),
   };
-}
-
-function stripPrivacyCount(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
-  return rows.map((row) => Object.fromEntries(
-    Object.entries(row).filter(([key]) => normalizeMeasureName(key) !== normalizeMeasureName(PRIVACY_COUNT_MEASURE)),
-  ));
 }
 
 export interface AnalyticQueryInput {
