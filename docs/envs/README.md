@@ -18,7 +18,6 @@ Esta carpeta documenta el contrato de configuración del repositorio DSS-DW-ML. 
 | [Portales](portales.md) | Admin, rector, decano, director y portal de documentación |
 | [OLAP Workspace](olap-workspace.md) | Cliente web de análisis OLAP |
 | [OLAP Service](olap-service.md) | API Saiku/OLAP, seguridad, almacenamiento e integraciones opcionales |
-| [Enigma](enigma.md) | UI SvelteKit para OLAP |
 | [Prediction Service](prediction-service.md) | Estado de configuración expuesta en este checkout |
 | [ETL Load Manager](etl-loadmanager.md) | Extractor Go, fixtures y pruebas locales |
 | [Servicios objetivo sin contrato](servicios-sin-contrato.md) | ETL Service, GraphQL BFF, gateway y frontend de Compose raíz |
@@ -42,7 +41,7 @@ Esta carpeta documenta el contrato de configuración del repositorio DSS-DW-ML. 
 | BFF y portales | `dss-monorepo/apps/*` | `.env.example` por aplicación |
 | Apache Hop | `docker-compose.yml`, scripts y proyecto `dss-uatf-etl` | `environments/*-env.example.json` |
 | Load Manager | `etl-layer/loadmanager` | `.env.example` |
-| OLAP | `olap-service` | `.env.example` de Enigma y documentación por característica |
+| OLAP | `olap-service` | Documentación por característica (sin `.env.example` propio) |
 
 ## Observación sobre Compose
 
