@@ -6,7 +6,7 @@ on:
       GH_PACKAGES_TOKEN:
         required: false
   pull_request:
-    branches: [main]
+    branches: [main, feature/DEV-OLAP]
     paths:
       - ".github/workflows/olap-service-ci.yml"
       - ".github/workflows/container-release.yml"

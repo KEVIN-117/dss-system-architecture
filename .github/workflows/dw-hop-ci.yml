@@ -3,7 +3,7 @@ name: DW and Apache Hop CI
 on:
   workflow_call:
   pull_request:
-    branches: [main]
+    branches: [main, feature/DEV-OLAP]
     paths:
       - ".github/workflows/dw-hop-ci.yml"
       - ".github/workflows/container-release.yml"
