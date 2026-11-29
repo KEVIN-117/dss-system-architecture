@@ -33,9 +33,9 @@ export function GatewayScene({
   const { className: panelClassName, ...restPanelProps } = panelProps ?? {};
 
   return (
-    <main className="relative isolate flex min-h-screen items-end overflow-hidden bg-dss-navy-950 text-white sm:items-center">
+    <main className="relative isolate flex min-h-screen items-end overflow-hidden bg-inverse text-inverse-foreground sm:items-center">
       <div aria-hidden="true" className="absolute inset-0 -z-10">
-        {/* On wide screens the image fades into the navy backdrop on its left edge. */}
+        {/* On wide screens the image fades into the dark backdrop on its left edge. */}
         <div className="absolute inset-0 lg:left-auto lg:w-[50%] lg:mask-[linear-gradient(to_right,transparent,#000_38%)]">
           {/* Every scene stays mounted (and preloaded) so a state change is a
               slow crossfade instead of a cut. */}
@@ -54,24 +54,24 @@ export function GatewayScene({
             })}
           </div>
         </div>
-        <div className="absolute inset-0 bg-linear-to-t from-dss-navy-950 via-dss-navy-950/55 to-dss-navy-950/10 lg:bg-linear-to-r lg:from-dss-navy-950 lg:from-36% lg:via-dss-navy-950/60 lg:via-55% lg:to-transparent" />
-        <div className="absolute -left-40 top-1/4 size-144 rounded-full bg-dss-blue-700/25 blur-[120px]" />
+        <div className="absolute inset-0 bg-linear-to-t from-inverse via-inverse/55 to-inverse/10 lg:bg-linear-to-r lg:from-inverse lg:from-36% lg:via-inverse/60 lg:via-55% lg:to-transparent" />
+        <div className="absolute -left-40 top-1/4 size-144 rounded-full bg-inverse-accent/15 blur-[120px]" />
         <div
-          className={`gateway-glow absolute left-[10%] top-1/3 size-88 rounded-full blur-[110px] transition-colors duration-1000 ${isError ? 'bg-dss-red-500/25' : 'bg-dss-cyan-500/20'}`}
+          className={`gateway-glow absolute left-[10%] top-1/3 size-88 rounded-full blur-[110px] transition-colors duration-1000 ${isError ? 'bg-inverse-destructive/25' : 'bg-inverse-accent/20'}`}
         />
       </div>
 
       <section
         {...restPanelProps}
-        className={`gateway-rise relative mx-4 mb-6 w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-white/6 p-6 shadow-[0_30px_80px_-20px_rgba(6,11,20,0.9)] backdrop-blur-2xl backdrop-saturate-150 sm:mx-auto sm:mb-0 sm:p-8 lg:ml-[8vw]${panelClassName ? ` ${panelClassName}` : ''}`}
+        className={`gateway-rise relative mx-4 mb-6 w-full max-w-md overflow-hidden rounded-3xl border border-inverse-foreground/10 bg-inverse-foreground/6 p-6 shadow-[0_30px_80px_-20px_color-mix(in_srgb,var(--inverse)_90%,black)] backdrop-blur-2xl backdrop-saturate-150 sm:mx-auto sm:mb-0 sm:p-8 lg:ml-[8vw]${panelClassName ? ` ${panelClassName}` : ''}`}
       >
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent to-transparent ${isError ? 'via-dss-red-500/70' : 'via-dss-cyan-400/70'}`}
+          className={`pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent to-transparent ${isError ? 'via-inverse-destructive/70' : 'via-inverse-accent/70'}`}
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-3xl bg-linear-to-br from-white/8 via-transparent to-transparent"
+          className="pointer-events-none absolute inset-0 rounded-3xl bg-linear-to-br from-inverse-foreground/8 via-transparent to-transparent"
         />
         <div className="relative">{children}</div>
       </section>
@@ -118,7 +118,7 @@ export function GatewayEyebrow({
   children?: ReactNode;
 }) {
   return (
-    <span className="font-mono text-[0.7rem] tracking-[0.18em] text-white/50 uppercase">
+    <span className="font-mono text-[0.7rem] tracking-[0.18em] text-inverse-muted-foreground uppercase">
       {children}
     </span>
   );

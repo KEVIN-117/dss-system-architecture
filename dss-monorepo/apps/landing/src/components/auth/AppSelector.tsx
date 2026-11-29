@@ -38,10 +38,10 @@ const APP_DESCRIPTIONS: Record<string, string> = {
 };
 
 const ROW_BASE =
-  'group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-white transition-[color,background-color,border-color,box-shadow,transform] duration-200 gateway-fade motion-reduce:animate-none motion-reduce:transition-none';
+  'group flex items-center gap-3 rounded-2xl border border-inverse-foreground/10 bg-inverse-foreground/[0.04] px-4 py-3 text-inverse-foreground transition-[color,background-color,border-color,box-shadow,transform] duration-200 gateway-fade motion-reduce:animate-none motion-reduce:transition-none';
 
 const ROW_LINK =
-  'hover:border-dss-cyan-400/40 hover:bg-white/[0.08] hover:shadow-[0_0_24px_-8px] hover:shadow-dss-cyan-400/60 focus-visible:border-dss-cyan-400/40 focus-visible:bg-white/[0.08] focus-visible:shadow-[0_0_24px_-8px] focus-visible:shadow-dss-cyan-400/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dss-cyan-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-dss-navy-950';
+  'hover:border-inverse-accent/40 hover:bg-inverse-foreground/[0.08] hover:shadow-[0_0_24px_-8px] hover:shadow-inverse-accent/60 focus-visible:border-inverse-accent/40 focus-visible:bg-inverse-foreground/[0.08] focus-visible:shadow-[0_0_24px_-8px] focus-visible:shadow-inverse-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inverse-accent/70 focus-visible:ring-offset-2 focus-visible:ring-offset-inverse';
 
 function AppRowContent({
   choice,
@@ -57,24 +57,24 @@ function AppRowContent({
     <>
       <span
         aria-hidden="true"
-        className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/5 text-dss-cyan-400 ring-1 ring-white/10"
+        className="grid size-10 shrink-0 place-items-center rounded-xl bg-inverse-foreground/5 text-inverse-accent ring-1 ring-inverse-foreground/10"
       >
         <Icon weight="duotone" className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-medium text-white">{choice.label}</span>
+        <span className="block font-medium text-inverse-foreground">{choice.label}</span>
         {description ? (
-          <span className="mt-0.5 block text-xs text-white/55">
+          <span className="mt-0.5 block text-xs text-inverse-muted-foreground">
             {description}
           </span>
         ) : null}
       </span>
       {disabled ? (
-        <span className="shrink-0 font-mono text-[0.65rem] tracking-wider text-white/45 uppercase">
+        <span className="shrink-0 font-mono text-[0.65rem] tracking-wider text-inverse-muted-foreground uppercase">
           Sin URL
         </span>
       ) : (
-        <span className="shrink-0 text-white/40 transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:text-dss-cyan-400 group-focus-visible:translate-x-0.5 group-focus-visible:text-dss-cyan-400 motion-reduce:transition-none">
+        <span className="shrink-0 text-inverse-muted-foreground/70 transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:text-inverse-accent group-focus-visible:translate-x-0.5 group-focus-visible:text-inverse-accent motion-reduce:transition-none">
           <ArrowIcon />
         </span>
       )}
@@ -87,7 +87,7 @@ function SelectorEmblem() {
   return (
     <span
       aria-hidden="true"
-      className="grid size-11 place-items-center rounded-full border border-dss-cyan-400/40 bg-dss-cyan-400/10 text-dss-cyan-400 shadow-[0_0_24px_-4px] shadow-dss-cyan-400/50"
+      className="grid size-11 place-items-center rounded-full border border-inverse-accent/40 bg-inverse-accent/10 text-inverse-accent shadow-[0_0_24px_-4px] shadow-inverse-accent/50"
     >
       <Compass weight="duotone" className="size-5" />
     </span>
@@ -120,7 +120,7 @@ export function AppSelector({
       <h1 className="relative mt-8 font-heading text-2xl leading-tight font-semibold tracking-tight text-balance sm:text-3xl">
         Elige a qué aplicación entrar
       </h1>
-      <p className="relative mt-3 text-sm leading-relaxed text-white/65">
+      <p className="relative mt-3 text-sm leading-relaxed text-inverse-muted-foreground">
         Tu cuenta tiene acceso a {choices.length} aplicaciones. Elige con cuál
         empezar.
       </p>
@@ -155,11 +155,11 @@ export function AppSelector({
       </ul>
 
       {logoutHref ? (
-        <div className="relative mt-8 flex flex-wrap items-center gap-x-2 border-t border-white/10 pt-5 text-sm text-white/50">
+        <div className="relative mt-8 flex flex-wrap items-center gap-x-2 border-t border-inverse-foreground/10 pt-5 text-sm text-inverse-muted-foreground">
           <span>¿No es tu cuenta?</span>
           <a
             href={logoutHref}
-            className="text-sm text-white/70 underline-offset-4 transition-colors hover:text-white hover:underline focus-visible:text-white focus-visible:underline focus-visible:outline-none"
+            className="text-sm text-inverse-foreground/70 underline-offset-4 transition-colors hover:text-inverse-foreground hover:underline focus-visible:text-inverse-foreground focus-visible:underline focus-visible:outline-none"
           >
             Cerrar sesión
           </a>

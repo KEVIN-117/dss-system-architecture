@@ -31,6 +31,8 @@
   --color-inverse-foreground: var(--inverse-foreground);
   --color-inverse-muted-foreground: var(--inverse-muted-foreground);
   --color-inverse-border: var(--inverse-border);
+  --color-inverse-accent: var(--inverse-accent);
+  --color-inverse-destructive: var(--inverse-destructive);
   --color-dss-navy-950: var(--dss-navy-950);
   --color-dss-navy-900: var(--dss-navy-900);
   --color-dss-navy-800: var(--dss-navy-800);
@@ -161,6 +163,8 @@
   --inverse-foreground: #eef2f8;
   --inverse-muted-foreground: #b3bdcd;
   --inverse-border: #455064;
+  --inverse-accent: #5edbe9;
+  --inverse-destructive: #ff9aa2;
 }
 
 /* Dark palettes. `.dark` is Pizarra (the default); Índigo overrides it below.
@@ -263,6 +267,7 @@
   --inverse-foreground: #eef1ff;
   --inverse-muted-foreground: #b9c1e0;
   --inverse-border: #414c78;
+  --inverse-accent: #6fd3ff;
 }
 
 /* ==========================================================================

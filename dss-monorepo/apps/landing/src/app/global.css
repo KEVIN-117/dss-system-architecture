@@ -13,21 +13,35 @@
   --uatf-sky-text: #006f9e;
   --uatf-ribbon: #d21f2b;
   --uatf-ribbon-text: #b3141f;
+  --uatf-on-accent: #ffffff;
   --uatf-panel: color-mix(in srgb, #ffffff 78%, transparent);
 }
 
 .dark {
-  --background: #050817;
-  --card: #0b1130;
-  --border: #1d2a5c;
-  --uatf-accent: #3a4ff0;
-  --uatf-accent-strong: #2a3bd0;
-  --uatf-accent-text: #93a3ff;
-  --uatf-sky: #2ec2f7;
-  --uatf-sky-text: #7fd8fa;
-  --uatf-ribbon: #f0414c;
-  --uatf-ribbon-text: #ff8a92;
-  --uatf-panel: color-mix(in srgb, #0d1438 72%, transparent);
+  --uatf-accent: #7cb0ff;
+  --uatf-accent-strong: #96c0ff;
+  --uatf-accent-text: #9cc3ff;
+  --uatf-sky: #5edbe9;
+  --uatf-sky-text: #8de6ef;
+  --uatf-ribbon: #ff9aa2;
+  --uatf-ribbon-text: #ff9aa2;
+  --uatf-on-accent: #0d1626;
+  --uatf-panel: color-mix(in srgb, #252d3c 72%, transparent);
+}
+
+.dark[data-palette='indigo'],
+[data-palette='indigo'] .dark,
+.dark [data-palette='indigo'],
+[data-palette='indigo'].dark {
+  --uatf-accent: #8c9bff;
+  --uatf-accent-strong: #a3b0ff;
+  --uatf-accent-text: #a9b5ff;
+  --uatf-sky: #6fd3ff;
+  --uatf-sky-text: #8fdcff;
+  --uatf-ribbon: #ff9aa2;
+  --uatf-ribbon-text: #ff9aa2;
+  --uatf-on-accent: #111735;
+  --uatf-panel: color-mix(in srgb, #232c4e 72%, transparent);
 }
 
 @theme inline {
@@ -41,6 +55,7 @@
   --color-uatf-sky-text: var(--uatf-sky-text);
   --color-uatf-ribbon: var(--uatf-ribbon);
   --color-uatf-ribbon-text: var(--uatf-ribbon-text);
+  --color-uatf-on-accent: var(--uatf-on-accent);
   --color-uatf-panel: var(--uatf-panel);
 
   --animate-marquee: marquee 30s linear infinite;
@@ -103,7 +118,7 @@ html.dark {
 
 ::selection {
   background: var(--uatf-accent);
-  color: #ffffff;
+  color: var(--uatf-on-accent);
 }
 
 :focus-visible {
