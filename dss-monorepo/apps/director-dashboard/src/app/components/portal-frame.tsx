@@ -101,6 +101,7 @@ function PortalFrameContent({ children }: { children: ReactNode }) {
         }
       >
         <DashboardTemplate
+          sidebarWidth={pathname === '/analisis-olap' ? '22rem' : undefined}
           sidebarTitle="UATF-DSA"
           sidebarSubtitle="Dirección de carrera"
           sidebarLogo={

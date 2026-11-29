@@ -731,6 +731,197 @@ describe('OLAP BFF proxy route', () => {
       expect(career.response.status).toBe(200);
     });
 
+    describe('level members for the member picker', () => {
+      const LEVEL_PATH = [
+        'rest', 'saiku', 'director', 'discover', 'uatf-dw', 'UATF_DW', 'UATF_DW', 'Matricula',
+        'dimensions', 'Programa', 'hierarchies', 'Facultad y carrera', 'levels', 'Carrera',
+      ];
+      const levelRequest = (path: string[], search = '') =>
+        GET(new Request(`http://bff/api/olap/${path.join('/')}${search}`), {
+          params: Promise.resolve({ path }),
+        });
+      const asUser = (username: string, base = authentication) => ({
+        ...base,
+        value: { ...base.value, user: { ...base.value.user, username } },
+      });
+      const memberCell = (value: string, uniquename: string) => ({
+        value,
+        type: 'ROW_HEADER',
+        properties: { uniquename, level: '[Programa].[Facultad y carrera].[Carrera]' },
+      });
+      const membersCellset = (members: Array<[string, string]>) => ({
+        cellset: [
+          [
+            { value: 'Carrera', type: 'ROW_HEADER_HEADER', properties: {} },
+            { value: 'Conteo de privacidad', type: 'COLUMN_HEADER', properties: { uniquename: PRIVACY_UNIQUE_NAME } },
+          ],
+          ...members.map(([caption, uniqueName]) => [
+            memberCell(caption, uniqueName),
+            { value: '2', type: 'DATA_CELL', properties: { raw: '2' } },
+          ]),
+        ],
+        width: 2,
+        height: members.length + 1,
+      });
+      const globalMembers = [
+        { name: 'Ingeniería', uniqueName: '[Programa].[Facultad y carrera].[Carrera].&[1]', caption: 'Ingeniería', extra: 1 },
+        { name: 'Derecho', uniqueName: '[Programa].[Facultad y carrera].[Carrera].&[2]', caption: 'Derecho' },
+        { name: 'Medicina', uniqueName: '[Programa].[Facultad y carrera].[Carrera].&[3]', caption: 'Medicina' },
+      ];
+      const stubEnv = () => {
+        vi.stubEnv('OLAP_ACADEMIC_SCOPE_FILTERS', careerScopes);
+        vi.stubEnv('OLAP_SERVICE_URL', 'http://olap-service:8080');
+      };
+
+      it('passes global-scope members through, filtering by accent-insensitive q and capping by limit', async () => {
+        authenticateRequest.mockResolvedValue(asUser('rector', globalAuthentication));
+        stubEnv();
+        const fetchMock = vi.fn().mockImplementation(async () => Response.json(globalMembers));
+        vi.stubGlobal('fetch', fetchMock);
+        const path = LEVEL_PATH.map((s, i) => (i === 2 ? 'rector' : s));
+
+        const all = await levelRequest(path);
+        expect(all.status).toBe(200);
+        const body = await all.json();
+        expect(body).toHaveLength(3);
+        expect(body[0]).toEqual({ name: 'Ingeniería', uniqueName: globalMembers[0].uniqueName, caption: 'Ingeniería' });
+        expect(String(fetchMock.mock.calls[0][0])).toContain('/levels/Carrera');
+        expect(String(fetchMock.mock.calls[0][0])).not.toContain('q=');
+
+        const filtered = await (await levelRequest(path, '?q=%20INGENIERIA%20')).json();
+        expect(filtered.map((m: { name: string }) => m.name)).toEqual(['Ingeniería']);
+        const capped = await (await levelRequest(path, '?limit=2')).json();
+        expect(capped).toHaveLength(2);
+      });
+
+      it('rejects an invalid limit or oversized q with 400 and a mismatched username with 403', async () => {
+        authenticateRequest.mockResolvedValue(asUser('rector', globalAuthentication));
+        stubEnv();
+        const fetchMock = vi.fn().mockResolvedValue(Response.json(globalMembers));
+        vi.stubGlobal('fetch', fetchMock);
+        const path = LEVEL_PATH.map((s, i) => (i === 2 ? 'rector' : s));
+        for (const search of ['?limit=0', '?limit=1001', '?limit=abc', '?limit=1.5', `?q=${'a'.repeat(101)}`]) {
+          expect((await levelRequest(path, search)).status).toBe(400);
+        }
+        expect((await levelRequest(LEVEL_PATH)).status).toBe(403); // username "director" != "rector"
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('career scope: runs a scoped, masked execute query instead of the discover URL, mapping and deduplicating row headers', async () => {
+        authenticateRequest.mockResolvedValue(authentication);
+        stubEnv();
+        const fetchMock = vi.fn().mockImplementation(async (url: URL) =>
+          String(url).endsWith('/metadata')
+            ? Response.json({
+                dimensions: [{
+                  name: 'Programa',
+                  hierarchies: [{ name: 'Facultad y carrera', uniqueName: '[Programa].[Facultad y carrera]' }],
+                }],
+              })
+            : Response.json(membersCellset([
+                ['Ingeniería', '[Programa].[Facultad y carrera].[Carrera].&[1]'],
+                ['Ingeniería', '[Programa].[Facultad y carrera].[Carrera].&[1]'],
+                ['Derecho', '[Programa].[Facultad y carrera].[Carrera].&[2]'],
+              ])),
+        );
+        vi.stubGlobal('fetch', fetchMock);
+
+        const response = await levelRequest(LEVEL_PATH);
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toEqual([
+          { name: '1', uniqueName: '[Programa].[Facultad y carrera].[Carrera].&[1]', caption: 'Ingeniería' },
+          { name: '2', uniqueName: '[Programa].[Facultad y carrera].[Carrera].&[2]', caption: 'Derecho' },
+        ]);
+        const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+        expect(urls.some((url) => url.includes('/levels/'))).toBe(false);
+        const execute = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/api/query/execute'));
+        expect(execute).toBeDefined();
+        const sent = JSON.parse(String((execute![1] as RequestInit).body));
+        expect(sent.queryModel.axes.FILTER.hierarchies[0].name).toBe('[Ámbito de carrera].[Carrera]');
+        expect(sent.queryModel.axes.ROWS.nonEmpty).toBe(true);
+        expect(sent.queryModel.axes.ROWS.hierarchies[0]).toMatchObject({
+          name: '[Programa].[Facultad y carrera]',
+          levels: { Carrera: { name: 'Carrera' } },
+        });
+        expect(sent.queryModel.details.measures.map((m: { uniqueName: string }) => m.uniqueName)).toEqual([
+          PRIVACY_UNIQUE_NAME,
+        ]);
+        expect(sent.queryModel.axes.COLUMNS.hierarchies).toEqual([]);
+        expect(sent.queryModel.axes.PAGES.hierarchies).toEqual([]);
+      });
+
+      it('career scope: requesting the scope hierarchy returns only the scoped members via ROWS selection', async () => {
+        authenticateRequest.mockResolvedValue(authentication);
+        stubEnv();
+        const fetchMock = vi.fn().mockImplementation(async (url: URL) =>
+          String(url).endsWith('/metadata')
+            ? Response.json({})
+            : Response.json(membersCellset([['Sistemas', '[Ámbito de carrera].[Carrera].[Carrera].&[025]']])),
+        );
+        vi.stubGlobal('fetch', fetchMock);
+        const path = LEVEL_PATH.map((s, i) =>
+          i === 9 ? 'Ámbito de carrera' : i === 11 ? 'Carrera' : s,
+        );
+
+        const response = await levelRequest(path);
+        expect(response.status).toBe(200);
+        const execute = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/api/query/execute'));
+        const sent = JSON.parse(String((execute![1] as RequestInit).body));
+        expect(sent.queryModel.axes.FILTER.hierarchies).toEqual([]);
+        expect(sent.queryModel.axes.ROWS.hierarchies[0].levels.Carrera.selection.members[0].uniqueName).toBe(
+          '[Ámbito de carrera].[Carrera].[Carrera].&[025]',
+        );
+
+        const otherLevel = await levelRequest(path.map((s, i) => (i === 13 ? 'Facultad' : s)));
+        expect(otherLevel.status).toBe(403);
+        await expect(otherLevel.json()).resolves.toMatchObject({ code: 'SCOPE_FILTER_IMMUTABLE' });
+      });
+
+      it('returns 502 on upstream failure, never unmasked data', async () => {
+        stubEnv();
+        authenticateRequest.mockResolvedValue(authentication);
+        vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('boom', { status: 500 })));
+        const career = await levelRequest(LEVEL_PATH);
+        expect(career.status).toBe(502);
+        await expect(career.json()).resolves.toMatchObject({ code: 'LEVEL_MEMBERS_UNAVAILABLE' });
+
+        authenticateRequest.mockResolvedValue(asUser('rector', globalAuthentication));
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
+        const global = await levelRequest(LEVEL_PATH.map((s, i) => (i === 2 ? 'rector' : s)));
+        expect(global.status).toBe(502);
+      });
+
+      it('keeps drillthrough, query mdx, execute-async and member children blocked for non-admin', async () => {
+        stubEnv();
+        const fetchMock = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+        const blocked = [
+          ['rest', 'saiku', 'api', 'query', 'q1', 'drillthrough'],
+          ['rest', 'saiku', 'api', 'query', 'q1', 'mdx'],
+          ['rest', 'saiku', 'api', 'query', 'execute_async'],
+          [...LEVEL_PATH.slice(0, 13), 'Carrera', 'children'],
+          [...LEVEL_PATH.slice(0, 8), 'dimensions', 'Programa', 'hierarchies', 'H', 'levels', 'Carrera', 'members'],
+        ];
+        for (const caller of [authentication, asUser('rector', globalAuthentication)]) {
+          authenticateRequest.mockResolvedValue(caller);
+          for (const path of blocked) {
+            expect((await levelRequest(path)).status).toBe(403);
+          }
+        }
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('lets olap:admin list members unchanged, forwarding q and limit upstream', async () => {
+        authenticateRequest.mockResolvedValue(adminAuthentication);
+        stubEnv();
+        const fetchMock = vi.fn().mockResolvedValue(Response.json(globalMembers));
+        vi.stubGlobal('fetch', fetchMock);
+        const response = await levelRequest(LEVEL_PATH, '?q=x&limit=7');
+        expect(response.status).toBe(200);
+        expect(String(fetchMock.mock.calls[0][0])).toContain('?q=x&limit=7');
+      });
+    });
+
     it('forwards olap:admin execution unchanged: no injection, no masking, original Accept', async () => {
       authenticateRequest.mockResolvedValue(adminAuthentication);
       const query = executeQuery();

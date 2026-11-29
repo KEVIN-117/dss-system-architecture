@@ -11,7 +11,7 @@ import { OLAP_AXIS_LABELS, type OlapQueryItem } from './types';
 export interface DimensionListProps {
   dimensions: readonly SaikuDimension[];
   measures?: readonly SaikuMeasure[];
-  onAddItem: (item: OlapQueryItem, axis: 'COLUMNS' | 'ROWS') => void;
+  onAddItem: (item: OlapQueryItem, axis: 'COLUMNS' | 'ROWS' | 'FILTER') => void;
   onOpenMemberFilter?: (
     dimensionUniqueName: string,
     hierarchyUniqueName: string,
@@ -259,25 +259,30 @@ export function DimensionList({
                                       <ListFilter aria-hidden="true" className="size-3 text-muted-foreground" />
                                     </Button>
                                   )}
-                                  <AddFieldButton
-                                    label={level.caption}
-                                    axis="ROWS"
-                                    onClick={() =>
-                                      onAddItem(
-                                        {
-                                          id: level.uniqueName,
-                                          label: level.caption,
-                                          kind: 'level',
-                                          dimensionUniqueName:
-                                            dimension.uniqueName,
-                                          hierarchyUniqueName:
-                                            hierarchy.uniqueName,
-                                          levelUniqueName: level.uniqueName,
-                                        },
-                                        'ROWS',
-                                      )
-                                    }
-                                  />
+                                  {(['ROWS', 'COLUMNS', 'FILTER'] as const).map(
+                                    (axis) => (
+                                      <LevelAxisButton
+                                        key={axis}
+                                        label={level.caption}
+                                        axis={axis}
+                                        onClick={() =>
+                                          onAddItem(
+                                            {
+                                              id: level.uniqueName,
+                                              label: level.caption,
+                                              kind: 'level',
+                                              dimensionUniqueName:
+                                                dimension.uniqueName,
+                                              hierarchyUniqueName:
+                                                hierarchy.uniqueName,
+                                              levelUniqueName: level.uniqueName,
+                                            },
+                                            axis,
+                                          )
+                                        }
+                                      />
+                                    ),
+                                  )}
                                 </div>
                               </div>
                             ))}
@@ -359,13 +364,43 @@ export function DimensionList({
   );
 }
 
+const LEVEL_AXIS_TEXT = {
+  ROWS: '+ Filas',
+  COLUMNS: '+ Columnas',
+  FILTER: '+ Filtro',
+} as const;
+
+function LevelAxisButton({
+  label,
+  axis,
+  onClick,
+}: {
+  label: string;
+  axis: 'COLUMNS' | 'ROWS' | 'FILTER';
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      className="h-5 px-1 text-[0.65rem]"
+      aria-label={`Agregar ${label} a ${OLAP_AXIS_LABELS[axis].toLocaleLowerCase()}`}
+      title={`Agregar a ${OLAP_AXIS_LABELS[axis].toLocaleLowerCase()}`}
+      onClick={onClick}
+    >
+      {LEVEL_AXIS_TEXT[axis]}
+    </Button>
+  );
+}
+
 function AddFieldButton({
   label,
   axis,
   onClick,
 }: {
   label: string;
-  axis: 'COLUMNS' | 'ROWS';
+  axis: 'COLUMNS' | 'ROWS' | 'FILTER';
   onClick: () => void;
 }) {
   return (

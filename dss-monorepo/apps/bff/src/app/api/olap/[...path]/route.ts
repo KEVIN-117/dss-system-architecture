@@ -18,6 +18,16 @@ import {
   isPrivacyCountMeasure,
   maskCellsetBelowK,
 } from '../../_lib/privacy';
+import {
+  applyMemberFilter,
+  buildLevelMembersQuery,
+  membersFromCellset,
+  normalizeUpstreamMembers,
+  parseLevelMembersPath,
+  parseMemberFilterParams,
+  resolveHierarchyUniqueName,
+  type LevelMembersTarget,
+} from './level-members';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -126,6 +136,17 @@ async function proxy(
       safeSegments[3] === 'discover' &&
       ((safeSegments.length === 4) ||
         (safeSegments.length === 9 && safeSegments[8] === 'metadata'));
+    // Member picker (OLAP-101): level members are served by the BFF itself, never blindly proxied.
+    const levelMembersTarget =
+      request.method === 'GET' && safeSegments[2] === authentication.value.user.username
+        ? parseLevelMembersPath(safeSegments)
+        : null;
+    if (levelMembersTarget) {
+      return withCors(
+        request,
+        await handleLevelMembers(request, authentication.value.token, scope, levelMembersTarget),
+      );
+    }
     const isQueryExecution =
       request.method === 'POST' &&
       safeSegments.join('/') === 'rest/saiku/api/query/execute';
@@ -316,6 +337,133 @@ async function proxy(
     );
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+function levelMembersError(status: number, error: string, code: string): Response {
+  return NextResponse.json({ error, code }, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+/**
+ * Non-admin level-members read for the OLAP member picker.
+ * - global scope: upstream discover result, reduced to {name, uniqueName, caption}.
+ * - faculty/career: the discover URL is NOT forwarded (it ignores the academic scope). A scoped
+ *   structured query over the level runs through the same scope + privacy + masking path as
+ *   query/execute, and the ROW_HEADER cells become the member list. If the requested hierarchy is
+ *   the scope hierarchy itself the scope FILTER cannot be added (SCOPE_FILTER_IMMUTABLE), so the
+ *   scope members are selected on ROWS instead (only for the scope level; other levels are 403).
+ * Members with fewer than k rows are listed on purpose (product decision); cells are still masked.
+ * q/limit are applied here for every scope; any upstream failure is a 502, never unmasked data.
+ */
+async function handleLevelMembers(
+  request: Request,
+  token: string,
+  scope: ReturnType<typeof deriveAcademicScope>,
+  target: LevelMembersTarget,
+): Promise<Response> {
+  const incoming = new URL(request.url);
+  const filter = parseMemberFilterParams(incoming.searchParams);
+  if ('error' in filter) return levelMembersError(400, filter.error, filter.code);
+
+  let targetBase: string;
+  try {
+    targetBase = getOlapServiceUrl();
+  } catch (error) {
+    if (error instanceof BffConfigurationError) {
+      console.error('[bff] invalid OLAP configuration', error.message);
+      return NextResponse.json({ error: 'OLAP service is unavailable' }, { status: 503 });
+    }
+    throw error;
+  }
+
+  const unavailable = () =>
+    levelMembersError(502, 'The OLAP members could not be retrieved', 'LEVEL_MEMBERS_UNAVAILABLE');
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(OLAP_UPSTREAM_TIMEOUT_MS)]);
+  const discoverPath = (segments: string[]) => `/${segments.map(encodeURIComponent).join('/')}`;
+  const baseSegments = [
+    'rest', 'saiku', target.username, 'discover',
+    target.connection, target.catalog, target.schema, target.cube,
+  ];
+  const getJson = async (path: string): Promise<{ ok: boolean; body: unknown }> => {
+    const upstream = await fetch(new URL(path, targetBase), {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}`, accept: 'application/json' },
+      cache: 'no-store',
+      redirect: 'manual',
+      signal,
+    });
+    let body: unknown = null;
+    try {
+      body = JSON.parse(await upstream.text()) as unknown;
+    } catch {
+      body = null;
+    }
+    return { ok: upstream.ok, body };
+  };
+
+  try {
+    let members;
+    if (scope.kind === 'global') {
+      const upstream = await getJson(
+        discoverPath([...baseSegments, 'dimensions', target.dimension, 'hierarchies',
+          target.hierarchy, 'levels', target.level]),
+      );
+      members = upstream.ok ? normalizeUpstreamMembers(upstream.body) : null;
+    } else {
+      const scopeFilter = buildAcademicScopeFilter(scope);
+      const lower = (value: string) => value.toLocaleLowerCase();
+      const isScopeHierarchy =
+        scopeFilter !== null &&
+        (lower(target.dimension) === lower(scopeFilter.dimension) ||
+          lower(target.hierarchy) === lower(scopeFilter.hierarchy));
+      if (scopeFilter && isScopeHierarchy && lower(target.level) !== lower(scopeFilter.level)) {
+        return levelMembersError(
+          403,
+          'Academic scope is controlled by the server',
+          'SCOPE_FILTER_IMMUTABLE',
+        );
+      }
+      const metadata = await getJson(discoverPath([...baseSegments, 'metadata']));
+      const hierarchyUniqueName = resolveHierarchyUniqueName(
+        metadata.ok ? metadata.body : null,
+        target.dimension,
+        target.hierarchy,
+      );
+      const query = buildLevelMembersQuery(
+        target,
+        hierarchyUniqueName,
+        isScopeHierarchy && scopeFilter ? scopeFilter.members : undefined,
+      );
+      const scoped = isScopeHierarchy ? query : applyScopeToQueryModel(query, scopeFilter);
+      const prepared = prepareQueryForPrivacy(scoped);
+      const upstream = await fetch(new URL('/rest/saiku/api/query/execute', targetBase), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          accept: 'application/json',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(prepared),
+        cache: 'no-store',
+        redirect: 'manual',
+        signal,
+      });
+      const raw = await upstream.arrayBuffer();
+      if (!upstream.ok) return unavailable();
+      const masked = maskExecuteResponse(raw, true);
+      if (masked.kind !== 'masked') return unavailable();
+      members = membersFromCellset(JSON.parse(masked.body) as unknown);
+    }
+    if (!members) return unavailable();
+    return NextResponse.json(applyMemberFilter(members, filter), {
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  } catch (error) {
+    if (error instanceof ScopeQueryError || error instanceof AcademicScopePolicyError) {
+      return levelMembersError(503, 'Academic scope is unavailable', 'SCOPE_CONFIGURATION_ERROR');
+    }
+    console.error('[bff] OLAP level members request failed', error);
+    return unavailable();
   }
 }
 

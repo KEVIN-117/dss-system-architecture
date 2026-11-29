@@ -25,6 +25,12 @@ export interface MemberSelectionModalProps {
   levelCaption?: string;
   members: MemberOption[];
   loading?: boolean;
+  /** Error message shown (role="alert") when members could not be loaded. */
+  error?: string;
+  /** When provided, search is remote (debounced 300 ms) instead of client-side. */
+  onSearch?: (query: string) => void;
+  /** When set, the list was cut at this many members; a hint suggests searching. */
+  truncatedAt?: number;
   initialSelected?: string[];
   initialSelectionType?: 'INCLUSION' | 'EXCLUSION';
   onApply: (selected: string[], type: 'INCLUSION' | 'EXCLUSION') => void;
@@ -39,6 +45,9 @@ export function MemberSelectionModal({
   levelCaption,
   members,
   loading = false,
+  error,
+  onSearch,
+  truncatedAt,
   initialSelected = [],
   initialSelectionType = 'INCLUSION',
   onApply,
@@ -60,7 +69,31 @@ export function MemberSelectionModal({
     }
   }, [open, initialSelectedKey, initialSelectionType]);
 
-  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const onSearchRef = React.useRef(onSearch);
+  React.useEffect(() => {
+    onSearchRef.current = onSearch;
+  }, [onSearch]);
+  const hasRemoteSearch = Boolean(onSearch);
+  const firstSearchRun = React.useRef(true);
+
+  React.useEffect(() => {
+    if (!open) {
+      firstSearchRun.current = true;
+      return;
+    }
+    if (!hasRemoteSearch) return;
+    // Skip the initial (empty) run: the opener already loaded the members.
+    if (firstSearchRun.current) {
+      firstSearchRun.current = false;
+      return;
+    }
+    const timer = setTimeout(() => onSearchRef.current?.(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [open, search, hasRemoteSearch]);
+
+  const normalizedSearch = hasRemoteSearch
+    ? ''
+    : search.trim().toLocaleLowerCase();
   const filteredMembers = React.useMemo(() => {
     if (!normalizedSearch) return members;
     return members.filter(
@@ -79,19 +112,34 @@ export function MemberSelectionModal({
     });
   };
 
+  // In remote mode `members` are only the current search results: bulk actions
+  // touch just those and keep selections made under earlier searches.
   const selectAll = () => {
-    setSelected(new Set(members.map((m) => m.uniqueName)));
+    setSelected((prev) => {
+      const next = hasRemoteSearch ? new Set(prev) : new Set<string>();
+      for (const m of members) next.add(m.uniqueName);
+      return next;
+    });
   };
 
   const deselectAll = () => {
-    setSelected(new Set());
+    setSelected((prev) => {
+      if (!hasRemoteSearch) return new Set();
+      const next = new Set(prev);
+      for (const m of members) next.delete(m.uniqueName);
+      return next;
+    });
   };
 
   const invertSelection = () => {
     setSelected((prev) => {
-      const next = new Set<string>();
+      const next = hasRemoteSearch ? new Set(prev) : new Set<string>();
       for (const m of members) {
-        if (!prev.has(m.uniqueName)) next.add(m.uniqueName);
+        if (prev.has(m.uniqueName)) {
+          if (hasRemoteSearch) next.delete(m.uniqueName);
+        } else {
+          next.add(m.uniqueName);
+        }
       }
       return next;
     });
@@ -116,7 +164,9 @@ export function MemberSelectionModal({
       footer={
         <div className="flex w-full items-center justify-between gap-3">
           <span className="text-xs text-muted-foreground">
-            {selected.size} de {members.length} seleccionados
+            {hasRemoteSearch
+              ? `${selected.size} seleccionados (${members.length} visibles)`
+              : `${selected.size} de ${members.length} seleccionados`}
           </span>
           <OlapModalActions
             onCancel={onCancel}
@@ -209,9 +259,22 @@ export function MemberSelectionModal({
         </div>
 
         {/* Member list */}
+        {error && (
+          <p
+            role="alert"
+            className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+          >
+            {error}
+          </p>
+        )}
+        {truncatedAt !== undefined && members.length >= truncatedAt && (
+          <p role="status" className="text-xs text-muted-foreground">
+            Mostrando los primeros {truncatedAt}; usa la búsqueda para afinar.
+          </p>
+        )}
         {loading ? (
           <Loader text="Cargando miembros…" fullScreen={false} className="py-8" />
-        ) : filteredMembers.length === 0 ? (
+        ) : error ? null : filteredMembers.length === 0 ? (
           <div className="rounded-md border border-dashed border-border p-8 text-center">
             <ListFilter className="mx-auto size-5 text-muted-foreground" aria-hidden="true" />
             <p className="mt-2 text-sm font-medium text-foreground">
