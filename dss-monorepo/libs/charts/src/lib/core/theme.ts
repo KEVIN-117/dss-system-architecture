@@ -90,16 +90,20 @@ export const LIGHT_CHART_COLORS: string[] = [
   '#008300', // --chart-8  green
 ];
 
-/** Dark-mode steps of the same eight hues, validated against #161921. */
+/**
+ * Dark-mode categorical palette: mirrors the design-system dark
+ * `--chart-1..8` (identical in Pizarra and Índigo), validated on both dark
+ * card colours. Keep in sync with libs/ui/design-system/src/styles/globals.css.
+ */
 export const DARK_CHART_COLORS: string[] = [
-  '#ef5a6b', // --chart-1  saiku red (brand)
-  '#3987e5', // --chart-2  blue
+  '#3987e5', // --chart-1  blue
+  '#d95926', // --chart-2  orange
   '#199e70', // --chart-3  aqua
-  '#d95926', // --chart-4  orange
-  '#9085e9', // --chart-5  violet
-  '#c98500', // --chart-6  yellow
-  '#d55181', // --chart-7  magenta
-  '#008300', // --chart-8  green
+  '#c98500', // --chart-4  yellow
+  '#d55181', // --chart-5  magenta
+  '#309e30', // --chart-6  green
+  '#9085e9', // --chart-7  violet
+  '#e66767', // --chart-8  red
 ];
 
 /** Single-hue blue magnitude ramp (low → high) for light surfaces. */

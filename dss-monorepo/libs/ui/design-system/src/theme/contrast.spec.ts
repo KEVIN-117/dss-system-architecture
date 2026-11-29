@@ -28,6 +28,10 @@ const indigo = {
   ...pizarra,
   ...block(".dark[data-palette='indigo'],"),
 };
+const inverse = {
+  pizarra: { ...block(':root {') },
+  indigo: { ...block(':root {'), ...block("[data-palette='indigo'] {") },
+};
 const roles = {
   admin: block(".dark[data-theme='superadmin'],"),
   rector: block(".dark[data-theme='rector'],"),
@@ -154,6 +158,15 @@ describe.each(Object.entries(palettes))('dark palette %s contrast', (name, token
       }
     });
   });
+});
+
+describe.each(Object.entries(inverse))('inverse surface %s', (name, tokens) => {
+  it.each([['--inverse-foreground'], ['--inverse-muted-foreground']])(
+    'text %s on --inverse is >= 4.5:1',
+    (fg) => {
+      expectRatio(name, tokens, fg, '--inverse', 4.5);
+    },
+  );
 });
 
 /* ---- Chart adjacency (see the comment above --chart-1 in globals.css) ---- */

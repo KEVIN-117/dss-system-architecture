@@ -67,34 +67,26 @@ function sameSnapshot(a: AppearanceSnapshot, b: AppearanceSnapshot): boolean {
   );
 }
 
-/** Keeps the `<html>` element in sync and the transitional storage mirror. */
-function commit(next: AppearanceSnapshot, mirrorLegacy: boolean): void {
+/** Keeps the `<html>` element in sync with the snapshot. */
+function commit(next: AppearanceSnapshot): void {
   const changed = !snapshot || !sameSnapshot(snapshot, next);
   snapshot = changed ? next : snapshot;
-  const dark = applyAppearance(next, undefined, next.prefersDark);
-  if (mirrorLegacy) {
-    // TODO(UI-102): remove. Transitional mirror so the portals' inline
-    // `dss-theme-mode` scripts do not fight the cookie before they migrate.
-    try {
-      window.localStorage.setItem('dss-theme-mode', dark ? 'dark' : 'light');
-    } catch {
-      /* storage unavailable: the cookie remains the source of truth */
-    }
-  }
+  applyAppearance(next, undefined, next.prefersDark);
   if (changed) listeners.forEach((listener) => listener());
 }
 
 function refresh(): void {
-  commit(readFromCookie(), true);
+  commit(readFromCookie());
 }
 
 function onMessage(event: MessageEvent): void {
   const data = event.data as Partial<AppearanceSnapshot> | null;
   if (!data || !isThemeMode(data.mode) || !isDarkPalette(data.palette)) return;
-  commit(
-    { mode: data.mode, palette: data.palette, prefersDark: prefersDarkScheme() },
-    false,
-  );
+  commit({
+    mode: data.mode,
+    palette: data.palette,
+    prefersDark: prefersDarkScheme(),
+  });
 }
 
 function onVisibility(): void {
@@ -151,7 +143,7 @@ function update(partial: { mode?: ThemeMode; palette?: DarkPalette }): void {
     prefersDark: prefersDarkScheme(),
   };
   writeAppearance({ mode: next.mode, palette: next.palette });
-  commit(next, true);
+  commit(next);
   channel?.postMessage({ mode: next.mode, palette: next.palette });
 }
 
@@ -163,8 +155,8 @@ export function resetAppearanceStore(): void {
 
 export function useAppearance(): UseAppearance {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  // Portals have no init script until UI-102: make sure <html> mirrors the
-  // cookie on mount even when no other listener has fired.
+  // Make sure <html> mirrors the cookie on mount even when no other listener
+  // has fired.
   useEffect(() => {
     refresh();
   }, []);

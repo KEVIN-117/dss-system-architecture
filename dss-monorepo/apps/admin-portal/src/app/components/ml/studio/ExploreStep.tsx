@@ -86,7 +86,7 @@ export function ExploreStep({ datasetRef }: { datasetRef: string }) {
       {profile.warnings.length > 0 && (
         <section aria-labelledby="warnings-title" className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/5 p-5">
           <h2 id="warnings-title" className="flex items-center gap-2 font-semibold">
-            <AlertTriangle aria-hidden="true" className="size-4 text-amber-600" /> Avisos del perfil
+            <AlertTriangle aria-hidden="true" className="size-4 text-amber-600 dark:text-amber-400" /> Avisos del perfil
           </h2>
           <ul className="space-y-1 text-sm">
             {profile.warnings.map((warning, index) => (

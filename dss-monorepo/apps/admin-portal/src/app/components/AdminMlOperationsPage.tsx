@@ -471,7 +471,7 @@ export function AdminMlOperationsPage() {
             <div className="flex items-start gap-3">
               <AlertTriangle
                 aria-hidden="true"
-                className="mt-0.5 size-5 shrink-0 text-amber-600"
+                className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400"
               />
               <div>
                 <h2 id="capacity-test-title" className="font-semibold">

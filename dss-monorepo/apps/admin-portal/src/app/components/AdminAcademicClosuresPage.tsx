@@ -1122,7 +1122,7 @@ export function AdminAcademicClosuresPage() {
                 id="closure-effective-at-hint"
                 className={
                   effectiveAt && new Date(effectiveAt).getTime() > Date.now()
-                    ? 'text-xs text-amber-600'
+                    ? 'text-xs text-amber-700 dark:text-amber-400'
                     : 'text-xs text-muted-foreground'
                 }
               >

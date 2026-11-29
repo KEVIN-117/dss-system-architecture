@@ -293,7 +293,7 @@ export default function PredictionsPage() {
           <label className="space-y-2 text-sm text-muted-foreground">
             Programa
             <select
-              className="block w-full rounded-lg border border-border bg-background px-3 py-2 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30 disabled:cursor-not-allowed disabled:opacity-60"
+              className="block w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-60"
               value={programRef}
               onChange={(event) => {
                 const nextProgram = event.target.value;
@@ -323,7 +323,7 @@ export default function PredictionsPage() {
           <label className="space-y-2 text-sm text-muted-foreground">
             Cierre académico
             <select
-              className="block w-full rounded-lg border border-border bg-background px-3 py-2 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30 disabled:cursor-not-allowed disabled:opacity-60"
+              className="block w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-60"
               value={cutId}
               onChange={(event) => {
                 setCutId(event.target.value);
@@ -345,14 +345,14 @@ export default function PredictionsPage() {
             </select>
           </label>
           <button
-            className="rounded-lg border border-slate-600 px-4 py-2 font-medium hover:bg-muted disabled:opacity-50"
+            className="rounded-lg border border-border px-4 py-2 font-medium hover:bg-muted disabled:opacity-50"
             onClick={() => readCurrent()}
             disabled={loading || optionsLoading || !programRef || !cutId}
           >
             Consultar
           </button>
           <button
-            className="rounded-lg bg-cyan-300 px-4 py-2 font-semibold text-cyan-950 hover:bg-cyan-200 disabled:opacity-50"
+            className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             onClick={submitBatch}
             disabled={loading || optionsLoading || !programRef || !cutId}
           >
@@ -421,7 +421,7 @@ export default function PredictionsPage() {
                           <th className="px-5 py-3">Generada</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800">
+                      <tbody className="divide-y divide-border">
                         {publication.results.map((row) => {
                           const result = describeResult(row, objective);
                           return (

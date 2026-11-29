@@ -27,6 +27,10 @@
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
+  --color-inverse: var(--inverse);
+  --color-inverse-foreground: var(--inverse-foreground);
+  --color-inverse-muted-foreground: var(--inverse-muted-foreground);
+  --color-inverse-border: var(--inverse-border);
   --color-dss-navy-950: var(--dss-navy-950);
   --color-dss-navy-900: var(--dss-navy-900);
   --color-dss-navy-800: var(--dss-navy-800);
@@ -151,6 +155,12 @@
   --sidebar-accent-foreground: #0b1a38;
   --sidebar-border: #cbd9eb;
   --sidebar-ring: var(--dss-cyan-500);
+  /* Inverse surfaces: intentionally dark panels in BOTH themes. They depend on
+     data-palette only, never on `.dark`. */
+  --inverse: #1d2431;
+  --inverse-foreground: #eef2f8;
+  --inverse-muted-foreground: #b3bdcd;
+  --inverse-border: #455064;
 }
 
 /* Dark palettes. `.dark` is Pizarra (the default); Índigo overrides it below.
@@ -246,6 +256,13 @@
   --glass-shadow: 0 1px 0 0 var(--glass-highlight) inset, 0 24px 60px -24px rgb(8 11 28 / 0.55);
   --raised-shadow: 0 30px 80px -20px rgb(8 11 28 / 0.7);
   --orb-primary: color-mix(in srgb, #8c9bff 20%, transparent);
+}
+
+[data-palette='indigo'] {
+  --inverse: #1b2340;
+  --inverse-foreground: #eef1ff;
+  --inverse-muted-foreground: #b9c1e0;
+  --inverse-border: #414c78;
 }
 
 /* ==========================================================================

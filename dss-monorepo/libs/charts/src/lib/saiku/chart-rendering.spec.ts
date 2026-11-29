@@ -4,7 +4,7 @@ import { use as registerEchartsModules } from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import type { EChartsOption } from 'echarts';
 import { init } from '../core/engine';
-import { buildChartOption } from './build';
+import { brushOption, buildChartOption } from './build';
 import { DEFAULT_CHART_OPTIONS } from './chart-types';
 import { cellRadiusPct, gridCells } from './small-multiples';
 
@@ -55,5 +55,15 @@ describe('Saiku layout collisions', () => {
     const option = buildChartOption(projection, 'treemap', { ...DEFAULT_CHART_OPTIONS, title: 'Indicadores' });
     const series = option?.series as Array<{ top: string }>;
     expect(series.every((cell) => parseFloat(cell.top) >= 10)).toBe(true);
+  });
+});
+
+describe('Saiku brush selection colours', () => {
+  it('derives the brush fill and border from the theme accent', () => {
+    const brush = brushOption('bar', { accent: '#8c9bff' }) as {
+      brushStyle: { color: string; borderColor: string };
+    };
+    expect(brush.brushStyle.color).toContain('140, 155, 255');
+    expect(brush.brushStyle.borderColor).toContain('140, 155, 255');
   });
 });
