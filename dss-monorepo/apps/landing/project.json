@@ -18,8 +18,10 @@
       }
     },
     "dev": {
+      "command": "next dev --webpack",
       "options": {
-        "port": 3000
+        "port": 3000,
+        "cwd": "apps/landing"
       }
     },
     "serve": {
