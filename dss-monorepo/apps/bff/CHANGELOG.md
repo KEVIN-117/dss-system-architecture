@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.1](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.16.0...bff-v1.16.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **bff:** aplicar supresión k≥5 a resultados OLAP para usuarios no admin ([#462](https://github.com/KEVIN-117/dss-system-architecture/issues/462)) ([fbbd954](https://github.com/KEVIN-117/dss-system-architecture/commit/fbbd95485e2fe70c9d8c01ae032ba2cec0e4d60f)), closes [#461](https://github.com/KEVIN-117/dss-system-architecture/issues/461)
+
 ## [1.16.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.15.0...bff-v1.16.0) (2026-11-29)
 
 
