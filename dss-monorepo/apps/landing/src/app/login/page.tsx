@@ -60,8 +60,7 @@ function LoginContent() {
 
   return (
     <GatewayScene
-      image="/images/dsa.png"
-      imagePosition="origin-top object-[50%_30%] lg:object-[50%_0%]"
+      scene={error ? 'error' : 'pending'}
       tone={error ? 'error' : 'working'}
     >
       <div className="flex items-center gap-3">

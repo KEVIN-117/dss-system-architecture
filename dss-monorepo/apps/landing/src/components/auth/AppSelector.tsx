@@ -11,8 +11,6 @@ import {
   ArrowIcon,
   GatewayEyebrow,
   GatewayScene,
-  SCENE_IMAGE_LIST,
-  SCENE_IMAGES,
 } from './GatewayScene';
 import { GatewaySteps } from './GatewaySteps';
 
@@ -108,8 +106,7 @@ export function AppSelector({
 }) {
   return (
     <GatewayScene
-      image={SCENE_IMAGES.pending}
-      scenes={SCENE_IMAGE_LIST}
+      scene="pending"
       panelProps={{ 'aria-live': 'polite' }}
     >
       <div className="relative flex items-center justify-between">

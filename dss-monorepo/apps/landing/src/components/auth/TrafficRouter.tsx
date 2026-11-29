@@ -12,8 +12,6 @@ import {
   ArrowIcon,
   GatewayEyebrow,
   GatewayScene,
-  SCENE_IMAGE_LIST,
-  SCENE_IMAGES,
   type GatewayTone,
   type SceneState,
 } from './GatewayScene';
@@ -192,8 +190,7 @@ function StatusMessage({
 
   return (
     <GatewayScene
-      image={SCENE_IMAGES[scene]}
-      scenes={SCENE_IMAGE_LIST}
+      scene={scene}
       tone={tone}
       panelProps={{ 'aria-live': 'polite', 'aria-busy': !isError }}
     >
