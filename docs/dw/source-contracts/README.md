@@ -23,9 +23,16 @@ Este directorio define los campos, claves, tipos y filtros autorizados para extr
 | [08](08-colegios.md) | `public.prs_colegios` | auxiliar | estudiante |
 | [09](09-localidades.md) | `public.lugar_localidad` | auxiliar | estudiante |
 
-No forman parte del primer DW relacional: `academico.docentes`, `moodle.*`, fuentes de personal, ni las tablas de otros esquemas homónimas a las fuentes aprobadas.
+No forman parte del primer DW relacional: `moodle.*`, fuentes de personal, ni las tablas de otros esquemas homónimas a las fuentes aprobadas.
 
 Matrícula y graduación quedan fuera del MVP y de estos nueve contratos. `actas_graduacion.graduados` es la fuente oficial indicada para el futuro hecho de graduación, pero requiere un contrato propio y resolver su semántica y correspondencia temporal antes de ampliar las extracciones o permisos.
+
+## Contratos de la extensión OLAP (docentes)
+
+- [10](10-docentes.md): `academico.docentes` (con el lookup `academico.docentes_tiempo`), dimensión Docente.
+- [11](11-dct-asignaciones.md): `academico.dct_asignaciones`, asignación docente por grupo para `fact_cursado.docente_sk`.
+
+Estos contratos pertenecen a la épica OLAP (#458) y todavía no forman parte del extractor Hop ni del manifiesto: eso llega con OLAP-104 (#454). El gate de manifiestos sigue en nueve fuentes.
 
 ## Parámetros y evidencia de snapshot
 
