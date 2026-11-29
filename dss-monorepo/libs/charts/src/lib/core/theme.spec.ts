@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, afterEach } from 'vitest';
 import { colorWithAlpha, normalizeChartColor } from './colors';
 import {
   resolveChartTheme,
   DEFAULT_DARK_THEME,
   DEFAULT_LIGHT_THEME,
+  DARK_CHART_COLORS,
   DARK_SEQUENTIAL_COLORS,
   LIGHT_SEQUENTIAL_COLORS,
   isDarkColor,
@@ -80,5 +83,23 @@ describe('Color alpha', () => {
     ['rgb(10, 20, 30)', 2, 'rgba(10, 20, 30, 1)'],
   ])('applies opacity to %s without corrupting the CSS color', (color, opacity, result) => {
     expect(colorWithAlpha(color, opacity)).toBe(result);
+  });
+});
+
+describe('DARK_CHART_COLORS', () => {
+  it('mirrors the design-system dark --chart-1..8', () => {
+    const css = readFileSync(
+      resolve(
+        import.meta.dirname,
+        '../../../../ui/design-system/src/styles/globals.css',
+      ),
+      'utf8',
+    );
+    const dark = css.slice(css.indexOf('\n.dark {'));
+    const block = dark.slice(0, dark.indexOf('}'));
+    const slots = [1, 2, 3, 4, 5, 6, 7, 8].map(
+      (i) => new RegExp(`--chart-${i}:\\s*(#[0-9a-f]{6})`, 'i').exec(block)?.[1],
+    );
+    expect(DARK_CHART_COLORS).toEqual(slots);
   });
 });

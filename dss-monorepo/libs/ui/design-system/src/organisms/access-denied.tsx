@@ -37,9 +37,9 @@ export function AccessDenied({
       <section
         role="alert"
         aria-labelledby="access-denied-title"
-        className="grid w-full max-w-4xl overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl shadow-dss-navy-950/25 md:grid-cols-[1.1fr_1fr]"
+        className="grid w-full max-w-4xl overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl shadow-inverse/25 md:grid-cols-[1.1fr_1fr]"
       >
-        <div className="relative h-64 overflow-hidden bg-dss-navy-950 sm:h-80 md:h-auto md:min-h-[34rem]">
+        <div className="relative h-64 overflow-hidden bg-inverse sm:h-80 md:h-auto md:min-h-[34rem]">
           <img
             src={portalImageSrc}
             alt=""
@@ -49,7 +49,7 @@ export function AccessDenied({
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-dss-navy-950/80 via-dss-navy-950/10 to-dss-navy-950/30"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-inverse/80 via-inverse/10 to-inverse/30"
           />
           <div
             aria-hidden="true"
