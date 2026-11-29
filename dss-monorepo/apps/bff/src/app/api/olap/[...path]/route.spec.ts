@@ -104,10 +104,19 @@ function executeQuery(overrides: Record<string, unknown> = {}) {
     type: 'QUERYMODEL',
     queryModel: {
       axes: {
-        FILTER: { hierarchies: [], aggs: [] },
-        COLUMNS: { hierarchies: [], aggs: ['SUM'] },
-        ROWS: { hierarchies: [], aggs: ['SUM'] },
-        PAGES: { hierarchies: [], aggs: [] },
+        FILTER: { hierarchies: [], aggregators: [] },
+        COLUMNS: { hierarchies: [], aggregators: ['SUM'] },
+        ROWS: {
+          hierarchies: [
+            {
+              name: '[Programa].[Facultad y carrera]',
+              levels: { Carrera: { name: 'Carrera', aggregators: ['SUM'] } },
+              cmembers: {},
+            },
+          ],
+          aggregators: ['SUM'],
+        },
+        PAGES: { hierarchies: [], aggregators: [] },
       },
       visualTotals: true,
       visualTotalsPattern: 'Total',
@@ -512,8 +521,19 @@ describe('OLAP BFF proxy route', () => {
       ]);
       expect(sent.queryModel.details.axis).toBe('COLUMNS');
       expect(sent.queryModel.visualTotals).toBe(false);
-      for (const axis of Object.values(sent.queryModel.axes) as Array<{ aggs: unknown[] }>) {
-        expect(axis.aggs).toEqual([]);
+      type SentAxis = {
+        aggregators: unknown[];
+        hierarchies: Array<{ levels: Record<string, { aggregators?: unknown[] }> }>;
+      };
+      for (const axis of Object.values(sent.queryModel.axes) as SentAxis[]) {
+        // olap-service rejects unknown ThinAxis fields; the JSON name is `aggregators`.
+        expect(axis).not.toHaveProperty('aggs');
+        expect(axis.aggregators).toEqual([]);
+        for (const hierarchy of axis.hierarchies) {
+          for (const level of Object.values(hierarchy.levels)) {
+            expect(level.aggregators).toEqual([]);
+          }
+        }
       }
 
       expect(response.status).toBe(200);

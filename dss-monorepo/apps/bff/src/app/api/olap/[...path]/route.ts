@@ -523,6 +523,23 @@ function isAllowedAxisFilter(filter: unknown): boolean {
  * COLUMNS is rejected with 400 instead of silently rewritten, because moving measures changes the
  * layout the user asked for; the UI always uses COLUMNS.
  */
+/**
+ * Removes every total Saiku could compute: axis totals and per-level totals. The JSON name of both
+ * is `aggregators` (ThinAxis/ThinLevel getters); olap-service rejects unknown fields with 400, so a
+ * stray `aggs` key from the Java field name must not be sent.
+ */
+function clearAxisTotals(axis: Record<string, unknown>): void {
+  delete axis.aggs;
+  axis.aggregators = [];
+  if (!Array.isArray(axis.hierarchies)) return;
+  for (const hierarchy of axis.hierarchies) {
+    if (!isRecord(hierarchy) || !isRecord(hierarchy.levels)) continue;
+    for (const level of Object.values(hierarchy.levels)) {
+      if (isRecord(level)) level.aggregators = [];
+    }
+  }
+}
+
 function prepareQueryForPrivacy(value: unknown): unknown {
   if (!isRecord(value) || value.type !== 'QUERYMODEL' || !isRecord(value.queryModel)) {
     throw new ScopeQueryError(
@@ -556,7 +573,7 @@ function prepareQueryForPrivacy(value: unknown): unknown {
   model.visualTotalsPattern = null;
   if (isRecord(model.axes)) {
     for (const axis of Object.values(model.axes)) {
-      if (isRecord(axis)) axis.aggs = [];
+      if (isRecord(axis)) clearAxisTotals(axis);
     }
   }
   return value;
