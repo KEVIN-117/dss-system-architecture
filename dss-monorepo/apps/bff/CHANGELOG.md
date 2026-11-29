@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.2](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.16.1...bff-v1.16.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* solve OLAP workpaces column inaccesible error ([#474](https://github.com/KEVIN-117/dss-system-architecture/issues/474)) ([a417da1](https://github.com/KEVIN-117/dss-system-architecture/commit/a417da1b90318a3c74b46fe4c9d3f874b534318f))
+
 ## [1.16.1](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.16.0...bff-v1.16.1) (2026-11-29)
 
 
