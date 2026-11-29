@@ -13,6 +13,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -38,7 +39,7 @@ import java.util.UUID;
 
 /**
  * User administration in Keycloak from the admin portal (IAM-006). {@code {userId}} is the local user id exposed by
- * {@code /admin/users}. Every write is audited and requires {@code iam:users:write}; reads require
+ * {@code /admin/users}. Every write is audited and requires {@code iam:users:write} (temporary passwords: {@code iam:users:credentials}); reads require
  * {@code iam:users:read}.
  */
 @Validated
@@ -122,6 +123,20 @@ public class IamUserController {
                 userId, request.actions(),
                 request.lifespanHours() == null ? null : Duration.ofHours(request.lifespanHours())));
         return ResponseEntity.status(HttpStatus.ACCEPTED).build();
+    }
+
+    @PostMapping("/{userId}/temporary-password")
+    @PreAuthorize("hasAuthority('iam:users:credentials')")
+    @Operation(summary = "Generar una contraseña temporal",
+            description = "La establece en Keycloak (el usuario debe cambiarla al iniciar sesión), cierra sus sesiones "
+                    + "y la devuelve una sola vez. No aplica a uno mismo, a usuarios desactivados ni a SUPERADMIN.")
+    public ResponseEntity<IamUserViews.TemporaryPassword> temporaryPassword(@PathVariable UUID userId,
+                                                                            JwtAuthenticationToken authentication,
+                                                                            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(useCase.generateTemporaryPassword(new IamUserCommands.GenerateTemporaryPassword(
+                        AuditActors.from(authentication, httpRequest), userId)));
     }
 
     @GetMapping("/{userId}/roles")

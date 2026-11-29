@@ -253,7 +253,7 @@ class IamRoleControllerIntegrationTest {
                         .content(body(Map.of("permissions", List.of("connectors:read")))))
                 .andExpect(status().isConflict());
         assertThat(identityRoles.listRealmRoleClientComposites("SUPERADMIN", CATALOG)).extracting(IdentityRole::name)
-                .contains("iam:roles:write", "iam:users:write");
+                .contains("iam:roles:write", "iam:users:write", "iam:users:credentials");
 
         assertThat(auditOutcomes("ROLE_PERMISSIONS_REPLACED"))
                 .containsExactly("SUCCESS", "SUCCESS", "FAILURE", "FAILURE", "FAILURE");

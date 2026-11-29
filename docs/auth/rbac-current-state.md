@@ -30,7 +30,7 @@ flowchart LR
 ## 1. Keycloak
 
 - Versión **26.7.4**, realm **`uatf-dss-realm`**. Export: `infra/keycloak/realm/uatf-dss-realm-realm.json`.
-- `--import-realm` no sobrescribe un realm existente. Los cambios de modelo se llevan a un entorno ya importado con los scripts idempotentes de `infra/keycloak/migrations/` (`iam-002-permission-catalog.sh`, `iam-019-retire-legacy-roles.sh`, `iam-020-portal-permissions.sh`); ver `docs/envs/keycloak.md`.
+- `--import-realm` no sobrescribe un realm existente. Los cambios de modelo se llevan a un entorno ya importado con los scripts idempotentes de `infra/keycloak/migrations/` (`iam-002-permission-catalog.sh`, `iam-019-retire-legacy-roles.sh`, `iam-020-portal-permissions.sh`). La imagen `dss-keycloak` los aplica al arrancar, una vez por versión de cada script, y lo registra en atributos `dssMigration.*` del realm; ver «Migraciones automáticas» en `docs/envs/keycloak.md`.
 - `keycloak-webhook/src/test/java/uatf/keycloak/RealmPermissionCatalogTest.java` verifica el modelo del export y que los scripts coincidan con él.
 
 ### 1.1 Catálogo de permisos (`dss-permissions`, bearer-only)
@@ -42,7 +42,7 @@ flowchart LR
 | Predicción | `prediction:train`, `prediction:publish`, `prediction:forecast:read` (PRED-106: leer pronósticos de postulaciones y matrícula) | prediction-service, BFF |
 | OLAP | `olap:admin`, `olap:user` | olap-service, BFF (`/rest/saiku/admin/**`) |
 | Data Warehouse | `dw:closure:read`, `dw:closure:manage`, `dw:etl-monitor:read`, `dw:etl:execute`, `dw:etl-schedule:manage` | dw-control-service, BFF |
-| IAM | `iam:users:read`, `iam:users:write`, `iam:roles:read`, `iam:roles:write`, `iam:clients:read`, `iam:clients:write`, `iam:audit:read` | auth-service, BFF, admin-portal |
+| IAM | `iam:users:read`, `iam:users:write`, `iam:users:credentials`, `iam:roles:read`, `iam:roles:write`, `iam:clients:read`, `iam:clients:write`, `iam:audit:read` | auth-service, BFF, admin-portal |
 | Servicio | `context:read` | auth-service (endpoint interno) |
 | Aplicaciones (IAM-020) | `portal:admin`, `portal:rector`, `portal:decano`, `portal:director` | Llegan al token; la landing, los dashboards y el admin-portal los exigen desde IAM-024 |
 
@@ -96,7 +96,7 @@ Publica en `keycloak.user.events` (con DLX/DLQ y confirmación del broker) altas
 
 | Recurso | Operaciones | Permiso |
 |---|---|---|
-| Usuarios | crear e invitar, activar/desactivar, correos de acción, roles y permisos directos y efectivos, resync | `iam:users:read` / `iam:users:write` |
+| Usuarios | crear e invitar, activar/desactivar, correos de acción, roles y permisos directos y efectivos, resync; generar contraseña temporal (se muestra una sola vez, cierra las sesiones abiertas del usuario y lo obliga a cambiarla; 409 si es uno mismo, un usuario deshabilitado o un SUPERADMIN; acción de auditoría `USER_TEMPORARY_PASSWORD_SET`) | `iam:users:read` / `iam:users:write`; contraseña temporal: `iam:users:credentials` |
 | Roles y permisos | CRUD de roles (cada uno con su aplicación, `portal`, obligatoria) y permisos, matriz, reemplazo de permisos de un rol | `iam:roles:read` / `iam:roles:write` |
 | Aplicaciones | listar, registrar, editar, rotar secreto | `iam:clients:read` / `iam:clients:write` |
 | Auditoría | consulta paginada y filtrable | `iam:audit:read` |
@@ -128,6 +128,7 @@ El filtro por facultad/carrera de OLAP se aplica en el BFF; el backstop en Saiku
 - **IAM en el BFF**: `/api/admin/iam/[...path]` reenvía a auth-service según la tabla `iam-operations.ts`, que fija método, ruta, validación del cuerpo y permiso de cada operación (IAM-015).
 - **Admin-portal**: cada sección se abre con su permiso (`ADMIN_PERMISSIONS` en `AdminPortalLayout.tsx`): Usuarios (`iam:users:read`), Roles/Permisos/Matriz (`iam:roles:read`), Aplicaciones (`iam:clients:read`), Auditoría (`iam:audit:read`), Cierres (`dw:closure:*`), Ejecuciones ETL (`dw:etl-monitor:read`), OLAP (`olap:admin`) y ML (`prediction:train`). La guía de uso está en `apps/docs-portal/src/content/guia-portal-administracion.mdx`.
 - **Entrada a cada app (IAM-024)**: se decide por los permisos `portal:*` del token (`portal:admin`, `portal:rector`, `portal:decano`, `portal:director`), no por el rol más alto ni por `RoleGuard`. El admin-portal exige `portal:admin` además del permiso de cada página; cada dashboard exige su propio `portal:*` con `<Can permission="portal:…">`. La jerarquía RECTOR → DECANO → DIRECTOR ya no abre dashboards: un rol entra solo a las apps cuyo `portal:*` tiene. Un usuario con `LECTOR_ADMIN` (`portal:admin` + `iam:*:read`) entra al admin-portal en solo lectura y ve "no autorizado" en cualquier dashboard.
+- **Propagación de cambios de permisos**: el access token dura 5 min (`accessTokenLifespan`) y el BFF lo renueva con el refresh token, que Keycloak resuelve con los roles vigentes. La UI vuelve a leer `/api/auth/me` al volver a la pestaña o a la ventana (máximo una vez por minuto) y tras cada latido de actividad. El botón **Actualizar permisos** (menú de la cuenta, junto a "Cerrar sesión") fuerza la renovación con `POST /api/auth/refresh?force=1` (el BFF la ignora si el token se renovó hace menos de 10 s) y vuelve a leer la sesión. Un permiso nuevo llega en pocos minutos o al instante con el botón; quitar uno puede tardar hasta 5 min (el access token ya emitido sigue siendo válido). Para cortar el acceso de inmediato hay que cerrar las sesiones del usuario (p. ej. al generar una contraseña temporal).
 - **Landing**: `TrafficRouter` calcula las apps con `appsForPermissions` (`@dss-monorepo/auth-models`). Con ninguna muestra "no autorizado"; con una redirige; con dos o más muestra un selector (`AppSelector`) con una tarjeta por app. Un `returnTo` solo se respeta si pertenece a una de esas apps.
 - **Dashboards**: los datos los protege el BFF; la pantalla de entrada solo es presentación.
 

@@ -137,6 +137,7 @@
               "prediction:train",
               "iam:users:read",
               "iam:users:write",
+              "iam:users:credentials",
               "iam:roles:read",
               "iam:roles:write",
               "iam:clients:read",
@@ -724,6 +725,15 @@
           "id": "40dcfeeb-1016-56a8-b796-3320385714f2",
           "name": "iam:users:write",
           "description": "Crear, activar, desactivar usuarios y asignar roles y permisos.",
+          "composite": false,
+          "clientRole": true,
+          "containerId": "275d6e53-757f-51dc-a989-2acdb0272bdb",
+          "attributes": {}
+        },
+        {
+          "id": "80c1ad9b-843c-4bbc-a8a8-8f8b0136c1a6",
+          "name": "iam:users:credentials",
+          "description": "Generar contraseñas temporales de usuarios.",
           "composite": false,
           "clientRole": true,
           "containerId": "275d6e53-757f-51dc-a989-2acdb0272bdb",

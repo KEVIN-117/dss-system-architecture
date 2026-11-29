@@ -51,8 +51,18 @@ jobs:
         working-directory: dw-control-service
         run: bash ./gradlew --no-daemon lint test bootJar --stacktrace
 
+      # Share the GHA layer cache with the publish job in container-release.yml so the
+      # Gradle dependency layer is reused and Maven Central is not hit on every run (429s).
+      - uses: docker/setup-buildx-action@v3
+
       - name: Build container image
-        run: docker build --tag dss-dw-control-service:${{ github.sha }} ./dw-control-service
+        uses: docker/build-push-action@v6
+        with:
+          context: dw-control-service
+          push: false
+          tags: dss-dw-control-service:${{ github.sha }}
+          cache-from: type=gha,scope=dw-control-service
+          cache-to: type=gha,mode=max,scope=dw-control-service
 
       - name: Upload application artifact
         uses: actions/upload-artifact@v4

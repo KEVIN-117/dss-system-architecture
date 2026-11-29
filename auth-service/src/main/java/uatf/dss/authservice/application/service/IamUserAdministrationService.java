@@ -8,6 +8,7 @@ import uatf.dss.authservice.application.port.in.IamUserViews;
 import uatf.dss.authservice.application.port.in.KeycloakRoleSnapshot;
 import uatf.dss.authservice.application.port.in.SyncUserCommand;
 import uatf.dss.authservice.application.port.in.SyncUserUseCase;
+import uatf.dss.authservice.application.port.out.IdentityRealmAdminPort;
 import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
 import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
 import uatf.dss.authservice.application.port.out.IdentityUserAdminPort;
@@ -16,6 +17,8 @@ import uatf.dss.authservice.domain.exception.DomainException;
 import uatf.dss.authservice.domain.exception.conflict.IamRuleViolationException;
 import uatf.dss.authservice.domain.exception.notfound.IdentityResourceNotFoundException;
 import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
+import uatf.dss.authservice.domain.exception.upstream.IdentityProviderException;
+import uatf.dss.authservice.domain.exception.validation.IdentityRequestRejectedException;
 import uatf.dss.authservice.domain.exception.validation.ValidationException;
 import uatf.dss.authservice.domain.model.KeycloakBuiltInRoles;
 import uatf.dss.authservice.domain.model.User;
@@ -37,6 +40,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /**
@@ -59,6 +63,8 @@ public class IamUserAdministrationService implements IamUserAdministrationUseCas
     private final IdentityUserAdminPort users;
     private final IdentityRoleAdminPort roles;
     private final IdentityRoleMappingPort mappings;
+    private final IdentityRealmAdminPort realm;
+    private final TemporaryPasswordGenerator passwordGenerator;
     private final UserRepository localUsers;
     private final SyncUserUseCase syncUser;
     private final AdminAuditRecorder audit;
@@ -67,12 +73,15 @@ public class IamUserAdministrationService implements IamUserAdministrationUseCas
     private final Duration invitationLifespan;
 
     public IamUserAdministrationService(IdentityUserAdminPort users, IdentityRoleAdminPort roles,
-                                        IdentityRoleMappingPort mappings, UserRepository localUsers,
+                                        IdentityRoleMappingPort mappings, IdentityRealmAdminPort realm,
+                                        TemporaryPasswordGenerator passwordGenerator, UserRepository localUsers,
                                         SyncUserUseCase syncUser, AdminAuditRecorder audit,
                                         AcademicScopeResolver scopeResolver, String permissionsClientId, Duration invitationLifespan) {
         this.users = users;
         this.roles = roles;
         this.mappings = mappings;
+        this.realm = realm;
+        this.passwordGenerator = passwordGenerator;
         this.localUsers = localUsers;
         this.syncUser = syncUser;
         this.audit = audit;
@@ -139,6 +148,41 @@ public class IamUserAdministrationService implements IamUserAdministrationUseCas
         String keycloakId = keycloakIdOf(command.userId());
         sendActions(command.actor(), command.userId(), keycloakId, command.actions(),
                 command.lifespan() == null ? invitationLifespan : command.lifespan());
+    }
+
+    @Override
+    public IamUserViews.TemporaryPassword generateTemporaryPassword(IamUserCommands.GenerateTemporaryPassword command) {
+        String keycloakId = keycloakIdOf(command.userId());
+        IdentityUser target = identityUser(keycloakId);
+        AtomicReference<String> password = new AtomicReference<>();
+        // The password never enters the audit snapshots, exception messages or logs.
+        audit.recordRemote(
+                new AdminAuditRecorder.Operation(command.actor(), "USER_TEMPORARY_PASSWORD_SET", AuditTargetType.USER,
+                        command.userId().toString(), null),
+                () -> {
+                    ensureNotSelfPassword(command.actor(), keycloakId);
+                    if (!target.enabled()) {
+                        throw new IamRuleViolationException("El usuario está desactivado; actívalo antes de generar "
+                                + "una contraseña temporal.");
+                    }
+                    boolean superadmin = mappings.listUserRealmRoles(keycloakId, true).stream()
+                            .anyMatch(role -> SUPERADMIN.equals(role.name()));
+                    if (superadmin) {
+                        throw new IamRuleViolationException("No se puede generar una contraseña temporal para un "
+                                + "SUPERADMIN; recupéralo desde la consola de Keycloak.");
+                    }
+                    String generated = passwordGenerator.generate(realm.passwordPolicy().orElse(null));
+                    try {
+                        users.resetPassword(keycloakId, generated);
+                    } catch (IdentityRequestRejectedException rejected) {
+                        throw new IdentityProviderException(
+                                "La política de contraseñas del realm rechazó la contraseña generada.");
+                    }
+                    password.set(generated);
+                    return closeSessionsQuietly(command.userId(), keycloakId);
+                },
+                sessionsClosed -> Map.of("temporary", true, "sessionsClosed", sessionsClosed));
+        return new IamUserViews.TemporaryPassword(password.get(), true);
     }
 
     // ---- realm roles ---------------------------------------------------------------------------------------
@@ -210,6 +254,12 @@ public class IamUserAdministrationService implements IamUserAdministrationUseCas
         }
     }
 
+    private static void ensureNotSelfPassword(AuditActor actor, String keycloakId) {
+        if (actor != null && keycloakId.equals(actor.keycloakId())) {
+            throw new IamRuleViolationException("No puedes generarte una contraseña temporal a ti mismo.");
+        }
+    }
+
     /** Fails if {@code keycloakId} holds SUPERADMIN and no other enabled user does. */
     private void ensureNotLastEnabledSuperadmin(String keycloakId) {
         List<IdentityUser> holders = roles.listUsersWithRealmRole(SUPERADMIN, 0, MAX_ROLE_HOLDERS);
@@ -231,6 +281,18 @@ public class IamUserAdministrationService implements IamUserAdministrationUseCas
         } catch (DomainException failure) {
             // The user exists; the failed e-mail is audited and can be resent from the portal.
             log.warn("Usuario {} creado, pero no se pudo enviar la invitación: {}", localId, failure.getMessage());
+            return false;
+        }
+    }
+
+    /** The password is already valid; a failed logout is reported in the audit row, not to the caller. */
+    private boolean closeSessionsQuietly(UUID localId, String keycloakId) {
+        try {
+            users.logout(keycloakId);
+            return true;
+        } catch (RuntimeException failure) {
+            log.warn("Contraseña temporal establecida para {}, pero no se pudieron cerrar sus sesiones: {}",
+                    localId, failure.getClass().getSimpleName());
             return false;
         }
     }

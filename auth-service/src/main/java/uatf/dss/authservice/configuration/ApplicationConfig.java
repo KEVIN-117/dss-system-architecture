@@ -26,10 +26,12 @@ import java.time.Clock;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import uatf.dss.authservice.application.port.in.IamUserAdministrationUseCase;
+import uatf.dss.authservice.application.port.out.IdentityRealmAdminPort;
 import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
 import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
 import uatf.dss.authservice.application.port.out.IdentityUserAdminPort;
 import uatf.dss.authservice.application.service.IamUserAdministrationService;
+import uatf.dss.authservice.application.service.TemporaryPasswordGenerator;
 import uatf.dss.authservice.application.service.IamRoleAdministrationService;
 import uatf.dss.authservice.application.service.IamClientAdministrationService;
 import uatf.dss.authservice.application.port.in.IamClientAdministrationUseCase;
@@ -93,14 +95,16 @@ public class ApplicationConfig {
             IdentityUserAdminPort identityUsers,
             IdentityRoleAdminPort identityRoles,
             IdentityRoleMappingPort identityRoleMappings,
+            IdentityRealmAdminPort identityRealm,
             UserRepository userRepository,
             SyncUserUseCase syncUserUseCase,
             AdminAuditRecorder adminAuditRecorder,
             AcademicScopeResolver academicScopeResolver,
             @Value("${jwt.auth.converter.permissions-client-id:dss-permissions}") String permissionsClientId,
             @Value("${app.iam.invitation-lifespan:72h}") Duration invitationLifespan) {
-        return new IamUserAdministrationService(identityUsers, identityRoles, identityRoleMappings, userRepository,
-                syncUserUseCase, adminAuditRecorder, academicScopeResolver, permissionsClientId, invitationLifespan);
+        return new IamUserAdministrationService(identityUsers, identityRoles, identityRoleMappings, identityRealm,
+                new TemporaryPasswordGenerator(), userRepository, syncUserUseCase, adminAuditRecorder,
+                academicScopeResolver, permissionsClientId, invitationLifespan);
     }
 
     @Bean

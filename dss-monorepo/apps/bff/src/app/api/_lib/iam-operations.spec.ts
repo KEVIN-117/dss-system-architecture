@@ -9,11 +9,12 @@ describe('IAM operation table (IAM-015)', () => {
     const keys = IAM_OPERATIONS.map((operation) =>
       `${operation.method} ${operation.segments.map((segment) => typeof segment === 'string' ? segment : `{${segment.param}}`).join('/')}`);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(26);
-    expect(IAM_OPERATIONS.every((operation) => /^iam:(users|roles|clients|audit):(read|write)$/.test(operation.permission)))
+    expect(keys).toHaveLength(27);
+    expect(IAM_OPERATIONS.every((operation) => /^iam:(users|roles|clients|audit):(read|write|credentials)$/.test(operation.permission)))
       .toBe(true);
     // Writes need a write permission, reads a read permission.
     for (const operation of IAM_OPERATIONS) {
+      if (operation.permission === 'iam:users:credentials') continue; // IAM-027: its own permission
       expect(operation.permission.endsWith(operation.method === 'GET' ? ':read' : ':write')).toBe(true);
     }
   });

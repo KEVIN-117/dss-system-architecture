@@ -68,6 +68,8 @@ export const IAM_OPERATIONS: readonly IamOperation[] = [
   { method: 'POST', segments: ['users', 'resync'], permission: 'iam:users:write' },
   { method: 'PATCH', segments: ['users', user], permission: 'iam:users:write', body: isIamUpdateUserRequest },
   { method: 'POST', segments: ['users', user, 'actions-email'], permission: 'iam:users:write', body: isIamActionsEmailRequest },
+  // IAM-027: the response carries a one-time password (never cached, never logged).
+  { method: 'POST', segments: ['users', user, 'temporary-password'], permission: 'iam:users:credentials', secret: true },
   { method: 'GET', segments: ['users', user, 'roles'], permission: 'iam:users:read' },
   { method: 'PUT', segments: ['users', user, 'roles'], permission: 'iam:users:write', body: isIamReplaceRolesRequest },
   { method: 'GET', segments: ['users', user, 'permissions'], permission: 'iam:users:read' },

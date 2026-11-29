@@ -46,6 +46,7 @@ export const AUDIT_ACTIONS: Readonly<Record<string, string>> = {
   USER_CREATED: 'Usuario creado',
   USER_UPDATED: 'Usuario actualizado',
   USER_ACTIONS_EMAIL_SENT: 'Correo de acciones enviado',
+  USER_TEMPORARY_PASSWORD_SET: 'Contraseña temporal generada',
   USER_ROLES_REPLACED: 'Roles de usuario reemplazados',
   USER_PERMISSIONS_REPLACED: 'Permisos de usuario reemplazados',
   USER_ACADEMIC_CONTEXTS_REPLACED: 'Contextos académicos reemplazados',

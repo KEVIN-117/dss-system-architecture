@@ -92,6 +92,19 @@ class KeycloakUserAdminAdapter implements IdentityUserAdminPort {
                 .body(names));
     }
 
+    @Override
+    public void resetPassword(String userId, String password) {
+        // The description never carries the password: it ends up in logs and exception messages.
+        http.send(Call.of(HttpMethod.PUT, "restablecer la contraseña de " + userId,
+                        "/users/{id}/reset-password", userId)
+                .body(new KeycloakRepresentations.CredentialRepresentation("password", password, true)));
+    }
+
+    @Override
+    public void logout(String userId) {
+        http.send(Call.of(HttpMethod.POST, "cerrar las sesiones de " + userId, "/users/{id}/logout", userId));
+    }
+
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
     }

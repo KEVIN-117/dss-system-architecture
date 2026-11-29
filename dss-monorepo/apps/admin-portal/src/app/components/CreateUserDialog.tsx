@@ -122,7 +122,7 @@ export function CreateUserDialog({ open, onOpenChange, onCreated }: CreateUserDi
             checked={sendInvitation}
             onCheckedChange={(checked) => setSendInvitation(checked === true)}
             label="Enviar invitación por correo"
-            description="Pide definir la contraseña y verificar el correo. Si no la envías ahora, puedes enviarla después."
+            description="Pide definir la contraseña y verificar el correo. Si no la envías ahora, puedes enviarla después o generar una contraseña temporal desde «Gestionar»."
           />
           {error && (
             <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">

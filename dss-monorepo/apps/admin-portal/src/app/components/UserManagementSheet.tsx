@@ -27,6 +27,7 @@ import {
   GraduationCap,
   KeyRound,
   KeySquare,
+  LockKeyhole,
   MailCheck,
   Power,
   Search,
@@ -40,6 +41,7 @@ import type {
   AdminUserDirectoryEntry,
 } from '../data-access/auth-admin';
 import {
+  generateIamTemporaryPassword,
   getIamUserPermissions,
   getIamUserRoles,
   listIamPermissions,
@@ -52,6 +54,7 @@ import {
   type IamRequiredAction,
 } from '../data-access/iam-users';
 import { AcademicContextsPanel } from './AcademicContextsPanel';
+import { SecretRevealDialog } from './SecretRevealDialog';
 import { personName } from './user-roles';
 
 export type UserManagementTab =
@@ -64,6 +67,8 @@ interface UserManagementSheetProps {
   user: AdminUserDirectoryEntry | null;
   /** `iam:users:write`: without it the sheet is read-only. */
   canWrite: boolean;
+  /** `iam:users:credentials`: may generate a temporary password, even when the sheet is read-only. */
+  canCredentials?: boolean;
   initialTab?: UserManagementTab;
   onClose: () => void;
   /** The user changed in auth-service; the directory should reload it. */
@@ -96,6 +101,7 @@ function initials(user: AdminUserDirectoryEntry): string {
 export function UserManagementSheet({
   user,
   canWrite,
+  canCredentials = false,
   initialTab = 'account',
   onClose,
   onChanged,
@@ -191,6 +197,7 @@ export function UserManagementSheet({
                 <AccountPanel
                   user={user}
                   canWrite={canWrite}
+                  canCredentials={canCredentials}
                   onChanged={onChanged}
                 />
               </TabsContent>
@@ -240,21 +247,52 @@ export function UserManagementSheet({
 function AccountPanel({
   user,
   canWrite,
+  canCredentials,
   onChanged,
 }: {
   user: AdminUserDirectoryEntry;
   canWrite: boolean;
+  canCredentials: boolean;
   onChanged: (change: Partial<AdminUserDirectoryEntry>) => void;
 }) {
   const [confirming, setConfirming] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [message, setMessage] = React.useState<string | null>(null);
+  // IAM-027: the temporary password lives only here, only until the reveal dialog is closed.
+  const [confirmingPassword, setConfirmingPassword] = React.useState(false);
+  const [generating, setGenerating] = React.useState(false);
+  const [passwordError, setPasswordError] = React.useState<string | null>(null);
+  const [temporaryPassword, setTemporaryPassword] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     setError(null);
     setMessage(null);
+    setConfirmingPassword(false);
+    setPasswordError(null);
+    setTemporaryPassword(null);
   }, [user.id]);
+
+  const isSuperadmin = user.roles.includes('SUPERADMIN');
+  const passwordBlocked = !user.isActive || isSuperadmin;
+
+  const generatePassword = async () => {
+    setGenerating(true);
+    setPasswordError(null);
+    try {
+      const result = await generateIamTemporaryPassword(user.id);
+      setTemporaryPassword(result.password);
+      setConfirmingPassword(false);
+      setMessage('Contraseña temporal generada. Se cerraron las sesiones abiertas del usuario.');
+      setError(null);
+    } catch (cause) {
+      setPasswordError(
+        cause instanceof Error ? cause.message : 'No se pudo generar la contraseña temporal.',
+      );
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   const run = async (
     label: string,
@@ -319,8 +357,10 @@ function AccountPanel({
         <h3 id="account-actions" className="text-sm font-medium">
           Acciones
         </h3>
-        {canWrite ? (
+        {canWrite || canCredentials ? (
           <div className="grid gap-3 sm:grid-cols-3">
+            {canWrite && (
+              <>
             <ActionTile
               description={
                 user.isActive
@@ -375,6 +415,33 @@ function AccountPanel({
                 Restablecer contraseña
               </Button>
             </ActionTile>
+              </>
+            )}
+            {canCredentials && (
+              <ActionTile
+                description={
+                  !user.isActive
+                    ? 'No disponible: el usuario está desactivado.'
+                    : isSuperadmin
+                      ? 'No disponible: no se puede usar con un SUPERADMIN.'
+                      : 'Sin correo: define una contraseña que el usuario debe cambiar al ingresar.'
+                }
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full justify-start"
+                  disabled={busy !== null || generating || passwordBlocked}
+                  onClick={() => {
+                    setPasswordError(null);
+                    setConfirmingPassword(true);
+                  }}
+                >
+                  <LockKeyhole aria-hidden="true" className="size-4" />
+                  Generar contraseña temporal
+                </Button>
+              </ActionTile>
+            )}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -403,6 +470,57 @@ function AccountPanel({
           </p>
         )}
       </section>
+
+      <Dialog
+        open={confirmingPassword}
+        onOpenChange={(open) => !generating && setConfirmingPassword(open)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>¿Generar una contraseña temporal?</DialogTitle>
+            <DialogDescription>
+              {`Reemplaza la contraseña actual de ${personName(user)} y cierra sus sesiones abiertas. Deberá cambiarla en su próximo inicio de sesión.`}
+            </DialogDescription>
+          </DialogHeader>
+          {passwordError && (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              {passwordError}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmingPassword(false)}
+              disabled={generating}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              loading={generating}
+              disabled={generating}
+              onClick={() => void generatePassword()}
+            >
+              Generar contraseña
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <SecretRevealDialog
+        secret={temporaryPassword === null ? null : { value: temporaryPassword }}
+        onClose={() => setTemporaryPassword(null)}
+        title={`Contraseña temporal de @${user.username}`}
+        label="Contraseña temporal"
+        inputId="temporary-password"
+        description="Entrégala por un canal seguro. El usuario deberá cambiarla al iniciar sesión. No se volverá a mostrar."
+        warning="Al cerrar esta ventana la contraseña se descarta. Si la pierdes, tendrás que generar otra."
+      />
 
       <Dialog
         open={confirming}
@@ -477,7 +595,7 @@ const COPY = {
     effective: 'Roles efectivos',
     search: 'Buscar roles',
     saved:
-      'Roles actualizados. El cambio llega al usuario en su próximo inicio de sesión o renovación del token.',
+      'Roles actualizados. El cambio llega al usuario en pocos minutos, o de inmediato si pulsa «Actualizar permisos».',
     save: 'Guardar roles',
   },
   permissions: {
@@ -486,7 +604,7 @@ const COPY = {
     effective: 'Permisos efectivos',
     search: 'Buscar permisos',
     saved:
-      'Permisos actualizados. El cambio llega al usuario en su próximo inicio de sesión o renovación del token.',
+      'Permisos actualizados. El cambio llega al usuario en pocos minutos, o de inmediato si pulsa «Actualizar permisos».',
     save: 'Guardar permisos',
   },
 } as const;

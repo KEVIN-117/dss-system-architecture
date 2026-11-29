@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const iam = vi.hoisted(() => ({
@@ -9,6 +9,7 @@ const iam = vi.hoisted(() => ({
   replaceIamUserPermissions: vi.fn(),
   replaceIamUserRoles: vi.fn(),
   sendIamActionsEmail: vi.fn(),
+  generateIamTemporaryPassword: vi.fn(),
   setIamUserEnabled: vi.fn(),
 }));
 vi.mock('../data-access/iam-users', async (importOriginal) => ({
@@ -36,10 +37,10 @@ const user: AdminUserDirectoryEntry = {
   academicContexts: [],
 };
 
-function open(tab: UserManagementTab = 'account', canWrite = true, target = user) {
+function open(tab: UserManagementTab = 'account', canWrite = true, target = user, canCredentials = false) {
   const onChanged = vi.fn();
   render(
-    <UserManagementSheet user={target} canWrite={canWrite} initialTab={tab} onClose={vi.fn()} onChanged={onChanged} />,
+    <UserManagementSheet user={target} canWrite={canWrite} canCredentials={canCredentials} initialTab={tab} onClose={vi.fn()} onChanged={onChanged} />,
   );
   return onChanged;
 }
@@ -60,6 +61,62 @@ beforeEach(() => {
     { name: 'olap:admin', description: 'Administrar Saiku', resource: 'olap', action: 'admin', system: false },
   ]);
   iam.getIamUserPermissions.mockResolvedValue({ direct: [], effective: [{ name: 'analytics:read', description: null }] });
+});
+
+describe('UserManagementSheet — temporary password (IAM-027)', () => {
+  const tile = 'Generar contraseña temporal';
+
+  it('is hidden without iam:users:credentials', () => {
+    open();
+    expect(screen.queryByRole('button', { name: tile })).toBeNull();
+  });
+
+  it('shows only that tile when the sheet is read-only but the user can set credentials', () => {
+    open('account', false, user, true);
+    expect(screen.getByRole('button', { name: tile })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Desactivar usuario' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reenviar invitación' })).toBeNull();
+  });
+
+  it('is disabled for disabled users and SUPERADMIN holders', () => {
+    open('account', true, { ...user, isActive: false }, true);
+    expect((screen.getByRole('button', { name: tile }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    open('account', true, { ...user, roles: ['SUPERADMIN'] }, true);
+    expect((screen.getByRole('button', { name: tile }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('confirms, reveals the password once and forgets it on close', async () => {
+    iam.generateIamTemporaryPassword.mockResolvedValue({ password: 'Xy7#temporal-1', temporary: true });
+    open('account', false, user, true);
+
+    fireEvent.click(screen.getByRole('button', { name: tile }));
+    const confirm = await screen.findByRole('dialog', { name: '¿Generar una contraseña temporal?' });
+    expect(within(confirm).getByText(/cierra sus sesiones abiertas/)).toBeTruthy();
+    expect(iam.generateIamTemporaryPassword).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Generar contraseña' }));
+
+    const reveal = await screen.findByRole('dialog', { name: 'Contraseña temporal de @ana.directora' });
+    expect(iam.generateIamTemporaryPassword).toHaveBeenCalledWith(user.id);
+    expect((within(reveal).getByLabelText('Contraseña temporal') as HTMLInputElement).value).toBe('Xy7#temporal-1');
+    expect(within(reveal).getByRole('button', { name: 'Copiar' })).toBeTruthy();
+
+    fireEvent.click(within(reveal).getByRole('button', { name: 'Ya lo guardé' }));
+    await waitFor(() => expect(screen.queryByDisplayValue('Xy7#temporal-1')).toBeNull());
+    expect(document.body.textContent).not.toContain('Xy7#temporal-1');
+  });
+
+  it('shows the server rule when generating is rejected', async () => {
+    iam.generateIamTemporaryPassword.mockRejectedValue(new IamRequestError('No puedes generarte una contraseña temporal a ti mismo.', 409));
+    open('account', true, user, true);
+
+    fireEvent.click(screen.getByRole('button', { name: tile }));
+    const confirm = await screen.findByRole('dialog', { name: '¿Generar una contraseña temporal?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Generar contraseña' }));
+
+    expect((await within(confirm).findByRole('alert')).textContent).toContain('a ti mismo');
+    expect(screen.queryByRole('dialog', { name: /Contraseña temporal de/ })).toBeNull();
+  });
 });
 
 describe('UserManagementSheet — account', () => {

@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AuthProfileError,
   fetchBffSession,
+  forceRefreshBffSession,
   parseBffSessionResponse,
+  refreshBffSession,
 } from './auth-api';
 
 const USER_ID = '6acb7476-663d-4c94-b3bd-9e5ac6db7f31';
@@ -80,5 +82,47 @@ describe('BFF session contract', () => {
       }),
     );
     vi.unstubAllGlobals();
+  });
+
+  describe('session heartbeat', () => {
+    const heartbeat = {
+      expiresAt: 1_900_000_000_000,
+      absoluteExpiresAt: 1_900_000_100_000,
+      idleTimeoutSeconds: 1800,
+    };
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('keeps the plain heartbeat free of the force flag', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(heartbeat), { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      await expect(refreshBffSession('http://localhost:3006')).resolves.toEqual(heartbeat);
+
+      expect(fetchMock.mock.calls[0]?.[0]).toBe('http://localhost:3006/api/auth/refresh');
+    });
+
+    it('posts the forced refresh with the cookie and no caching', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(heartbeat), { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      await expect(forceRefreshBffSession('http://localhost:3006/')).resolves.toEqual(heartbeat);
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://localhost:3006/api/auth/refresh?force=1',
+        expect.objectContaining({ method: 'POST', credentials: 'include', cache: 'no-store' }),
+      );
+    });
+
+    it('maps a 401 to an AuthProfileError with the status', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('expired', { status: 401 })));
+
+      await expect(forceRefreshBffSession('http://localhost:3006')).rejects.toMatchObject({
+        name: 'AuthProfileError',
+        status: 401,
+      });
+    });
   });
 });

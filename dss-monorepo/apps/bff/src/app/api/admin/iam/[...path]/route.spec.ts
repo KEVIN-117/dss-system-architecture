@@ -108,7 +108,9 @@ describe('/api/admin/iam/** (IAM-015)', () => {
     it('denies without the permission and never calls auth-service', async () => {
       const otherPermission = operation.permission.endsWith(':read')
         ? operation.permission.replace(':read', ':write')
-        : operation.permission.replace(':write', ':read');
+        : operation.permission.endsWith(':write')
+          ? operation.permission.replace(':write', ':read')
+          : 'iam:users:read';
       authenticateRequest.mockResolvedValue(signedIn([otherPermission, 'analytics:global']));
 
       const response = await invoke(operation, { body });
@@ -169,7 +171,7 @@ describe('/api/admin/iam/** (IAM-015)', () => {
   });
 
   it('forwards validated queries and passes 204 and created secrets through without caching', async () => {
-    authenticateRequest.mockResolvedValue(signedIn(['iam:roles:write', 'iam:clients:write', 'iam:audit:read']));
+    authenticateRequest.mockResolvedValue(signedIn(['iam:roles:write', 'iam:clients:write', 'iam:audit:read', 'iam:users:credentials']));
     const deleteRole = IAM_OPERATIONS.find((operation) => key(operation) === 'DELETE roles/{roleName}') as IamOperation;
     const audit = IAM_OPERATIONS.find((operation) => key(operation) === 'GET audit') as IamOperation;
     const rotate = IAM_OPERATIONS.find((operation) => key(operation) === 'POST clients/{clientId}/secret') as IamOperation;
@@ -186,6 +188,19 @@ describe('/api/admin/iam/** (IAM-015)', () => {
     const rotated = await invoke(rotate);
     expect(rotated.headers.get('cache-control')).toBe('no-store');
     expect(await rotated.json()).toEqual({ clientId: 'portal-becas', secret: 'shown-once' });
+
+    const temporary = IAM_OPERATIONS.find((operation) => key(operation) === 'POST users/{userId}/temporary-password') as IamOperation;
+    callAuthServiceIam.mockResolvedValueOnce({ status: 200, body: { password: 'Xy7#shown-once', temporary: true } });
+    const generated = await invoke(temporary);
+    expect(generated.status).toBe(200);
+    expect(generated.headers.get('cache-control')).toBe('no-store');
+    expect(await generated.json()).toEqual({ password: 'Xy7#shown-once', temporary: true });
+    expect(callAuthServiceIam.mock.calls.at(-1)?.[2]).toMatchObject({ method: 'POST', path: `/admin/iam/users/${USER}/temporary-password` });
+
+    authenticateRequest.mockResolvedValue(signedIn(['iam:users:write']));
+    callAuthServiceIam.mockClear();
+    expect((await invoke(temporary)).status).toBe(403);
+    expect(callAuthServiceIam).not.toHaveBeenCalled();
   });
 
   it('maps timeouts, unavailability and configuration errors', async () => {

@@ -14,6 +14,7 @@ import uatf.dss.authservice.application.port.in.KeycloakRoleSnapshot;
 import uatf.dss.authservice.application.port.in.SyncUserCommand;
 import uatf.dss.authservice.application.port.in.SyncUserUseCase;
 import uatf.dss.authservice.application.port.out.AdminAuditLogRepository;
+import uatf.dss.authservice.application.port.out.IdentityRealmAdminPort;
 import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
 import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
 import uatf.dss.authservice.application.port.out.IdentityUserAdminPort;
@@ -21,9 +22,11 @@ import uatf.dss.authservice.application.port.out.UserRepository;
 import uatf.dss.authservice.application.service.AcademicScopeResolver;
 import uatf.dss.authservice.application.service.AdminAuditRecorder;
 import uatf.dss.authservice.application.service.IamUserAdministrationService;
+import uatf.dss.authservice.application.service.TemporaryPasswordGenerator;
 import uatf.dss.authservice.domain.exception.conflict.IamRuleViolationException;
 import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
 import uatf.dss.authservice.domain.exception.upstream.IdentityProviderException;
+import uatf.dss.authservice.domain.exception.validation.IdentityRequestRejectedException;
 import uatf.dss.authservice.domain.exception.validation.ValidationException;
 import uatf.dss.authservice.domain.model.AcademicScope;
 import uatf.dss.authservice.domain.model.User;
@@ -50,6 +53,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -67,6 +71,7 @@ class IamUserAdministrationServiceTest {
     @Mock IdentityUserAdminPort users;
     @Mock IdentityRoleAdminPort roles;
     @Mock IdentityRoleMappingPort mappings;
+    @Mock IdentityRealmAdminPort realm;
     @Mock UserRepository localUsers;
     @Mock SyncUserUseCase syncUser;
     @Mock AdminAuditLogRepository auditLog;
@@ -80,7 +85,7 @@ class IamUserAdministrationServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new IamUserAdministrationService(users, roles, mappings, localUsers, syncUser,
+        service = new IamUserAdministrationService(users, roles, mappings, realm, new TemporaryPasswordGenerator(), localUsers, syncUser,
                 new AdminAuditRecorder(auditLog, Clock.fixed(Instant.parse("2026-11-20T10:00:00Z"), ZoneOffset.UTC)),
                 new AcademicScopeResolver(mappings, PERMISSIONS), PERMISSIONS, LIFESPAN);
         when(localUsers.findById(localId)).thenReturn(Optional.of(localUser(true)));
@@ -288,6 +293,111 @@ class IamUserAdministrationServiceTest {
                 .containsExactly("analytics:read", "olap:admin");
         verify(syncUser, never()).sync(any());
         assertThat(completedAudits().getFirst().action()).isEqualTo("USER_PERMISSIONS_REPLACED");
+    }
+
+    // ---- temporary password --------------------------------------------------------------------------------
+
+    @Test
+    void temporaryPasswordIsSetAsTemporaryClosesSessionsAndIsAuditedWithoutThePassword() {
+        when(mappings.listUserRealmRoles(keycloakId, true)).thenReturn(List.of(role("DIRECTOR")));
+        when(realm.passwordPolicy()).thenReturn(Optional.of("length(24) and digits(2)"));
+
+        IamUserViews.TemporaryPassword result = service.generateTemporaryPassword(
+                new IamUserCommands.GenerateTemporaryPassword(admin, localId));
+
+        assertThat(result.temporary()).isTrue();
+        assertThat(result.password()).hasSize(24);
+        assertThat(result.toString()).doesNotContain(result.password());
+        ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
+        verify(users).resetPassword(eq(keycloakId), sent.capture());
+        assertThat(sent.getValue()).isEqualTo(result.password());
+        verify(users).logout(keycloakId);
+        List<AdminAuditEntry> audits = completedAudits();
+        assertThat(audits).singleElement().satisfies(audit -> {
+            assertThat(audit.action()).isEqualTo("USER_TEMPORARY_PASSWORD_SET");
+            assertThat(audit.targetId()).isEqualTo(localId.toString());
+            assertThat(audit.outcome()).isEqualTo(AuditOutcome.SUCCESS);
+            assertThat(audit.after()).containsEntry("temporary", true).containsEntry("sessionsClosed", true);
+            assertThat(String.valueOf(audit.before()) + audit.after() + audit.failureReason())
+                    .doesNotContain(result.password());
+        });
+    }
+
+    @Test
+    void temporaryPasswordCannotBeGeneratedForOneself() {
+        AuditActor self = new AuditActor(keycloakId, "selene", "10.0.0.1");
+
+        assertThatThrownBy(() -> service.generateTemporaryPassword(
+                new IamUserCommands.GenerateTemporaryPassword(self, localId)))
+                .isInstanceOf(IamRuleViolationException.class)
+                .hasMessage("No puedes generarte una contraseña temporal a ti mismo.");
+
+        verify(users, never()).resetPassword(any(), any());
+        verify(users, never()).logout(any());
+        assertThat(completedAudits().getFirst().outcome()).isEqualTo(AuditOutcome.FAILURE);
+    }
+
+    @Test
+    void temporaryPasswordCannotBeGeneratedForADisabledUser() {
+        when(users.findUserById(keycloakId)).thenReturn(Optional.of(identityUser(false)));
+
+        assertThatThrownBy(() -> service.generateTemporaryPassword(
+                new IamUserCommands.GenerateTemporaryPassword(admin, localId)))
+                .isInstanceOf(IamRuleViolationException.class)
+                .hasMessageContaining("desactivado");
+
+        verify(users, never()).resetPassword(any(), any());
+    }
+
+    @Test
+    void temporaryPasswordCannotBeGeneratedForASuperadminEvenWhenInherited() {
+        when(mappings.listUserRealmRoles(keycloakId, true)).thenReturn(List.of(role("SUPERADMIN")));
+
+        assertThatThrownBy(() -> service.generateTemporaryPassword(
+                new IamUserCommands.GenerateTemporaryPassword(admin, localId)))
+                .isInstanceOf(IamRuleViolationException.class)
+                .hasMessageContaining("SUPERADMIN");
+
+        verify(users, never()).resetPassword(any(), any());
+        verify(users, never()).logout(any());
+        assertThat(completedAudits().getFirst().outcome()).isEqualTo(AuditOutcome.FAILURE);
+    }
+
+    @Test
+    void unknownUserHasNoTemporaryPassword() {
+        assertThatThrownBy(() -> service.generateTemporaryPassword(
+                new IamUserCommands.GenerateTemporaryPassword(admin, UUID.randomUUID())))
+                .isInstanceOf(UserNotFoundException.class);
+        verify(users, never()).resetPassword(any(), any());
+    }
+
+    @Test
+    void failedLogoutStillReturnsThePasswordAndIsRecordedInTheAudit() {
+        doThrow(new IdentityProviderException("Keycloak respondió con un error (HTTP 500)")).when(users).logout(keycloakId);
+
+        IamUserViews.TemporaryPassword result = service.generateTemporaryPassword(
+                new IamUserCommands.GenerateTemporaryPassword(admin, localId));
+
+        assertThat(result.password()).isNotBlank();
+        verify(users).resetPassword(eq(keycloakId), anyString());
+        AdminAuditEntry audit = completedAudits().getFirst();
+        assertThat(audit.outcome()).isEqualTo(AuditOutcome.SUCCESS);
+        assertThat(audit.after()).containsEntry("temporary", true).containsEntry("sessionsClosed", false);
+    }
+
+    @Test
+    void realmPolicyRejectionIsABadGatewayAndNeverLeaksThePassword() {
+        doThrow(new IdentityRequestRejectedException("Keycloak rechazó la solicitud (restablecer): política"))
+                .when(users).resetPassword(eq(keycloakId), anyString());
+
+        assertThatThrownBy(() -> service.generateTemporaryPassword(
+                new IamUserCommands.GenerateTemporaryPassword(admin, localId)))
+                .isInstanceOf(IdentityProviderException.class)
+                .hasMessage("La política de contraseñas del realm rechazó la contraseña generada.")
+                .satisfies(failure -> assertThat(((IdentityProviderException) failure).getHttpStatus()).isEqualTo(502));
+
+        verify(users, never()).logout(any());
+        assertThat(completedAudits().getFirst().outcome()).isEqualTo(AuditOutcome.FAILURE);
     }
 
     // ---- actions e-mail ------------------------------------------------------------------------------------

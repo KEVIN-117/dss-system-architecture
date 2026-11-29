@@ -86,6 +86,38 @@ test('shows access denied to an authenticated user without portal:admin', async 
   await expect(page.getByText('MAINFRAME STATUS')).toHaveCount(0);
 });
 
+test('keeps the portal shell and shows insufficient permission with only portal:admin', async ({
+  page,
+  baseURL,
+}) => {
+  await mockSession(page, new URL(baseURL ?? '').origin, [], ['portal:admin']);
+  await page.goto('/users');
+
+  await expect(
+    page.getByRole('heading', { name: 'No tienes acceso a esta sección' }),
+  ).toBeVisible();
+  await expect(page.locator('#contenido').getByRole('alert')).toContainText(
+    'portal de administración',
+  );
+  // The portal shell stays: the template header and the content landmark render.
+  await expect(page.locator('#contenido')).toBeVisible();
+  await expect(page.getByText('Administración DSS').first()).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Acceso no autorizado' }),
+  ).toHaveCount(0);
+  await page.screenshot({
+    path: 'test-output/insufficient-permission.png',
+    fullPage: true,
+  });
+
+  // The root overview needs any admin permission: same content-level state.
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'No tienes acceso a esta sección' }),
+  ).toBeVisible();
+  await expect(page.locator('#contenido')).toBeVisible();
+});
+
 async function mockSession(
   page: import('@playwright/test').Page,
   origin: string,

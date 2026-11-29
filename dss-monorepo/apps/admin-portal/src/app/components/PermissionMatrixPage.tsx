@@ -139,7 +139,7 @@ export function PermissionMatrixPage() {
     setFailures(failed);
     if (failed.length === 0) {
       setReviewing(false);
-      setNotice(`Se guardaron los permisos de ${saved} ${saved === 1 ? 'rol' : 'roles'}. Los usuarios los verán al renovar su sesión.`);
+      setNotice(`Se guardaron los permisos de ${saved} ${saved === 1 ? 'rol' : 'roles'}. Los usuarios los verán en pocos minutos, o de inmediato si pulsan «Actualizar permisos».`);
     }
   };
 
@@ -263,7 +263,7 @@ export function PermissionMatrixPage() {
             <DialogTitle>Revisar cambios</DialogTitle>
             <DialogDescription>
               Se reemplazan los permisos de {changes.length} {changes.length === 1 ? 'rol' : 'roles'}. Quienes
-              tienen esos roles verán el cambio al renovar su sesión.
+              tienen esos roles verán el cambio en pocos minutos, o de inmediato si pulsan «Actualizar permisos».
             </DialogDescription>
           </DialogHeader>
           <ul className="max-h-80 space-y-3 overflow-y-auto" aria-label="Cambios pendientes">

@@ -12,6 +12,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '../atoms/avatar';
 import { Badge } from '../atoms/badge';
 import { ThemeToggle } from '../atoms/theme-toggle';
+import { RefreshPermissionsButton } from './refresh-permissions-button';
 import {
   Popover,
   PopoverTrigger,
@@ -34,6 +35,11 @@ export interface HeaderProps extends React.HTMLAttributes<HTMLElement> {
   onProfileClick?: () => void;
   onSignIn?: () => void;
   onDisconnect?: () => void;
+  /**
+   * Renews the session and re-reads roles and permissions. When provided, the
+   * account menu shows "Actualizar permisos" next to "Cerrar sesión".
+   */
+  onRefreshPermissions?: () => Promise<void>;
   /** Rendered before the theme toggle, e.g. an AcademicContextBadge. */
   contextSlot?: React.ReactNode;
 }
@@ -52,6 +58,7 @@ export function Header({
   onProfileClick,
   onSignIn,
   onDisconnect,
+  onRefreshPermissions,
   contextSlot,
   ...props
 }: HeaderProps) {
@@ -203,7 +210,7 @@ export function Header({
                   {user.email}
                 </PopoverDescription>
               </PopoverHeader>
-              {(onProfileClick || onDisconnect) && (
+              {(onProfileClick || onDisconnect || onRefreshPermissions) && (
                 <div className="mt-2 flex flex-col gap-1 border-t border-border pt-3">
                   {onProfileClick && (
                     <Button
@@ -215,6 +222,11 @@ export function Header({
                       <User aria-hidden="true" />
                       Mi perfil
                     </Button>
+                  )}
+                  {onRefreshPermissions && (
+                    <RefreshPermissionsButton
+                      onRefresh={onRefreshPermissions}
+                    />
                   )}
                   {onDisconnect && (
                     <Button

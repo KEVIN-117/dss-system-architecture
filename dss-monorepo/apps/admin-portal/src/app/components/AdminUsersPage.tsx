@@ -89,6 +89,7 @@ export function AdminUsersPage() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const canWrite = useHasPermission('iam:users:write');
+  const canCredentials = useHasPermission('iam:users:credentials');
   const [managedUser, setManagedUser] = React.useState<AdminUserDirectoryEntry | null>(null);
   const [managedTab, setManagedTab] = React.useState<UserManagementTab>('account');
   const [creating, setCreating] = React.useState(false);
@@ -156,9 +157,12 @@ export function AdminUsersPage() {
   };
 
   const created = (user: IamUser) => {
+    const hint = canCredentials && !user.invitationSent
+      ? ' También puedes generar una contraseña temporal desde «Gestionar».'
+      : '';
     setNotice(user.invitationSent === false
-      ? `Usuario @${user.username} creado, pero no se pudo enviar la invitación. Puedes reenviarla desde «Gestionar».`
-      : `Usuario @${user.username} creado.${user.invitationSent ? ' Se le envió la invitación por correo.' : ''}`);
+      ? `Usuario @${user.username} creado, pero no se pudo enviar la invitación. Puedes reenviarla desde «Gestionar».${hint}`
+      : `Usuario @${user.username} creado.${user.invitationSent ? ' Se le envió la invitación por correo.' : ''}${hint}`);
     void loadUsers();
     manage(directoryEntry(user), 'roles');
   };
@@ -436,6 +440,7 @@ export function AdminUsersPage() {
       <UserManagementSheet
         user={managedUser}
         canWrite={canWrite}
+        canCredentials={canCredentials}
         initialTab={managedTab}
         onClose={() => setManagedUser(null)}
         onChanged={applyChange}

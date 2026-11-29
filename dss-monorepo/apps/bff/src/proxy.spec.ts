@@ -186,6 +186,8 @@ describe('BFF proxy', () => {
   });
 
   it('extends the idle window only on the activity heartbeat', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
     const now = nowSeconds();
     const session = await sealSession({
       accessToken: 'access-token',
@@ -203,7 +205,111 @@ describe('BFF proxy', () => {
       cookieRequest('/api/auth/refresh', session.value, 'POST'),
     );
     expect(heartbeat.status).toBe(200);
-    expect(heartbeat.cookies.get('dss_session')?.maxAge).toBe(1800);
+    // Allow a 1 s clock tick between sealing and the proxy call.
+    expect(heartbeat.cookies.get('dss_session')?.maxAge).toBeGreaterThanOrEqual(1799);
+    expect(heartbeat.cookies.get('dss_session')?.maxAge).toBeLessThanOrEqual(1800);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('forced renewal (/api/auth/refresh?force=1)', () => {
+    const renewedTokens = () =>
+      new Response(
+        JSON.stringify({
+          access_token: 'renewed-access-token',
+          refresh_token: 'rotated-refresh-token',
+          expires_in: 300,
+          refresh_expires_in: 1800,
+        }),
+        { status: 200 },
+      );
+
+    async function freshSession(renewedAt?: number) {
+      const now = nowSeconds();
+      return sealSession({
+        accessToken: 'fresh-access-token',
+        refreshToken: 'refresh-token',
+        accessTokenExpiresAt: now + 280,
+        refreshTokenExpiresAt: now + 1800,
+        createdAt: now - 20,
+        lastActivityAt: now - 20,
+        renewedAt,
+      });
+    }
+
+    it('calls Keycloak even when the token is fresh and rewrites the cookie', async () => {
+      stubKeycloakEnvironment();
+      const fetchMock = vi.fn().mockResolvedValue(renewedTokens());
+      vi.stubGlobal('fetch', fetchMock);
+      const session = await freshSession();
+
+      const response = await proxy(
+        cookieRequest('/api/auth/refresh?force=1', session.value, 'POST'),
+      );
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(response.status).toBe(200);
+      const renewed = response.cookies.get('dss_session');
+      expect(renewed?.value).not.toBe(session.value);
+      expect(renewed?.value).not.toContain('renewed-access-token');
+      expect(response.headers.get('x-middleware-request-cookie')).toContain('dss_session=');
+    });
+
+    it('ignores force when the token was renewed in the last seconds', async () => {
+      stubKeycloakEnvironment();
+      const fetchMock = vi.fn().mockResolvedValue(renewedTokens());
+      vi.stubGlobal('fetch', fetchMock);
+      const session = await freshSession(nowSeconds() - 3);
+
+      const response = await proxy(
+        cookieRequest('/api/auth/refresh?force=1', session.value, 'POST'),
+      );
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+    });
+
+    it('throttles a second forced request that carries the renewed cookie', async () => {
+      stubKeycloakEnvironment();
+      const fetchMock = vi.fn().mockResolvedValue(renewedTokens());
+      vi.stubGlobal('fetch', fetchMock);
+      const session = await freshSession();
+
+      const first = await proxy(cookieRequest('/api/auth/refresh?force=1', session.value, 'POST'));
+      const renewedCookie = first.cookies.get('dss_session')?.value as string;
+      await proxy(cookieRequest('/api/auth/refresh?force=1', renewedCookie, 'POST'));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('only honours force on the POST heartbeat', async () => {
+      stubKeycloakEnvironment();
+      const fetchMock = vi.fn().mockResolvedValue(renewedTokens());
+      vi.stubGlobal('fetch', fetchMock);
+      const session = await freshSession();
+
+      await proxy(cookieRequest('/api/auth/me?force=1', session.value));
+      await proxy(cookieRequest('/api/auth/refresh?force=1', session.value));
+
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('returns 401 and clears the cookie when the refresh token is rejected', async () => {
+      stubKeycloakEnvironment();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }),
+        ),
+      );
+      const session = await freshSession();
+
+      const response = await proxy(
+        cookieRequest('/api/auth/refresh?force=1', session.value, 'POST'),
+      );
+
+      expect(response.status).toBe(401);
+      expect(response.cookies.get('dss_session')?.maxAge).toBe(0);
+    });
   });
 
   it('rejects a session idle for longer than the configured timeout', async () => {

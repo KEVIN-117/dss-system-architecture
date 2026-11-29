@@ -30,6 +30,14 @@ public final class IamUserViews {
             AcademicScope academicScope) {
     }
 
+    /** The generated password is shown once; {@code temporary} means the user must change it at the next login. */
+    public record TemporaryPassword(String password, boolean temporary) {
+        @Override
+        public String toString() {
+            return "TemporaryPassword[password=****, temporary=" + temporary + "]";
+        }
+    }
+
     public record IamRole(String name, String description) {
     }
 

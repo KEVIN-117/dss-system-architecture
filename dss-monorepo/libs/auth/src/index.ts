@@ -15,6 +15,7 @@ export type { ProtectedRouteProps } from './lib/ProtectedRoute';
 export {
   AuthProfileError,
   fetchBffSession,
+  forceRefreshBffSession,
   parseBffSessionResponse,
   refreshBffSession,
 } from './lib/auth-api';

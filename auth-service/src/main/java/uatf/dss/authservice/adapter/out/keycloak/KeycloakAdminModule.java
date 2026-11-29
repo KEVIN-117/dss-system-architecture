@@ -3,6 +3,7 @@ package uatf.dss.authservice.adapter.out.keycloak;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import uatf.dss.authservice.application.port.out.IdentityClientAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRealmAdminPort;
 import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
 import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
 import uatf.dss.authservice.application.port.out.IdentityUserAdminPort;
@@ -12,7 +13,7 @@ import java.time.Clock;
 
 /**
  * Builds the Keycloak Admin REST API adapter: one HTTP client, one cached service-account token and one
- * client-id cache shared by the four identity ports.
+ * client-id cache shared by the five identity ports.
  */
 public final class KeycloakAdminModule {
 
@@ -20,6 +21,7 @@ public final class KeycloakAdminModule {
     private final IdentityRoleAdminPort roles;
     private final IdentityRoleMappingPort roleMappings;
     private final IdentityClientAdminPort clients;
+    private final IdentityRealmAdminPort realm;
 
     private KeycloakAdminModule(KeycloakAdminHttpClient http) {
         KeycloakClientIdResolver clientIds = new KeycloakClientIdResolver(http);
@@ -28,6 +30,7 @@ public final class KeycloakAdminModule {
         this.roles = roleAdapter;
         this.roleMappings = new KeycloakRoleMappingAdapter(http, clientIds, roleAdapter);
         this.clients = new KeycloakClientAdminAdapter(http, clientIds);
+        this.realm = new KeycloakRealmAdminAdapter(http);
     }
 
     public static KeycloakAdminModule create(KeycloakAdminProperties properties, Clock clock) {
@@ -64,5 +67,9 @@ public final class KeycloakAdminModule {
 
     public IdentityClientAdminPort clients() {
         return clients;
+    }
+
+    public IdentityRealmAdminPort realm() {
+        return realm;
     }
 }

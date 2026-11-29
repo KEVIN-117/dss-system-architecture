@@ -24,6 +24,8 @@ interface UseIdleSessionInput extends IdleSessionOptions {
   bffBaseUrl: string;
   enabled: boolean;
   onExpired: () => void;
+  /** Called after each successful heartbeat (the access token may have been renewed). */
+  onHeartbeat?: () => void;
 }
 
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'mousemove', 'scroll'] as const;
@@ -43,6 +45,7 @@ export function useIdleSession({
   bffBaseUrl,
   enabled,
   onExpired,
+  onHeartbeat,
   warningSeconds = 120,
   heartbeatIntervalSeconds = 60,
 }: UseIdleSessionInput): IdleSessionState {
@@ -58,6 +61,8 @@ export function useIdleSession({
   const channelRef = useRef<BroadcastChannel | null>(null);
   const onExpiredRef = useRef(onExpired);
   onExpiredRef.current = onExpired;
+  const onHeartbeatRef = useRef(onHeartbeat);
+  onHeartbeatRef.current = onHeartbeat;
 
   const expire = useCallback((broadcast: boolean) => {
     if (expiredRef.current) return;
@@ -75,6 +80,7 @@ export function useIdleSession({
       const heartbeat = await refreshBffSession(bffBaseUrl);
       idleTimeoutMsRef.current = heartbeat.idleTimeoutSeconds * 1000;
       absoluteExpiresAtRef.current = heartbeat.absoluteExpiresAt;
+      onHeartbeatRef.current?.();
     } catch (error) {
       if (error instanceof AuthProfileError && error.status === 401) {
         expire(true);

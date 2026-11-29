@@ -7,10 +7,16 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
-import { AuthProfileError, fetchBffSession } from './auth-api';
+import {
+  AuthProfileError,
+  fetchBffSession,
+  forceRefreshBffSession,
+  type BffSessionResponse,
+} from './auth-api';
 import {
   SessionTimeoutDialog,
   type SessionTimeoutDialogProps,
@@ -27,7 +33,14 @@ import type {
   DSSRole,
 } from '@dss-monorepo/auth-models';
 
-type AuthContextValue = AuthState & AuthActions;
+type AuthContextValue = AuthState &
+  AuthActions & {
+    /**
+     * Asks the BFF to renew the Keycloak token now and re-reads the session, so
+     * role and permission changes show up without signing out. Rejects on failure.
+     */
+    refreshPermissions: () => Promise<void>;
+  };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 const SessionTimeoutContext = createContext<IdleSessionState | null>(null);
@@ -44,6 +57,9 @@ export interface AuthProviderProps {
   /** Replaces the built-in warning dialog. */
   renderSessionWarning?: (props: SessionTimeoutDialogProps) => ReactNode;
 }
+
+/** Minimum spacing between automatic session re-reads (tab focus, heartbeat). */
+const REREAD_MIN_INTERVAL_MS = 60_000;
 
 const INITIAL_STATE: AuthState = {
   isAuthenticated: false,
@@ -64,14 +80,19 @@ export function AuthProvider({
   renderSessionWarning,
 }: AuthProviderProps) {
   const [state, setState] = useState<AuthState>(INITIAL_STATE);
+  const abortRef = useRef<AbortController | null>(null);
+  const lastReadAtRef = useRef(0);
+  const rereadInFlightRef = useRef(false);
 
   useEffect(() => {
     let active = true;
     const abortController = new AbortController();
+    abortRef.current = abortController;
 
     void fetchBffSession(bffBaseUrl, abortController.signal)
       .then((session) => {
         if (!active) return;
+        lastReadAtRef.current = Date.now();
         const user: AuthUser = { ...session.user, roles: session.roles };
         setState({
           ...INITIAL_STATE,
@@ -102,6 +123,63 @@ export function AuthProvider({
     };
   }, [bffBaseUrl]);
 
+  const expireSession = useCallback(() => {
+    setState({ ...INITIAL_STATE, isLoading: false, isInitialized: true });
+  }, []);
+
+  /** Re-reads /api/auth/me and updates user, roles and permissions in place. */
+  const rereadSession = useCallback(async (): Promise<void> => {
+    const signal = abortRef.current?.signal;
+    const session = await fetchBffSession(bffBaseUrl, signal);
+    if (signal?.aborted) return;
+    lastReadAtRef.current = Date.now();
+    setState((previous) => mergeSession(previous, session));
+  }, [bffBaseUrl]);
+
+  /** Throttled, silent re-read: transient failures keep the current state. */
+  const autoReread = useCallback(() => {
+    if (
+      rereadInFlightRef.current ||
+      Date.now() - lastReadAtRef.current < REREAD_MIN_INTERVAL_MS
+    ) {
+      return;
+    }
+    rereadInFlightRef.current = true;
+    // Set up front so a failing request does not become a retry storm.
+    lastReadAtRef.current = Date.now();
+    rereadSession()
+      .catch((error: unknown) => {
+        if (abortRef.current?.signal.aborted) return;
+        if (error instanceof AuthProfileError && error.status === 401) expireSession();
+      })
+      .finally(() => {
+        rereadInFlightRef.current = false;
+      });
+  }, [expireSession, rereadSession]);
+
+  useEffect(() => {
+    if (!state.isAuthenticated) return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') autoReread();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', autoReread);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', autoReread);
+    };
+  }, [state.isAuthenticated, autoReread]);
+
+  const refreshPermissions = useCallback(async (): Promise<void> => {
+    try {
+      await forceRefreshBffSession(bffBaseUrl, abortRef.current?.signal);
+      await rereadSession();
+    } catch (error) {
+      if (error instanceof AuthProfileError && error.status === 401) expireSession();
+      throw error;
+    }
+  }, [bffBaseUrl, expireSession, rereadSession]);
+
   const login = useCallback((requestedReturnTo?: string) => {
     const returnTo = resolveReturnTo(requestedReturnTo);
     window.location.assign(
@@ -118,6 +196,7 @@ export function AuthProvider({
     enabled: sessionTimeout !== false && state.isAuthenticated,
     // Ends the Keycloak SSO session too, so the next visit asks for credentials.
     onExpired: logout,
+    onHeartbeat: autoReread,
     ...(sessionTimeout || {}),
   });
 
@@ -152,8 +231,19 @@ export function AuthProvider({
       getUser,
       hasRole,
       hasPermission,
+      refreshPermissions,
     }),
-    [state, login, logout, register, getToken, getUser, hasRole, hasPermission],
+    [
+      state,
+      login,
+      logout,
+      register,
+      getToken,
+      getUser,
+      hasRole,
+      hasPermission,
+      refreshPermissions,
+    ],
   );
 
   let warning: ReactNode = null;
@@ -193,6 +283,35 @@ export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
   if (!context) throw new Error('useAuth must be used within an AuthProvider');
   return context;
+}
+
+/** Keeps the previous state object when nothing changed, to avoid re-rendering the portal. */
+function mergeSession(previous: AuthState, session: BffSessionResponse): AuthState {
+  const user: AuthUser = { ...session.user, roles: session.roles };
+  if (!user.isActive) {
+    return {
+      ...INITIAL_STATE,
+      isLoading: false,
+      isInitialized: true,
+      error: 'Tu cuenta está inactiva.',
+    };
+  }
+  if (
+    previous.isAuthenticated &&
+    JSON.stringify(previous.user) === JSON.stringify(user) &&
+    JSON.stringify(previous.permissions) === JSON.stringify(session.permissions)
+  ) {
+    return previous;
+  }
+  return {
+    ...INITIAL_STATE,
+    isAuthenticated: true,
+    isLoading: false,
+    isInitialized: true,
+    user,
+    lastLogin: previous.lastLogin ?? new Date(),
+    permissions: session.permissions,
+  };
 }
 
 /** Keeps the original protected location after the callback failure screen. */

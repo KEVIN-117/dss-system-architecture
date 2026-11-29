@@ -54,19 +54,29 @@ El **Directorio de usuarios** se puede filtrar por texto (<Ui>Nombre, usuario o 
 ### Crear e invitar un usuario
 
 1. Pulsa <Ui>Nuevo usuario</Ui> e ingresa el usuario y el correo (los nombres son opcionales).
-2. Deja marcada <Ui>Enviar invitación por correo</Ui>: la persona recibe un enlace para definir su contraseña y verificar el correo. El portal nunca pide ni muestra contraseñas.
+2. Deja marcada <Ui>Enviar invitación por correo</Ui>: la persona recibe un enlace para definir su contraseña y verificar el correo. El portal nunca pide una contraseña al crear el usuario; la única excepción es la <Ui>contraseña temporal</Ui> que genera la plataforma (ver más abajo).
 3. Al crear, se abre el panel del usuario en la pestaña **Roles** para terminar de configurarlo. Si la invitación no se pudo enviar, el aviso lo indica y puedes reenviarla.
+
+### Contraseña temporal (sin correo)
+
+Úsala cuando no hay correo disponible (sin SMTP) o la invitación no llegó. Solo la ven quienes tienen `iam:users:credentials` (por defecto, SUPERADMIN), incluso en modo de solo lectura.
+
+1. Ve a <Ui>Usuarios</Ui> y pulsa <Ui>Gestionar</Ui> en el usuario.
+2. En la pestaña **Cuenta**, pulsa <Ui>Generar contraseña temporal</Ui> y confirma con <Ui>Generar contraseña</Ui>.
+3. Copia la contraseña con <Ui>Copiar</Ui>. Se muestra una sola vez: al cerrar la ventana se descarta y, si la pierdes, debes generar otra.
+
+Entrégala por un canal seguro. Generarla reemplaza la contraseña actual, cierra las sesiones abiertas del usuario y le exige cambiarla en su próximo inicio de sesión. No se puede generar para ti mismo, para un usuario desactivado ni para un SUPERADMIN: el portal muestra la regla que se aplicó.
 
 ### Gestionar un usuario
 
 <Ui>Gestionar</Ui> abre un panel con cuatro pestañas:
 
-- **Cuenta**: <Ui>Desactivar usuario</Ui> / <Ui>Activar usuario</Ui> (pide confirmación; desactivar impide iniciar sesión y conserva roles y contextos), <Ui>Reenviar invitación</Ui> y <Ui>Restablecer contraseña</Ui> (envían el correo correspondiente). No puedes desactivarte a ti mismo ni dejar la plataforma sin un SUPERADMIN habilitado: el portal muestra la regla que se aplicó.
+- **Cuenta**: <Ui>Desactivar usuario</Ui> / <Ui>Activar usuario</Ui> (pide confirmación; desactivar impide iniciar sesión y conserva roles y contextos), <Ui>Reenviar invitación</Ui> y <Ui>Restablecer contraseña</Ui> (envían el correo correspondiente) y <Ui>Generar contraseña temporal</Ui> (ver arriba). No puedes desactivarte a ti mismo ni dejar la plataforma sin un SUPERADMIN habilitado: el portal muestra la regla que se aplicó.
 - **Roles**: marca los roles asignados directamente. <Ui>Roles efectivos</Ui> muestra además los heredados de otros roles (con borde, no se quitan desde aquí).
 - **Permisos**: permisos sueltos para excepciones, además de los que dan los roles. Lo habitual es asignar un rol.
 - **Contextos**: el alcance académico. Depende de los permisos del usuario, no del nombre de su rol: con `analytics:faculty` puede tener varias facultades y con `analytics:career` varias carreras, incluso de facultades distintas (por ejemplo, un decano interino). Un rol personalizado (como VICEDECANO) que agrupe uno de esos permisos también sirve. Usa <Ui>Agregar facultad</Ui> o <Ui>Agregar carrera</Ui> y <Ui>Guardar contextos</Ui>; la lista reemplaza la anterior y no admite repetidos. Con `analytics:global` (Rector, Superadministrador) o sin ninguno de los dos permisos, el usuario no lleva contexto.
 
-Los cambios de roles y permisos llegan al usuario en su siguiente inicio de sesión o renovación de sesión (unos minutos).
+Los cambios de roles y permisos llegan al usuario en pocos minutos (el token dura 5 min y el portal lo vuelve a leer al volver a la pestaña), o de inmediato si pulsa <Ui>Actualizar permisos</Ui> en el menú de su cuenta, junto a <Ui>Cerrar sesión</Ui>. Quitar un permiso puede tardar hasta 5 minutos en reflejarse; para cortar el acceso al instante, genera una contraseña temporal, que cierra sus sesiones abiertas.
 
 ## Roles, permisos y matriz de acceso
 
@@ -84,7 +94,7 @@ Ejemplo: una persona que debe consultar usuarios, roles y auditoría sin poder c
 
 1. En <Ui>Roles</Ui>, pulsa <Ui>Nuevo rol</Ui>. Escribe el nombre `LECTOR_ADMIN` (MAYÚSCULAS, números y guion bajo), una <Ui>Descripción</Ui> y elige en <Ui>Aplicación</Ui> el «Portal de administración». Pulsa <Ui>Crear rol</Ui>. La aplicación es obligatoria y es lo que permite entrar: un rol sin ella muestra «Sin aplicación: nadie podrá entrar con este rol».
 2. En <Ui>Matriz de acceso</Ui>, marca en la columna de `LECTOR_ADMIN` los permisos `iam:users:read`, `iam:roles:read` e `iam:audit:read`; agrega `iam:clients:read` si también debe ver **Aplicaciones**. Pulsa <Ui>Revisar cambios</Ui> y luego <Ui>Guardar cambios</Ui>. Las filas `portal:*` no se pueden cambiar aquí: vienen de la aplicación del rol.
-3. En <Ui>Usuarios</Ui>, abre a la persona con <Ui>Gestionar</Ui>, ve a la pestaña **Roles** y marca `LECTOR_ADMIN`. La persona ve el cambio en su siguiente inicio de sesión.
+3. En <Ui>Usuarios</Ui>, abre a la persona con <Ui>Gestionar</Ui>, ve a la pestaña **Roles** y marca `LECTOR_ADMIN`. La persona ve el cambio en pocos minutos, o de inmediato al pulsar <Ui>Actualizar permisos</Ui>.
 4. Resultado: la persona entra al portal de administración y ve Usuarios, Roles y Auditoría sin acciones de escritura (no tiene ningún `*:write`). Si abre un dashboard por su URL, ve «no autorizado». Si sus roles abren varias aplicaciones, elige una en el selector de la página de inicio.
 
 ## Aplicaciones
@@ -100,7 +110,7 @@ Lista las aplicaciones (clientes de Keycloak) con su tipo y estado, y permite bu
 Muestra los cambios administrativos, del más reciente al más antiguo, con su fecha, actor, acción, objetivo y resultado (**Correcto**, **Fallido** o **Pendiente** si Keycloak aún no confirmó la operación). Requiere `iam:audit:read` y es de solo lectura.
 
 - Filtra por actor (usuario exacto), acción, tipo de objetivo, objetivo (id o nombre exacto), resultado y rango de fechas; <Ui>Desde</Ui> y <Ui>Hasta</Ui> incluyen ambos días. <Ui>Limpiar</Ui> quita todos los filtros.
-- <Ui>Ver detalle</Ui> abre el registro completo: la IP del actor, el motivo si falló y una tabla **Antes y después** con cada campo; los que cambiaron aparecen resaltados. Las contraseñas, secretos y tokens se muestran como `[REDACTED]`.
+- <Ui>Ver detalle</Ui> abre el registro completo: la IP del actor, el motivo si falló y una tabla **Antes y después** con cada campo; los que cambiaron aparecen resaltados. Las contraseñas, secretos y tokens se muestran como `[REDACTED]`; la contraseña temporal nunca se guarda en la auditoría, solo queda el registro «Contraseña temporal generada».
 
 ## Cierres académicos
 

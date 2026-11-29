@@ -24,8 +24,17 @@ export type SessionResolution =
 export interface ResolveSessionOptions {
   /** True only for explicit user-activity heartbeats; it extends the idle window. */
   touch?: boolean;
+  /**
+   * Renews the access token now, even if it is fresh, so role changes made in
+   * Keycloak show up. Ignored when the token was renewed in the last
+   * FORCED_REFRESH_MIN_INTERVAL_SECONDS.
+   */
+  force?: boolean;
   now?: number;
 }
+
+/** Minimum spacing between forced renewals of the same session. */
+export const FORCED_REFRESH_MIN_INTERVAL_SECONDS = 10;
 
 /**
  * Validates the sealed session and transparently renews the Keycloak access
@@ -45,14 +54,18 @@ export async function resolveSession(
   let next = session;
   let changed = false;
 
-  if (session.accessTokenExpiresAt - now <= config.refreshLeewaySeconds) {
+  const forced =
+    options.force === true &&
+    now - (session.renewedAt ?? 0) >= FORCED_REFRESH_MIN_INTERVAL_SECONDS;
+
+  if (forced || session.accessTokenExpiresAt - now <= config.refreshLeewaySeconds) {
     if (!session.refreshToken) {
       return session.accessTokenExpiresAt > now
         ? { status: 'valid', session }
         : { status: 'invalid' };
     }
     try {
-      const tokens = await refreshOnce(session.refreshToken);
+      const tokens = await refreshOnce(session.refreshToken, forced);
       next = mergeRefreshedTokens(session, tokens, now);
       changed = true;
     } catch (error) {
@@ -88,6 +101,7 @@ function mergeRefreshedTokens(
 ): BffSession {
   return {
     ...session,
+    renewedAt: now,
     accessToken: tokens.accessToken,
     idToken: tokens.idToken ?? session.idToken,
     refreshToken: tokens.refreshToken ?? session.refreshToken,
@@ -111,10 +125,15 @@ const inflightRefreshes = new Map<
   { promise: Promise<KeycloakRefreshedTokenSet>; settledAt?: number }
 >();
 
-function refreshOnce(refreshToken: string): Promise<KeycloakRefreshedTokenSet> {
+function refreshOnce(
+  refreshToken: string,
+  fresh = false,
+): Promise<KeycloakRefreshedTokenSet> {
   pruneRefreshCache(Date.now());
   const existing = inflightRefreshes.get(refreshToken);
-  if (existing) return existing.promise;
+  // A forced renewal must not reuse an already settled result: it would carry
+  // the roles from before the change the user is asking to pick up.
+  if (existing && !(fresh && existing.settledAt !== undefined)) return existing.promise;
 
   const entry: { promise: Promise<KeycloakRefreshedTokenSet>; settledAt?: number } = {
     promise: refreshAccessToken(getBffAuthConfig().oidc, refreshToken),

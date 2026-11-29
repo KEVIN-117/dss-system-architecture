@@ -92,6 +92,36 @@ class KeycloakAdminAdapterIntegrationTest {
     }
 
     @Test
+    void resetsATemporaryPasswordAndClosesTheSessions() {
+        String id = createUser(unique("iam027-reset"));
+        assertThat(requiredActionsOf(id)).doesNotContain("UPDATE_PASSWORD");
+
+        module.users().resetPassword(id, "Tmp-Abc234!xyz");
+        module.users().logout(id);
+
+        assertThat(requiredActionsOf(id)).as("temporary credential forces the change at login")
+                .contains("UPDATE_PASSWORD");
+        assertThatThrownBy(() -> module.users().resetPassword(UUID.randomUUID().toString(), "Tmp-Abc234!xyz"))
+                .isInstanceOf(IdentityResourceNotFoundException.class);
+        assertThatThrownBy(() -> module.users().logout(UUID.randomUUID().toString()))
+                .isInstanceOf(IdentityResourceNotFoundException.class);
+    }
+
+    @Test
+    void readsTheRealmPasswordPolicy() {
+        assertThat(module.realm().passwordPolicy()).as("the repository realm sets no policy").isEmpty();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> requiredActionsOf(String id) {
+        Map<String, Object> user = RestClient.create(baseUrl()).get()
+                .uri("/admin/realms/{realm}/users/{id}", REALM, id)
+                .header("Authorization", "Bearer " + KeycloakTestRealm.masterAdminToken())
+                .retrieve().body(Map.class);
+        return (List<String>) user.getOrDefault("requiredActions", List.of());
+    }
+
+    @Test
     void duplicateUsernameIsAConflict() {
         String username = unique("iam003-dup");
         createUser(username);

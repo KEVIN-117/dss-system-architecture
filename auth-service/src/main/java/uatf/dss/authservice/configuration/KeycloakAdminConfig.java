@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import uatf.dss.authservice.adapter.out.keycloak.KeycloakAdminModule;
 import uatf.dss.authservice.adapter.out.keycloak.KeycloakAdminProperties;
 import uatf.dss.authservice.application.port.out.IdentityClientAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRealmAdminPort;
 import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
 import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
 import uatf.dss.authservice.application.port.out.IdentityUserAdminPort;
@@ -53,5 +54,10 @@ public class KeycloakAdminConfig {
     @Bean
     public IdentityClientAdminPort identityClientAdminPort(KeycloakAdminModule module) {
         return module.clients();
+    }
+
+    @Bean
+    public IdentityRealmAdminPort identityRealmAdminPort(KeycloakAdminModule module) {
+        return module.realm();
     }
 }

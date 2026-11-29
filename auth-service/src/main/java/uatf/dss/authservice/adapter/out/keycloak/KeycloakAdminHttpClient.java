@@ -79,6 +79,12 @@ public class KeycloakAdminHttpClient {
         Call body(Object value) {
             return new Call(method, path, uriVariables, query, value, description);
         }
+
+        /** The body may carry credentials (reset-password): it is never part of the textual form. */
+        @Override
+        public String toString() {
+            return "Call[" + method + " " + path + ", " + description + "]";
+        }
     }
 
     <T> T fetch(Call call, Class<T> type) {

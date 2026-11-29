@@ -53,6 +53,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   const resolution = await resolveSession(readSessionCookie(cookieHeader), {
     touch: isActivityHeartbeat(request),
+    force: isActivityHeartbeat(request) && request.nextUrl.searchParams.get('force') === '1',
   });
 
   if (resolution.status === 'invalid') {

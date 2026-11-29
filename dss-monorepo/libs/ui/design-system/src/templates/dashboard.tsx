@@ -47,6 +47,8 @@ export interface DashboardTemplateProps
   onMenuClick?: () => void;
   onSearch?: (query: string) => void;
   onDisconnect?: () => void;
+  /** Shows "Actualizar permisos" in the account menu. */
+  onRefreshPermissions?: () => Promise<void>;
   onNavigate?: (href: string) => void;
   /** Rendered in the header before the theme toggle (AcademicContextBadge). */
   headerContext?: React.ReactNode;
@@ -77,6 +79,7 @@ export function DashboardTemplate({
   onMenuClick,
   onSearch,
   onDisconnect,
+  onRefreshPermissions,
   onNavigate,
   headerContext,
   sidebarFooter,
@@ -98,6 +101,7 @@ export function DashboardTemplate({
           onMenuClick={onMenuClick}
           onSearch={onSearch}
           onDisconnect={onDisconnect}
+          onRefreshPermissions={onRefreshPermissions}
           onNavigate={onNavigate}
           headerContext={headerContext}
           sidebarFooter={sidebarFooter}
@@ -122,6 +126,7 @@ function DashboardTemplateFrame({
   onMenuClick,
   onSearch,
   onDisconnect,
+  onRefreshPermissions,
   onNavigate,
   headerContext,
   sidebarFooter = 'Sistema de decisiones académicas',
@@ -319,6 +324,7 @@ function DashboardTemplateFrame({
           onSearch={onSearch}
           showSearch={Boolean(onSearch)}
           onDisconnect={onDisconnect}
+          onRefreshPermissions={onRefreshPermissions}
           contextSlot={headerContext}
           data-dashboard-material={surfaceMaterial}
           className={cn(
