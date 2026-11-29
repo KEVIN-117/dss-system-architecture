@@ -54,6 +54,8 @@ export interface DashboardTemplateProps
   headerContext?: React.ReactNode;
   /** Text at the bottom of the sidebar. */
   sidebarFooter?: React.ReactNode;
+  /** Overrides the sidebar width (CSS length, e.g. "22rem"). */
+  sidebarWidth?: string;
 }
 
 function toNavigationIdSegment(value: string): string {
@@ -83,12 +85,19 @@ export function DashboardTemplate({
   onNavigate,
   headerContext,
   sidebarFooter,
+  sidebarWidth,
   className,
   ...props
 }: DashboardTemplateProps) {
   return (
     <TooltipProvider delayDuration={300}>
-      <SidebarProvider>
+      <SidebarProvider
+        style={
+          sidebarWidth
+            ? ({ '--sidebar-width': sidebarWidth } as React.CSSProperties)
+            : undefined
+        }
+      >
         <DashboardTemplateFrame
           className={className}
           navItems={navItems}

@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   AlertCircle,
   Code2,
@@ -60,6 +67,11 @@ import {
   chartLabel,
   isUatfCube,
 } from './academic-labels';
+import {
+  applyMemberSelection,
+  getLevelSelection,
+  resolveLevel,
+} from './olap-query-model';
 
 export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExplorer, onOpenExplorerFilter }: {
   embedded?: boolean;
@@ -68,7 +80,8 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
   onOpenExplorerFilter?: () => void;
 }) {
   const Container = embedded ? 'section' : 'main';
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const isOlapAdmin = hasPermission('olap:admin');
   const [connections, setConnections] = useState<SaikuConnection[]>([]);
   const [metadata, setMetadata] = useState<{
     dimensions: SaikuDimension[];
@@ -125,6 +138,11 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
   } | null>(null);
   const [levelMembers, setLevelMembers] = useState<MemberOption[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
+  const [membersError, setMembersError] = useState<string | null>(null);
+  // Members seen so far (search results replace the list, selections must keep names).
+  const membersRequestId = useRef(0);
+  const [membersLimit, setMembersLimit] = useState<number | undefined>();
+  const knownMembers = useRef(new Map<string, MemberOption>());
 
   const [restoreParsed, setRestoreParsed] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<{
@@ -351,7 +369,7 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
   }, [cube, result]);
 
   const addItem = useCallback(
-    (item: OlapQueryItem, axis: 'COLUMNS' | 'ROWS') => {
+    (item: OlapQueryItem, axis: 'COLUMNS' | 'ROWS' | 'FILTER') => {
       if (!query?.queryModel || !cube) return;
       const next = structuredClone(query);
       const model = next.queryModel;
@@ -571,41 +589,63 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
       caption: caption || hierarchyUniqueName,
     });
     setMemberModalOpen(true);
-    setMembersLoading(true);
-    try {
-      const dim = metadata.dimensions.find(
-        (d) => d.uniqueName === dimensionUniqueName,
-      );
-      const hier = dim?.hierarchies.find(
-        (h) => h.uniqueName === hierarchyUniqueName,
-      );
-      const lvl = levelUniqueName
-        ? hier?.levels?.find((l) => l.uniqueName === levelUniqueName)
-        : hier?.levels?.[0];
+    setLevelMembers([]);
+    knownMembers.current = new Map();
+    await fetchMembers(
+      { dimensionUniqueName, hierarchyUniqueName, levelUniqueName },
+      '',
+    );
+  };
 
-      if (dim && hier && lvl) {
-        const fetched = await getLevelMembers(
-          user.username,
-          cube,
-          dim.name,
-          hier.name,
-          lvl.name,
-        );
-        setLevelMembers(
-          fetched.map((f) => ({
-            name: f.name,
-            uniqueName: f.uniqueName,
-            caption: f.caption || f.name,
-          })),
-        );
-      } else {
+  // Only the latest request may update members/loading/error (stale guard).
+  const fetchMembers = async (
+    target: {
+      dimensionUniqueName: string;
+      hierarchyUniqueName: string;
+      levelUniqueName?: string;
+    },
+    q: string,
+  ) => {
+    if (!cube || !user?.username) return;
+    const requestId = ++membersRequestId.current;
+    setMembersLoading(true);
+    setMembersError(null);
+    try {
+      const { dimension, hierarchy, level } = resolveLevel(metadata, target);
+      if (!dimension || !hierarchy || !level) {
         setLevelMembers([]);
+        return;
       }
-    } catch {
-      setLevelMembers([]);
+      const limit = q ? MEMBER_SEARCH_LIMIT : MEMBER_LIST_LIMIT;
+      const fetched = await getLevelMembers(
+        user.username,
+        cube,
+        dimension.name,
+        hierarchy.name,
+        level.name,
+        q ? { q, limit } : { limit },
+      );
+      if (requestId !== membersRequestId.current) return;
+      const mapped = fetched.map((f) => ({
+        name: f.name,
+        uniqueName: f.uniqueName,
+        caption: f.caption || f.name,
+      }));
+      for (const member of mapped)
+        knownMembers.current.set(member.uniqueName, member);
+      setMembersLimit(limit);
+      setLevelMembers(mapped);
+    } catch (cause) {
+      if (requestId !== membersRequestId.current) return;
+      setMembersError(membersErrorMessage(cause));
     } finally {
-      setMembersLoading(false);
+      if (requestId === membersRequestId.current) setMembersLoading(false);
     }
+  };
+
+  const handleSearchMembers = async (q: string) => {
+    if (!memberModalConfig) return;
+    await fetchMembers(memberModalConfig, q);
   };
 
   const handleApplyMemberSelection = (
@@ -613,28 +653,25 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
     selectionType: 'INCLUSION' | 'EXCLUSION',
   ) => {
     if (!query?.queryModel || !memberModalConfig) return;
-    const model = structuredClone(query.queryModel);
-    const next = { ...structuredClone(query), queryModel: model };
-    const { hierarchyUniqueName, levelUniqueName } = memberModalConfig;
-
-    // Find in any axis (ROWS, COLUMNS, FILTER)
-    for (const ax of Object.values(model.axes)) {
-      const h = ax.hierarchies.find(
-        (candidate) => candidate.name === hierarchyUniqueName,
-      );
-      if (h) {
-        const lvlKey = levelUniqueName || Object.keys(h.levels)[0];
-        if (lvlKey && h.levels[lvlKey]) {
-          h.levels[lvlKey].selection = {
-            type: selectionType,
-            members: selected.map((uniqueName) => ({ uniqueName })),
-          };
-        }
-      }
-    }
-    setQuery(next);
+    const next = applyMemberSelection(
+      query,
+      metadata,
+      memberModalConfig,
+      selected.map((uniqueName) => {
+        const known = knownMembers.current.get(uniqueName);
+        return known
+          ? { uniqueName, name: known.name, caption: known.caption }
+          : { uniqueName };
+      }),
+      selectionType,
+    );
+    if (next) setQuery(next);
     setMemberModalOpen(false);
   };
+
+  const currentMemberSelection = memberModalConfig
+    ? getLevelSelection(query, metadata, memberModalConfig)
+    : null;
 
   // CSV export
   const handleExportCsv = () => {
@@ -784,7 +821,7 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
                 <Play aria-hidden="true" className="size-4 fill-current" />
                 {running ? 'Ejecutando…' : 'Ejecutar consulta'}
               </Button>
-              {query && (
+              {query && isOlapAdmin && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -856,7 +893,9 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
                 onToggleNonEmpty={toggleNonEmpty}
                 onOpenOrderModal={(axis) => setOrderModalAxis(axis)}
                 onOpenLimitModal={(axis) => setLimitModalAxis(axis)}
-                onOpenFilterModal={(axis) => setFilterModalAxis(axis)}
+                onOpenFilterModal={
+                  isOlapAdmin ? (axis) => setFilterModalAxis(axis) : undefined
+                }
               />
             </div>
           )}
@@ -982,7 +1021,7 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
                 <CellsetTable
                   result={displayResult}
                   loading={running}
-                  onDrillthrough={handleDrillthrough}
+                  onDrillthrough={isOlapAdmin ? handleDrillthrough : undefined}
                 />
               )}
             </div>
@@ -1108,11 +1147,25 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
           levelCaption={selectedLevel?.caption}
           members={levelMembers}
           loading={membersLoading}
+          error={membersError ?? undefined}
+          onSearch={(q) => void handleSearchMembers(q)}
+          truncatedAt={membersLimit}
+          initialSelected={currentMemberSelection?.uniqueNames}
+          initialSelectionType={currentMemberSelection?.type}
           onApply={handleApplyMemberSelection}
         />
       )}
     </Container>
   );
+}
+
+const MEMBER_LIST_LIMIT = 500;
+const MEMBER_SEARCH_LIMIT = 200;
+
+function membersErrorMessage(cause: unknown): string {
+  return cause instanceof Error && cause.message
+    ? `No se pudieron cargar los miembros: ${cause.message}`
+    : 'No se pudieron cargar los miembros del nivel.';
 }
 
 function queryToAxes(query: ThinQuery | null): OlapQueryAxes {

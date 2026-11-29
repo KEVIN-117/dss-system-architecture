@@ -258,9 +258,14 @@ export async function getLevelMembers(
   dimension: string,
   hierarchy: string,
   level: string,
+  options: { q?: string; limit?: number } = {},
 ): Promise<SimpleMemberElement[]> {
   const base = `/rest/saiku/${encodeURIComponent(username)}/discover/${encodeURIComponent(cube.connection)}/${encodeURIComponent(cube.catalog)}/${encodeURIComponent(cube.schema)}/${encodeURIComponent(cube.name)}/dimensions/${encodeURIComponent(dimension)}/hierarchies/${encodeURIComponent(hierarchy)}/levels/${encodeURIComponent(level)}`;
-  return getJson<SimpleMemberElement[]>(base);
+  const params = new URLSearchParams();
+  if (options.q) params.set('q', options.q);
+  if (options.limit !== undefined) params.set('limit', String(options.limit));
+  const qs = params.toString();
+  return getJson<SimpleMemberElement[]>(qs ? `${base}?${qs}` : base);
 }
 
 function mergeFilters(
