@@ -17,6 +17,7 @@ Se conservan únicamente `dw.fact_admision`, `dw.fact_cursado` y `dw.fact_retenc
 - `dim_docente` es SCD1, con miembros técnicos −1 (sin asignación) y 0; fuente: [contrato 10](source-contracts/10-docentes.md), sin PII fuera de `nombre_completo` (visible solo en ámbito académico con k≥5).
 - `fact_cursado.docente_sk` se resuelve con el [contrato 11](source-contracts/11-dct-asignaciones.md) usando `pln_materias.id_programa` (no `alumnos.id_programa`); `−1` cuando no hay coincidencia o `id_docente = 0`.
 - La dimensión "Oferta académica" (`programa_oferta_sk`) es condicional al resultado de la medición M1 en Jachasun real; si es ≈ 0 %, no se crea.
+- OLAP-103 (migraciones `0070`-`0074`): `fact_cursado.docente_sk` (`NOT NULL DEFAULT -1`, FK a `dim_docente`), y `dw.vw_fact_cursado_olap` expone `grupo_degenerado`, `docente_sk` y `estudiante_reprobado_sk` (para contar estudiantes distintos reprobados); `vw_dim_materia_olap`, `vw_dim_docente_olap` y `vw_dim_periodo_olap` (`periodo_orden`, `periodo_corto`, `fecha_cierre`) alimentan Mondrian. Hasta OLAP-104 todas las filas conservan `-1`.
 - Estas fuentes aún no están entre los nueve contratos del extractor (OLAP-104, #454).
 
 ## Principios de diseño
@@ -103,6 +104,7 @@ erDiagram
         bigint programa_sk FK
         bigint materia_sk FK
         bigint periodo_academico_sk FK
+        bigint docente_sk FK
         integer id_matricula_origen UK
         smallint grupo_degenerado
         uuid run_id
