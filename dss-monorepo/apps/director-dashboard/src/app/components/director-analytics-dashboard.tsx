@@ -9,7 +9,13 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  DataTable,
 } from '@dss-monorepo/design-system';
+import {
+  numberColumn,
+  textColumn,
+  type ReportColumn,
+} from '@dss-monorepo/academic-analytics/report-table';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpenCheck,
@@ -156,6 +162,25 @@ function selectedPeriodFilter(
   ];
 }
 
+type PeriodRow = ChartPoint & { id: string };
+
+const PERIOD_COLUMNS: ReportColumn<PeriodRow>[] = [
+  textColumn<PeriodRow>('label', 'Periodo académico', (row) => row.label, {
+    mobile: 'title',
+  }),
+  numberColumn<PeriodRow>(
+    'value',
+    'Intentos de cursado',
+    (row) => row.value,
+    (value) =>
+      value === null
+        ? '—'
+        : new Intl.NumberFormat('es-BO', { maximumFractionDigits: 0 }).format(
+            value,
+          ),
+  ),
+];
+
 export function DirectorAnalyticsDashboard() {
   const [academicContext, setAcademicContext] =
     useState<AcademicContextSummary | null>(null);
@@ -163,8 +188,6 @@ export function DirectorAnalyticsDashboard() {
   const [paths, setPaths] = useState<DirectorCubePaths | null>(null);
   const [periodMembers, setPeriodMembers] = useState<PublishedMember[]>([]);
   const [selectedYear, setSelectedYear] = useState('');
-  const [tableFilter, setTableFilter] = useState('');
-  const [tablePage, setTablePage] = useState(0);
   const [activeTrend, setActiveTrend] = useState<'attempts' | 'grade'>(
     'attempts',
   );
@@ -381,6 +404,15 @@ export function DirectorAnalyticsDashboard() {
     void loadAnalytics();
   }, [loadAnalytics]);
 
+  const periodTableRows = useMemo<PeriodRow[]>(
+    () =>
+      analytics.attemptsByPeriod.map((point, index) => ({
+        ...point,
+        id: `${index}-${point.label}`,
+      })),
+    [analytics.attemptsByPeriod],
+  );
+
   const formatInteger = (value: number | null) =>
     value === null
       ? '—'
@@ -439,7 +471,6 @@ export function DirectorAnalyticsDashboard() {
             value={selectedYear}
             onChange={(event) => {
               setSelectedYear(event.target.value);
-              setTablePage(0);
             }}
             disabled={initialLoading || periodMembers.length === 0}
           >
@@ -643,94 +674,21 @@ export function DirectorAnalyticsDashboard() {
               Detalle de los intentos disponibles para la selección actual.
             </p>
           </div>
-          <label className="grid gap-1 text-sm">
-            <span className="sr-only">Buscar periodo académico</span>
-            <input
-              type="search"
-              value={tableFilter}
-              onChange={(event) => {
-                setTableFilter(event.target.value);
-                setTablePage(0);
-              }}
-              placeholder="Buscar periodo académico…"
-              className="min-h-10 w-full rounded-md border border-input bg-background px-3 text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-64"
-            />
-          </label>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[24rem] text-left text-sm">
-            <caption className="sr-only">
-              Periodo académico e intentos de cursado
-            </caption>
-            <thead className="bg-muted/50 text-muted-foreground">
-              <tr>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  Periodo académico
-                </th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">
-                  Intentos de cursado
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {analytics.attemptsByPeriod
-                .filter((row) =>
-                  row.label
-                    .toLocaleLowerCase()
-                    .includes(tableFilter.toLocaleLowerCase().trim()),
-                )
-                .slice(tablePage * 5, tablePage * 5 + 5)
-                .map((row, index) => (
-                  <tr key={`${tablePage * 5 + index}-${row.label}`}>
-                    <td className="px-4 py-3">{row.label}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {formatInteger(row.value)}
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-        {analytics.attemptsByPeriod.length === 0 && (
-          <p className="px-4 py-6 text-sm text-muted-foreground">
-            No hay datos disponibles para esta selección.
-          </p>
-        )}
-        <div className="mt-4 flex items-center justify-between gap-3 text-sm text-muted-foreground">
-          <span>
-            Resultados:{' '}
-            {
-              analytics.attemptsByPeriod.filter((row) =>
-                row.label
-                  .toLocaleLowerCase()
-                  .includes(tableFilter.toLocaleLowerCase().trim()),
-              ).length
-            }
-          </span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              disabled={tablePage === 0}
-              onClick={() => setTablePage((page) => page - 1)}
-            >
-              Anterior
-            </Button>
-            <Button
-              variant="outline"
-              disabled={
-                (tablePage + 1) * 5 >=
-                analytics.attemptsByPeriod.filter((row) =>
-                  row.label
-                    .toLocaleLowerCase()
-                    .includes(tableFilter.toLocaleLowerCase().trim()),
-                ).length
-              }
-              onClick={() => setTablePage((page) => page + 1)}
-            >
-              Siguiente
-            </Button>
-          </div>
-        </div>
+        {/* A new gestión starts the table again: first page, no search. */}
+        <DataTable<PeriodRow>
+          key={selectedYear}
+          caption="Periodo académico e intentos de cursado"
+          columns={PERIOD_COLUMNS}
+          data={periodTableRows}
+          getRowId={(row) => row.id}
+          defaultState={{ pageSize: 5 }}
+          pageSizeOptions={[5, 10, 20]}
+          search={{ placeholder: 'Buscar periodo académico…' }}
+          showColumnFilters={false}
+          exportCsv={{ filename: 'actividad-por-periodo' }}
+          emptyMessage="No hay datos disponibles para esta selección."
+        />
       </section>
 
       <footer className="border-t border-border pt-4 text-xs leading-5 text-muted-foreground">

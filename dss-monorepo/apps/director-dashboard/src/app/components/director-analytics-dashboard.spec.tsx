@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@dss-monorepo/charts', () => ({
@@ -66,6 +72,7 @@ function setupFetch(options?: {
   emptyResults?: boolean;
   failViewerOnce?: boolean;
   duplicatePeriod?: boolean;
+  morePeriods?: boolean;
 }) {
   const requests: Array<{
     query: string;
@@ -198,6 +205,18 @@ function setupFetch(options?: {
                       'Inscripciones en materias': { value: 53 },
                       'Nota promedio': { value: 69.8 },
                     },
+                    ...(options?.morePeriods
+                      ? [2023, 2024].flatMap((year, index) =>
+                          [1, 2].map((period) => ({
+                            'Gestión': String(year),
+                            'Periodo': period,
+                            'Inscripciones en materias': {
+                              value: 100 + index * 10 + period,
+                            },
+                            'Nota promedio': { value: 65 },
+                          })),
+                        )
+                      : []),
                   ],
             },
           },
@@ -392,5 +411,56 @@ describe('DirectorAnalyticsDashboard', () => {
         request.query.includes('DirectorAnalyticQuery'),
       ),
     ).toBe(false);
+  });
+
+  describe('activity table', () => {
+    const TABLE = 'Periodo académico e intentos de cursado';
+    const bodyRows = () =>
+      within(screen.getByRole('table', { name: TABLE }))
+        .getAllByRole('row')
+        .slice(1);
+    const cellTexts = (column: number) =>
+      bodyRows().map(
+        (row) => within(row).getAllByRole('cell')[column].textContent,
+      );
+
+    it('pages five rows at a time', async () => {
+      setupFetch({ morePeriods: true });
+      render(<DirectorAnalyticsDashboard />);
+      await screen.findByText('125');
+      await waitFor(() => expect(bodyRows()).toHaveLength(5));
+      fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+      expect(bodyRows()).toHaveLength(3);
+    });
+
+    it('sorts by the attempts column in both directions', async () => {
+      setupFetch();
+      render(<DirectorAnalyticsDashboard />);
+      await screen.findByText('125');
+      await waitFor(() => expect(bodyRows()).toHaveLength(4));
+      const header = screen.getByRole('columnheader', {
+        name: 'Intentos de cursado',
+      });
+      const button = within(header).getByRole('button', {
+        name: 'Intentos de cursado',
+      });
+      fireEvent.click(button);
+      expect(cellTexts(1)).toEqual(['53', '60', '65', '72']);
+      fireEvent.click(button);
+      expect(cellTexts(1)).toEqual(['72', '65', '60', '53']);
+    });
+
+    it('searches the period label', async () => {
+      setupFetch();
+      render(<DirectorAnalyticsDashboard />);
+      await screen.findByText('125');
+      await waitFor(() => expect(bodyRows()).toHaveLength(4));
+      fireEvent.change(
+        screen.getByRole('searchbox', { name: /Buscar en Periodo académico/ }),
+        { target: { value: '2026' } },
+      );
+      await waitFor(() => expect(bodyRows()).toHaveLength(2));
+      expect(cellTexts(0).every((text) => text?.includes('2026'))).toBe(true);
+    });
   });
 });
