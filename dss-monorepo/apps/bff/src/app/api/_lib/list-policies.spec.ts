@@ -7,6 +7,7 @@ import {
   ETL_EXECUTIONS_LIST_POLICY,
   ETL_LAUNCHES_LIST_POLICY,
   IAM_CLIENTS_LIST_POLICY,
+  ML_JOBS_LIST_POLICY,
   USERS_LIST_POLICY,
 } from './list-policies';
 import { readListQuery, type BffListPolicy } from './list-query';
@@ -128,5 +129,20 @@ describe('list policies reproduce what each route accepted', () => {
       { field: 'periodo', direction: 'desc' },
     ]);
     expect(CLOSURE_EVENTS_LIST_POLICY.defaultSort).toEqual([{ field: 'occurredAt', direction: 'desc' }]);
+  });
+
+  it('ML jobs: kind, status and study_id filters, size up to 200, fixed createdAt,desc order, no other parameters', () => {
+    expect(ML_JOBS_LIST_POLICY.upstreamSort).toBe('fixed');
+    expect(accepts(ML_JOBS_LIST_POLICY, `kind=FORECAST&status=RUNNING&study_id=${'f'.repeat(32)}&page=3&size=200&sort=createdAt,desc`)).toBe(true);
+    expect(accepts(ML_JOBS_LIST_POLICY, '')).toBe(true);
+    expect(accepts(ML_JOBS_LIST_POLICY, 'kind=OTHER')).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, 'status=DONE')).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, `study_id=${'f'.repeat(31)}`)).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, `study_id=${'F'.repeat(32)}`)).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, 'size=201')).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, 'sort=createdAt,asc')).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, 'sort=status,desc')).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, 'q=x')).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, 'limit=10')).toBe(false);
   });
 });

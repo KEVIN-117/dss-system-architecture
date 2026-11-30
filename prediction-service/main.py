@@ -34,6 +34,7 @@ from ml_tasks import get_task, list_tasks, task_for_event_type
 from ml_tasks.catalog import event_code_pattern, event_type_pattern
 from training.job_store import IdempotencyConflict, JobStore
 from training.model_registry import InvalidModelArtifact, ModelRegistry, NoActiveModel
+from training.prediction_publication_store import InvalidResultsQuery, parse_result_sort
 import access_policy
 from inference import InferenceFailure, PredictionService, Principal, has_global_scope, program_in_scope
 from inference_adapters import (
@@ -229,6 +230,15 @@ class TrainingJobResponse(BaseModel):
     params: dict[str, Any] | None = None
     result_ref: str | None = None
     study_id: str | None = None
+
+
+class TrainingJobPage(BaseModel):
+    """Página de jobs de ML con el total que cumple los filtros."""
+
+    items: list[TrainingJobResponse]
+    total: int
+    limit: int
+    offset: int
 
 
 class ProblemResponse(BaseModel):
@@ -500,6 +510,16 @@ def _publication_service():
     return service
 
 
+RESULT_SORT_DESCRIPTION = (
+    "Orden de los resultados, repetible (máximo 3, sin campos repetidos): `campo,dirección`. Campos: "
+    "event_probability, predicted_class, subject_ref, program_ref; dirección asc o desc. Por defecto subject_ref,asc. "
+    "subject_ref se agrega siempre como desempate y los nulos van al final."
+)
+RESULT_SEARCH_DESCRIPTION = "Texto (máximo 64 caracteres) que debe contener subject_ref, sin distinguir mayúsculas."
+RESULT_CLASS_DESCRIPTION = "Filtra los resultados por clase predicha exacta; repetible. Solo reduce las filas autorizadas."
+RESULT_PROGRAM_DESCRIPTION = "Filtra los resultados por programa exacto; repetible. Solo reduce las filas del programa autorizado."
+
+
 def _publication_error(exc: InferenceFailure, request_id: str) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
@@ -591,6 +611,10 @@ def get_current_prediction_publication(
     limit: int = Query(default=100, ge=1, le=1000),
     offset: int = Query(default=0, ge=0, le=25000),
     event_type: str = Query(default="program_dropout", pattern=r"^(program_dropout|student_backlog|student_gpa)$"),
+    sort: list[str] = Query(default=[], description=RESULT_SORT_DESCRIPTION),
+    q: str | None = Query(default=None, max_length=64, description=RESULT_SEARCH_DESCRIPTION),
+    predicted_class: list[str] = Query(default=[], description=RESULT_CLASS_DESCRIPTION),
+    result_program_ref: list[str] = Query(default=[], description=RESULT_PROGRAM_DESCRIPTION),
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> Any:
@@ -599,8 +623,13 @@ def get_current_prediction_publication(
     if not authorization or not authorization.startswith("Bearer "):
         return _make_problem(401, "Unauthorized", "INVALID_TOKEN", request_id)
     try:
-        result = _publication_service().current(authorization[7:].strip(), program_ref, cut_id, limit, offset, event_type)
+        parsed_sort = parse_result_sort(sort)
+        result = _publication_service().current(
+            authorization[7:].strip(), program_ref, cut_id, limit, offset, event_type,
+            sort=parsed_sort, q=q, predicted_classes=predicted_class, program_refs=result_program_ref)
         return JSONResponse(content=result, headers={"Cache-Control": "no-store"})
+    except InvalidResultsQuery as exc:
+        return _make_problem(422, "Invalid results query", "INVALID_RESULTS_QUERY", request_id, detail=str(exc))
     except InferenceFailure as exc:
         return _publication_error(exc, request_id)
     except Exception:
@@ -623,6 +652,10 @@ def get_prediction_batch(
     batch_id: str,
     limit: int = Query(default=100, ge=1, le=1000),
     offset: int = Query(default=0, ge=0, le=25000),
+    sort: list[str] = Query(default=[], description=RESULT_SORT_DESCRIPTION),
+    q: str | None = Query(default=None, max_length=64, description=RESULT_SEARCH_DESCRIPTION),
+    predicted_class: list[str] = Query(default=[], description=RESULT_CLASS_DESCRIPTION),
+    result_program_ref: list[str] = Query(default=[], description=RESULT_PROGRAM_DESCRIPTION),
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> Any:
@@ -631,8 +664,13 @@ def get_prediction_batch(
         return _make_problem(401, "Unauthorized", "INVALID_TOKEN", request_id)
     try:
         UUID(batch_id)
-        result = _publication_service().get_batch(authorization[7:].strip(), batch_id, limit, offset)
+        parsed_sort = parse_result_sort(sort)
+        result = _publication_service().get_batch(
+            authorization[7:].strip(), batch_id, limit, offset,
+            sort=parsed_sort, q=q, predicted_classes=predicted_class, program_refs=result_program_ref)
         return JSONResponse(content=result, headers={"Cache-Control": "no-store"})
+    except InvalidResultsQuery as exc:
+        return _make_problem(422, "Invalid results query", "INVALID_RESULTS_QUERY", request_id, detail=str(exc))
     except ValueError:
         return _make_problem(404, "Prediction batch not found", "RESOURCE_NOT_FOUND", request_id)
     except InferenceFailure as exc:
@@ -1229,9 +1267,14 @@ def submit_dataset_extraction(
 
 @app.get(
     "/v1/jobs",
-    response_model=list[TrainingJobResponse],
+    response_model=TrainingJobPage,
     summary="Listar los jobs de ML (entrenamiento, extracción y pronóstico)",
-    description="Requiere el permiso prediction:train. Jobs de todos los operadores, del más reciente al más antiguo.",
+    description=(
+        "Requiere el permiso prediction:train. Jobs de todos los operadores, del más reciente al más antiguo "
+        "(desempate estable por job_id). Los filtros kind, status y study_id se aplican en la base de datos y se "
+        "combinan con AND. Responde una página { items, total, limit, offset }; total cuenta todos los jobs que "
+        "cumplen los filtros."
+    ),
     responses={401: COMMON_ERROR_RESPONSES[401], 403: COMMON_ERROR_RESPONSES[403], 503: COMMON_ERROR_RESPONSES[503]},
 )
 def list_jobs(
@@ -1239,6 +1282,7 @@ def list_jobs(
     status: str | None = Query(default=None, pattern=r"^(QUEUED|RUNNING|SUCCEEDED|FAILED|CANCELLED)$"),
     study_id: str | None = Query(default=None, pattern=r"^[0-9a-f]{32}$"),
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=25000),
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> Any:
@@ -1247,10 +1291,10 @@ def list_jobs(
         _authenticate_ml_operator(authorization)
     except InferenceFailure as exc:
         return _failure_response(exc, request_id, "Job list request rejected")
-    records = JobStore().list_recent(kind, status, 200 if study_id else limit)
-    if study_id:
-        records = [r for r in records if isinstance(r.config, dict) and r.config.get("study_id") == study_id][:limit]
-    return [_training_job_response(record) for record in records]
+    records, total = JobStore().list_page(kind, status, study_id, limit, offset)
+    return TrainingJobPage(
+        items=[_training_job_response(record) for record in records], total=total, limit=limit, offset=offset,
+    )
 
 
 @app.get(

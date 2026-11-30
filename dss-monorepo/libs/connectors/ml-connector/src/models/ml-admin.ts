@@ -37,6 +37,16 @@ export interface MlJobListQuery {
   status?: TrainingJobStatus;
   studyId?: string;
   limit?: number;
+  /** Rows to skip (0 to 25000), for paging. */
+  offset?: number;
+}
+
+/** GET /v1/jobs: one page of jobs; `total` counts every job matching the filters. */
+export interface MlJobPage {
+  items: TrainingJob[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 /** POST /v1/dataset-extractions (PRED-102). */
