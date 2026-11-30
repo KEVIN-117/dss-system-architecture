@@ -126,7 +126,7 @@ echo 'Checking DW migrations and technical members'
 assert_olap_connection_budget
 assert_target_count 'migration history' \
     "SELECT count(*) FROM etl_control.schema_migration WHERE version IN ('0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012','0013','0014','0015','0016','0017','0018','0019','0020');" 20
-assert_target_count 'OLAP-103/104 migrations (docente dimension, oferta, Hop publication)'     "SELECT count(*) FROM etl_control.schema_migration WHERE version IN ('0070','0071','0072','0073','0074','0075','0076');" 7
+assert_target_count 'OLAP-103/104/105 migrations (docente dimension, oferta, Hop publication, nota_reprobado)'     "SELECT count(*) FROM etl_control.schema_migration WHERE version IN ('0070','0071','0072','0073','0074','0075','0076','0077');" 8
 assert_target_count 'conformed dimensions' \
     "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'dw' AND table_name IN ('dim_estudiante','dim_programa','dim_materia','dim_periodo_academico','dim_admision');" 5
 assert_target_count 'technical dimension members' \
