@@ -54,8 +54,10 @@ BEGIN
     SELECT array_agg(column_name::text ORDER BY ordinal_position) INTO v_cols
     FROM information_schema.columns
     WHERE table_schema = 'dw' AND table_name = 'vw_fact_cursado_olap';
-    IF v_cols[array_length(v_cols, 1)] <> 'programa_oferta_sk'
-       OR array_length(v_cols, 1) <> 20
+    -- 0077 appends nota_reprobado after programa_oferta_sk (the view has 21 columns).
+    IF v_cols[array_length(v_cols, 1)] <> 'nota_reprobado'
+       OR v_cols[array_length(v_cols, 1) - 1] <> 'programa_oferta_sk'
+       OR array_length(v_cols, 1) <> 21
        OR v_cols[17:19] <> ARRAY['grupo_degenerado', 'docente_sk', 'estudiante_reprobado_sk'] THEN
         RAISE EXCEPTION 'Columnas inesperadas en vw_fact_cursado_olap: %', v_cols;
     END IF;
@@ -83,6 +85,17 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM etl_control.schema_migration WHERE version = '0075') THEN
         RAISE EXCEPTION 'La migración 0075 no fue registrada por el runner';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM etl_control.schema_migration WHERE version = '0077') THEN
+        RAISE EXCEPTION 'La migración 0077 no fue registrada por el runner';
+    END IF;
+
+    -- 0077: nota_reprobado = nota_efectiva solo en filas reprobadas; NULL en el resto.
+    IF EXISTS (
+        SELECT 1 FROM dw.vw_fact_cursado_olap
+        WHERE nota_reprobado IS DISTINCT FROM (CASE WHEN conteo_reprobado > 0 THEN nota_efectiva END)
+    ) THEN
+        RAISE EXCEPTION 'vw_fact_cursado_olap.nota_reprobado no coincide con nota_efectiva de las filas reprobadas';
     END IF;
 END;
 $$;
