@@ -27,7 +27,7 @@ docker compose -p $p -f $f down --volumes --remove-orphans
 
 Ejecuta el último comando incluso si alguna aserción falla; solo elimina los recursos del proyecto aislado `dss-dw-catalog-sync`.
 
-El workflow `wf_vertical_uatf_datos_smoke.hwf` integra con fixtures las fases 6.2–6.6: extrae/audita nueve fuentes, prepara cinco dimensiones y tres hechos en el landing privado, verifica integridad y llama al publisher atómico. Solo ese publisher hace visibles las dimensiones/hechos y completa el cierre y la ejecución.
+El workflow `wf_vertical_uatf_datos_smoke.hwf` integra con fixtures las fases 6.2–6.6: extrae/audita once fuentes, prepara seis dimensiones y tres hechos en el landing privado, verifica integridad y llama al publisher atómico. Solo ese publisher hace visibles las dimensiones/hechos y completa el cierre y la ejecución.
 
 ## Secuencia del smoke
 
@@ -38,7 +38,7 @@ El workflow `wf_vertical_uatf_datos_smoke.hwf` integra con fixtures las fases 6.
 5. `pl_dim_estudiante_scd2_mvp.hpl` usa el `effective_at` del cierre DSA, calcula identidad/hash de los atributos historizables y prepara `INSERT`, `CLOSE` + `INSERT` o ningún cambio mediante APIs autorizadas.
 6. `pl_fact_admision_mvp.hpl` filtra `postulantes` por el corte y grano `id_alumno`; `pl_fact_cursado_mvp.hpl` filtra el mismo periodo, une notas con alumno/programa/materia y respeta el grano `id_matricula`. Ambos validan/resuelven claves mediante rutinas restringidas y sellan sus lotes privados.
 7. `pl_fact_retencion_desercion_mvp.hpl` produce un snapshot por estudiante/programa/periodo; sin siguiente cierre procesado o con egreso conocido marca `NO_EVALUABLE`.
-8. `pl_hop_mark_vertical_ready.hpl` exige nueve manifiestos completos, ocho lotes sellados e íntegros, sin errores bloqueantes y con pasos previos exitosos.
+8. `pl_hop_mark_vertical_ready.hpl` exige once manifiestos completos, nueve lotes sellados e íntegros, sin errores bloqueantes y con pasos previos exitosos.
 9. `pl_hop_publish_staged_run.hpl` publica el conjunto completo en una sola transacción. Ante fallo, se audita el intento y la publicación previa permanece intacta.
 10. Ante fallo en cualquier preparación, se propaga el `run_id` y usa la ruta de auditoría de error.
 
@@ -59,10 +59,10 @@ docker compose -p dss-dw-req65 -f $f --profile dw-vertical run --rm --no-deps ho
 docker compose -p dss-dw-req65 -f $f --profile dw-vertical run --rm --no-deps hop-vertical-assert
 ```
 
-La aserción final confirma nueve manifiestos, cinco lotes dimensionales, tres lotes fact (para 2025/2: una postulación, tres intentos y tres snapshots), y publicación atómica completa. Dado que 2025/3 aún no está procesado en el fixture, los tres snapshots son `NO_EVALUABLE`. Además, la prueba de SCD2 revierte sus cambios de publicación. Los servicios de migración se ejecutan en secuencia para evitar DDL concurrente; `down --volumes` se limita al proyecto aislado con datos sintéticos.
+La aserción final confirma once manifiestos, seis lotes dimensionales, tres lotes fact (para 2025/2: una postulación, cuatro intentos y tres snapshots), y publicación atómica completa. Dado que 2025/3 aún no está procesado en el fixture, los tres snapshots son `NO_EVALUABLE`. Además, la prueba de SCD2 revierte sus cambios de publicación. Los servicios de migración se ejecutan en secuencia para evitar DDL concurrente; `down --volumes` se limita al proyecto aislado con datos sintéticos.
 
 ## Otros contratos
 
-El workflow de publicación de prueba usa nueve manifiestos y ocho lotes preparados artificialmente para probar atomicidad del publisher; no es la ejecución de transformación real. Los parámetros comunes son `P_RUN_ID`, `P_EXECUTION_KIND`, `P_CLOSURE_ID`, `P_RETRY_OF_RUN_ID`, `P_REQUESTED_GESTION`, `P_REQUESTED_PERIODO`, `P_REQUESTED_CUT_AT` y `P_REQUEST_REASON`. Las conexiones vienen de metadata `OLTP db` (solo lectura) y `DSS DW`.
+El workflow de publicación de prueba usa once manifiestos y nueve lotes preparados artificialmente para probar atomicidad del publisher; no es la ejecución de transformación real. Los parámetros comunes son `P_RUN_ID`, `P_EXECUTION_KIND`, `P_CLOSURE_ID`, `P_RETRY_OF_RUN_ID`, `P_REQUESTED_GESTION`, `P_REQUESTED_PERIODO`, `P_REQUESTED_CUT_AT` y `P_REQUEST_REASON`. Las conexiones vienen de metadata `OLTP db` (solo lectura) y `DSS DW`.
 
 Consultar `docs/dw/hop-execution-contract.md` para el contrato y `docs/dw/hop-req-6-progress.md` para el informe de cierre del Req. 6. Validación estática del proyecto: `python etl-layer/apache-hop/scripts/validate_project.py`.

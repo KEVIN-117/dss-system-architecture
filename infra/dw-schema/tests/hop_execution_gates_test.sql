@@ -88,20 +88,22 @@ DECLARE
     v_ids TEXT[] := ARRAY[
         'public.uatf_datos', 'academico.alumnos', 'public.postulantes',
         'academico.alm_programas', 'academico.pln_materias', 'academico.notas_planilla',
-        'academico.alm_programas_facultades', 'public.prs_colegios', 'public.lugar_localidad'
+        'academico.alm_programas_facultades', 'public.prs_colegios', 'public.lugar_localidad',
+        'academico.docentes', 'academico.dct_asignaciones'
     ];
     v_schemas TEXT[] := ARRAY[
         'public', 'academico', 'public', 'academico', 'academico', 'academico',
-        'academico', 'public', 'public'
+        'academico', 'public', 'public', 'academico', 'academico'
     ];
     v_objects TEXT[] := ARRAY[
         'uatf_datos', 'alumnos', 'postulantes', 'alm_programas', 'pln_materias',
-        'notas_planilla', 'alm_programas_facultades', 'prs_colegios', 'lugar_localidad'
+        'notas_planilla', 'alm_programas_facultades', 'prs_colegios', 'lugar_localidad',
+        'docentes', 'dct_asignaciones'
     ];
     i INTEGER;
     v_lock etl_control.etl_execution_lock;
 BEGIN
-    FOR i IN 1..8 LOOP
+    FOR i IN 1..10 LOOP
         PERFORM etl_control.register_etl_source_manifest(
             'a1000000-0000-0000-0000-000000000001'::uuid,
             v_ids[i]::varchar(150), 'v1'::varchar(64), v_schemas[i]::varchar(63), v_objects[i]::varchar(63),
@@ -121,7 +123,7 @@ BEGIN
             PERFORM etl_control.begin_hop_publication(
                 'a1000000-0000-0000-0000-000000000001', v_lock.lock_token, 'Debe faltar una fuente'
             );
-            RAISE EXCEPTION 'Se permitió publicar con solo ocho manifiestos';
+            RAISE EXCEPTION 'Se permitió publicar con solo diez manifiestos';
         EXCEPTION WHEN check_violation THEN NULL;
         END;
         PERFORM etl_control.release_hop_publication_lock(
@@ -131,7 +133,7 @@ BEGIN
 
     PERFORM etl_control.register_etl_source_manifest(
         'a1000000-0000-0000-0000-000000000001'::uuid,
-        v_ids[9]::varchar(150), 'v1'::varchar(64), v_schemas[9]::varchar(63), v_objects[9]::varchar(63),
+        v_ids[11]::varchar(150), 'v1'::varchar(64), v_schemas[11]::varchar(63), v_objects[11]::varchar(63),
         repeat('a', 64)::char(64), 'cod_loc'::text, 'COMPLETO'::varchar(16),
         repeat('b', 64)::char(64), 2097::smallint, 91::smallint, clock_timestamp(), 0::bigint, '{}'::jsonb
     );
@@ -143,7 +145,7 @@ DECLARE v_lock etl_control.etl_execution_lock;
 BEGIN
     v_lock := etl_control.acquire_hop_publication_lock('a1000000-0000-0000-0000-000000000001', 60);
     PERFORM etl_control.begin_hop_publication(
-        'a1000000-0000-0000-0000-000000000001', v_lock.lock_token, 'Nueve fuentes completas'
+        'a1000000-0000-0000-0000-000000000001', v_lock.lock_token, 'Once fuentes completas'
     );
     PERFORM etl_control.release_hop_publication_lock(
         'a1000000-0000-0000-0000-000000000001', v_lock.lock_token, 'Fin de prueba'

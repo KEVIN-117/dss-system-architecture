@@ -32,7 +32,7 @@ Matrícula y graduación quedan fuera del MVP y de estos nueve contratos. `actas
 - [10](10-docentes.md): `academico.docentes` (con el lookup `academico.docentes_tiempo`), dimensión Docente.
 - [11](11-dct-asignaciones.md): `academico.dct_asignaciones`, asignación docente por grupo para `fact_cursado.docente_sk`.
 
-Estos contratos pertenecen a la épica OLAP (#458) y todavía no forman parte del extractor Hop ni del manifiesto: eso llega con OLAP-104 (#454). El gate de manifiestos sigue en nueve fuentes.
+Estos contratos pertenecen a la épica OLAP (#458) y forman parte del extractor Hop y del manifiesto desde OLAP-104 (#454): el gate de manifiestos pasa de nueve a once fuentes. `docentes_tiempo` no es una fuente manifestada: la une `pl_dim_docente_mvp`.
 
 ## Parámetros y evidencia de snapshot
 

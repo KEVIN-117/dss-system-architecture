@@ -10,20 +10,20 @@ El flujo Go/Load Manager continúa pausado y fuera del MVP actual.
 
 | Fase | Estado | Evidencia / criterio de salida |
 |---|---|---|
-| 6.1 Consultas contractuales de nueve fuentes | Completa | SQL explícito y versionado, orden estable, filtros de corte y ejecución de prueba con principal de solo lectura. |
-| 6.2 Extracción Hop y manifiestos de nueve fuentes | Completa | Cada fuente registra manifiesto, conteo, huellas de consulta/esquema, métrica y paso. |
+| 6.1 Consultas contractuales de once fuentes | Completa | SQL explícito y versionado, orden estable, filtros de corte y ejecución de prueba con principal de solo lectura. |
+| 6.2 Extracción Hop y manifiestos de once fuentes | Completa | Cada fuente registra manifiesto, conteo, huellas de consulta/esquema, métrica y paso. |
 | 6.3 Dimensiones conformadas | Completa | Cuatro dimensiones de catálogo/periodo/admisión y sus lotes privados integrados; miembros técnicos y reglas de calidad aplicados. |
 | 6.4 `DIM_ESTUDIANTE` SCD2 | Completa | Hash canónico, corte DSA, operaciones `CLOSE`/`INSERT`, no-cambio, conflictos y aplicación por publisher atómico probados. |
 | 6.5 `fact_admision` y `fact_cursado` | Completa | Pipelines integrados que validan grano/calidad y sellan los lotes privados. |
 | 6.6 `fact_retencion_desercion` | Completa | Regla acordada, derivación desde cursado, casos de clasificación y publicación del tercer hecho verificados en Docker. |
-| 6.7 Integración y regresión E2E | Completa | Nueve fuentes, cinco dimensiones, tres hechos, ocho lotes, auditoría y publisher atómico comprobados. |
+| 6.7 Integración y regresión E2E | Completa | Once fuentes, seis dimensiones, tres hechos, nueve lotes, auditoría y publisher atómico comprobados. |
 
 ## Implementación de 6.2
 
-- El workflow `workflows/wf_vertical_uatf_datos_smoke.hwf` invoca nueve pipelines: `uatf_datos`, `alumnos`, `postulantes`, `programas`, `materias`, `notas_planilla`, `facultades`, `colegios` y `localidades`.
+- El workflow `workflows/wf_vertical_uatf_datos_smoke.hwf` invoca once pipelines de extracción: `uatf_datos`, `alumnos`, `postulantes`, `programas`, `materias`, `notas_planilla`, `facultades`, `colegios`, `localidades`, `docentes` y `dct_asignaciones`.
 - Cada pipeline valida el contrato del fixture, ejecuta su proyección SQL canónica en orden estable y registra por rutinas de `etl_control` manifiesto completo, conteo/métrica y paso. Se registran hashes de query/esquema; no se copian filas OLTP a tablas RAW.
 - Postulaciones y notas aplican parámetros tipados para el cierre solicitado; el smoke confirma 3 postulaciones globales y 6 filas de notas en la fuente, y transforma solo las del periodo 2025/2.
-- El flujo solo publica cuando las nueve fuentes, cinco dimensiones y tres hechos pasan validación. El publisher atómico es el único que hace visibles los cambios.
+- El flujo solo publica cuando las once fuentes, seis dimensiones y tres hechos pasan validación. El publisher atómico es el único que hace visibles los cambios.
 
 ## Implementación de 6.3
 
@@ -49,7 +49,7 @@ El flujo Go/Load Manager continúa pausado y fuera del MVP actual.
 - `pl_fact_cursado_mvp.hpl` procesa una fila por PK `notas_planilla.id_matricula`, con joins requeridos a alumno, programa y materia, y filtro por programa y periodo. Las notas fuera de `[0,100]` bloquean la fila; se conserva el estado fuente y las reglas acordadas para parciales/notas se implementan en la preparación de retención, sin fabricar valores faltantes.
 - Los tres flujos resuelven `DIM_ESTUDIANTE` para el `effective_at` del cierre y las dimensiones conformadas preparadas o publicadas. Registran pasos/métricas y sellan conteos contra filas privadas. Solo el publisher atómico hace visibles sus resultados en `dw.fact_*`.
 - El smoke ejecuta cinco lotes dimensionales y tres de hechos. En 2025/2, la retención queda `NO_EVALUABLE` porque el cierre 2025/3 aún no se procesó; ese estado no participa en el denominador.
-- Evidencia Docker de extremo a extremo: nueve fuentes (el snapshot UATF de 2.002 filas se usa solo para auditoría), cinco dimensiones y tres hechos se prepararon y publicaron atómicamente. Las aserciones confirmaron 9 manifiestos, 8 lotes, conteos de los tres hechos, rechazo de nota fuera de rango, criterios de retención y regresiones SCD2.
+- Evidencia Docker de extremo a extremo: once fuentes (el snapshot UATF de 2.002 filas se usa solo para auditoría), seis dimensiones y tres hechos se prepararon y publicaron atómicamente. Las aserciones confirmaron 11 manifiestos, 9 lotes, los casos de docente y oferta académica de `fact_cursado` (OLAP-104), conteos de los tres hechos, rechazo de nota fuera de rango, criterios de retención y regresiones SCD2.
 - El fixture histórico ahora normaliza `carreras.xlsx.activo` (`A/B`) al dominio contractual `S/N` dentro de `academico.alm_programas`; el catálogo auxiliar preserva `A/B`. Se agregó validación del dominio y un corrector acotado para una base de prueba ya sembrada con la versión previa.
 - La integración confirma el MVP contra fixtures sintéticos; no acredita una carga productiva ni la ejecución del histórico real 2000–2025. El login OLTP de solo lectura fue confirmado por el responsable del proyecto. Una futura ejecución productiva todavía requiere autorización explícita de corte, credenciales/endpoints de ambiente y controles operativos del equipo responsable; no es un pendiente de implementación del Req. 6.
 
@@ -60,7 +60,7 @@ El flujo Go/Load Manager continúa pausado y fuera del MVP actual.
 - El cálculo agrega las notas del lote privado de cursado por estudiante/programa/periodo. Un parcial rendido se detecta con el criterio de los análisis SQL ya existentes (`parcial IS NOT NULL AND parcial <> 0`). Las materias aprobadas usan la mejor nota entre final y complementaria (`> 50`); reprobadas usan `(0,50]`. PPA y materias arrastradas permanecen `NULL`, pues su fórmula no está aprobada.
 - La población observable es la que tiene al menos una fila de `notas_planilla` para el corte. No se inventan snapshots para estudiantes sin fila de cursado: el contrato actual no aporta un padrón histórico por periodo que permita demostrar su pertenencia a la población evaluable.
 - El workflow prepara `FACT_RETENCION_DESERCION`, valida los 9 manifiestos y 8 lotes sellados, y luego invoca la publicación atómica ya existente. Los hechos no se escriben directamente desde Hop.
-- La prueba Docker completó el flujo con `dw_hop_runtime`: nueve manifiestos, cinco dimensiones, tres hechos sellados, gate de staging y publisher atómico. Las aserciones confirmaron ejecución `EXITOSA`, el cierre 2025/2 `PROCESADO` ligado al `run_id`, las tres filas de retención `NO_EVALUABLE` mientras 2025/3 no estaba procesado, y las ramas `DESERTOR`, `RETENIDO` y `NO_EVALUABLE`.
+- La prueba Docker completó el flujo con `dw_hop_runtime`: once manifiestos, seis dimensiones, tres hechos sellados, gate de staging y publisher atómico. Las aserciones confirmaron ejecución `EXITOSA`, el cierre 2025/2 `PROCESADO` ligado al `run_id`, las tres filas de retención `NO_EVALUABLE` mientras 2025/3 no estaba procesado, y las ramas `DESERTOR`, `RETENIDO` y `NO_EVALUABLE`.
 - El SCD2 regresivo usa cierres posteriores sintéticos 2025/4 y 2025/5 dentro de una transacción con `ROLLBACK`, evitando reutilizar el cierre 2025/2 que el workflow principal ya procesó.
 
 ## Prueba reproducible

@@ -38,7 +38,7 @@ sequenceDiagram
     H->>C: create_hop_etl_execution (preflight y registro atómicos)
     C-->>H: ejecución SOLICITADA o rechazo
     H->>C: start_hop_etl_execution
-    loop Nueve contratos aprobados
+    loop Once contratos aprobados
         H->>S: SELECT contractual, ordenado y acotado
         S-->>H: filas fuente
         H->>C: paso, manifiesto y métricas vía funciones
@@ -58,7 +58,7 @@ Hop debe usar únicamente funciones autorizadas: `create_hop_etl_execution`, `st
 
 ## Manifiestos y publicación
 
-`begin_hop_publication` exige el token de un lease vigente y llama `assert_hop_source_manifests`. Este gate verifica que para el `run_id` existan exactamente estos nueve contratos, cada uno una sola vez, completos y con conteo y hash de esquema:
+`begin_hop_publication` exige el token de un lease vigente y llama `assert_hop_source_manifests`. Este gate verifica que para el `run_id` existan exactamente estos once contratos, cada uno una sola vez, completos y con conteo y hash de esquema:
 
 | ID del contrato | Objeto origen | Orden estable |
 | --- | --- | --- |
@@ -71,6 +71,8 @@ Hop debe usar únicamente funciones autorizadas: `create_hop_etl_execution`, `st
 | `academico.alm_programas_facultades` | `academico.alm_programas_facultades` | `id_facultad` |
 | `public.prs_colegios` | `public.prs_colegios` | `id_colegio` |
 | `public.lugar_localidad` | `public.lugar_localidad` | `cod_loc` |
+| `academico.docentes` | `academico.docentes` | `id_docente` |
+| `academico.dct_asignaciones` | `academico.dct_asignaciones` | `id_gestion, id_periodo, id_programa, id_materia, id_grupo` |
 
 El manifiesto guarda versión de contrato, SHA-256 de SQL canónico y esquema observado, corte, orden y conteo. El gate relacional no prueba que el workflow haya leído ni validado realmente las filas o los archivos: Hop debe verificar origen, tipos, nulos, cardinalidad, hashes de artefactos y reglas de calidad antes de registrar `COMPLETO`.
 
@@ -86,6 +88,6 @@ En cualquier fallo, el workflow debe registrar paso/error saneado y llamar `fail
 
 ## Estado implementado y operación
 
-El contrato está implementado en las migraciones y workflows de la issue #133. La integración Docker ejecuta el flujo E2E de nueve fuentes, transformaciones, cinco dimensiones, tres hechos, gates y publicación atómica; las pruebas también cubren rutas de fallo y regresiones del publisher. La issue fue fusionada en la PR #142 y cerrada.
+El contrato está implementado en las migraciones y workflows de la issue #133. La integración Docker ejecuta el flujo E2E de once fuentes, transformaciones, seis dimensiones, tres hechos, gates y publicación atómica; las pruebas también cubren rutas de fallo y regresiones del publisher. La issue fue fusionada en la PR #142 y cerrada.
 
 El acceso OLTP de solo lectura fue confirmado por el responsable del proyecto. Antes de ejecutar en un ambiente productivo, TI/DBA provisiona las credenciales runtime restringidas y valida endpoint/grants; DSA autoriza el cierre o la carga histórica correspondiente. No se debe usar el usuario migrador ni inferir que el entorno de pruebas constituye autorización productiva.

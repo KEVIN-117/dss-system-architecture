@@ -56,18 +56,19 @@ DECLARE
     v_parcials INTEGER[] := ARRAY[2, 0, 3];
 BEGIN
     PERFORM etl_control.start_hop_etl_execution(c_run, 'Inicio P');
-    FOR v_i IN 1..9 LOOP
+    FOR v_i IN 1..11 LOOP
         PERFORM etl_control.register_etl_source_manifest(c_run,
             (ARRAY['public.uatf_datos', 'academico.alumnos', 'public.postulantes',
                    'academico.alm_programas', 'academico.pln_materias', 'academico.notas_planilla',
                    'academico.alm_programas_facultades', 'public.prs_colegios',
-                   'public.lugar_localidad'])[v_i]::varchar(150),
+                   'public.lugar_localidad', 'academico.docentes',
+                   'academico.dct_asignaciones'])[v_i]::varchar(150),
             'v1'::varchar(64),
             (ARRAY['public', 'academico', 'public', 'academico', 'academico', 'academico',
-                   'academico', 'public', 'public'])[v_i]::varchar(63),
+                   'academico', 'public', 'public', 'academico', 'academico'])[v_i]::varchar(63),
             (ARRAY['uatf_datos', 'alumnos', 'postulantes', 'alm_programas', 'pln_materias',
                    'notas_planilla', 'alm_programas_facultades', 'prs_colegios',
-                   'lugar_localidad'])[v_i]::varchar(63),
+                   'lugar_localidad', 'docentes', 'dct_asignaciones'])[v_i]::varchar(63),
             repeat('a', 64)::char(64), 'fixture-order'::text, 'COMPLETO'::varchar(16),
             repeat('b', 64)::char(64), NULL::smallint, NULL::smallint,
             NULL::timestamptz, 0::bigint, '{}'::jsonb);
@@ -96,7 +97,7 @@ BEGIN
     END LOOP;
     PERFORM etl_control.seal_hop_publication_batch(c_run, t.target_code, t.n)
     FROM (VALUES ('DIM_ESTUDIANTE', 0), ('DIM_PROGRAMA', 0), ('DIM_MATERIA', 0),
-                 ('DIM_PERIODO_ACADEMICO', 0), ('DIM_ADMISION', 0), ('FACT_ADMISION', 0),
+                 ('DIM_PERIODO_ACADEMICO', 0), ('DIM_ADMISION', 0), ('DIM_DOCENTE', 0), ('FACT_ADMISION', 0),
                  ('FACT_CURSADO', 3), ('FACT_RETENCION_DESERCION', 3)) AS t(target_code, n);
     v_token := (etl_control.acquire_hop_publication_lock(c_run, 300)).lock_token;
     PERFORM etl_control.begin_hop_publication(c_run, v_token, 'Fixture P');
@@ -122,18 +123,19 @@ DECLARE
     v_matured BIGINT;
 BEGIN
     PERFORM etl_control.start_hop_etl_execution(c_run, 'Inicio C');
-    FOR v_i IN 1..9 LOOP
+    FOR v_i IN 1..11 LOOP
         PERFORM etl_control.register_etl_source_manifest(c_run,
             (ARRAY['public.uatf_datos', 'academico.alumnos', 'public.postulantes',
                    'academico.alm_programas', 'academico.pln_materias', 'academico.notas_planilla',
                    'academico.alm_programas_facultades', 'public.prs_colegios',
-                   'public.lugar_localidad'])[v_i]::varchar(150),
+                   'public.lugar_localidad', 'academico.docentes',
+                   'academico.dct_asignaciones'])[v_i]::varchar(150),
             'v1'::varchar(64),
             (ARRAY['public', 'academico', 'public', 'academico', 'academico', 'academico',
-                   'academico', 'public', 'public'])[v_i]::varchar(63),
+                   'academico', 'public', 'public', 'academico', 'academico'])[v_i]::varchar(63),
             (ARRAY['uatf_datos', 'alumnos', 'postulantes', 'alm_programas', 'pln_materias',
                    'notas_planilla', 'alm_programas_facultades', 'prs_colegios',
-                   'lugar_localidad'])[v_i]::varchar(63),
+                   'lugar_localidad', 'docentes', 'dct_asignaciones'])[v_i]::varchar(63),
             repeat('a', 64)::char(64), 'fixture-order'::text, 'COMPLETO'::varchar(16),
             repeat('b', 64)::char(64), NULL::smallint, NULL::smallint,
             NULL::timestamptz, 0::bigint, '{}'::jsonb);
@@ -150,7 +152,7 @@ BEGIN
             'nota_parcial_1', 60, 'run_id', c_run));
     PERFORM etl_control.seal_hop_publication_batch(c_run, t.target_code, t.n)
     FROM (VALUES ('DIM_ESTUDIANTE', 0), ('DIM_PROGRAMA', 0), ('DIM_MATERIA', 0),
-                 ('DIM_PERIODO_ACADEMICO', 0), ('DIM_ADMISION', 0), ('FACT_ADMISION', 0),
+                 ('DIM_PERIODO_ACADEMICO', 0), ('DIM_ADMISION', 0), ('DIM_DOCENTE', 0), ('FACT_ADMISION', 0),
                  ('FACT_CURSADO', 1), ('FACT_RETENCION_DESERCION', 0)) AS t(target_code, n);
     v_token := (etl_control.acquire_hop_publication_lock(c_run, 300)).lock_token;
     PERFORM etl_control.begin_hop_publication(c_run, v_token, 'Fixture C');

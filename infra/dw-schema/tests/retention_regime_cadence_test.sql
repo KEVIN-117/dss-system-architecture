@@ -62,18 +62,19 @@ DECLARE
     v_token UUID;
 BEGIN
     PERFORM etl_control.start_hop_etl_execution(p_run, 'Inicio régimen');
-    FOR v_i IN 1..9 LOOP
+    FOR v_i IN 1..11 LOOP
         PERFORM etl_control.register_etl_source_manifest(p_run,
             (ARRAY['public.uatf_datos', 'academico.alumnos', 'public.postulantes',
                    'academico.alm_programas', 'academico.pln_materias', 'academico.notas_planilla',
                    'academico.alm_programas_facultades', 'public.prs_colegios',
-                   'public.lugar_localidad'])[v_i]::varchar(150),
+                   'public.lugar_localidad', 'academico.docentes',
+                   'academico.dct_asignaciones'])[v_i]::varchar(150),
             'v1'::varchar(64),
             (ARRAY['public', 'academico', 'public', 'academico', 'academico', 'academico',
-                   'academico', 'public', 'public'])[v_i]::varchar(63),
+                   'academico', 'public', 'public', 'academico', 'academico'])[v_i]::varchar(63),
             (ARRAY['uatf_datos', 'alumnos', 'postulantes', 'alm_programas', 'pln_materias',
                    'notas_planilla', 'alm_programas_facultades', 'prs_colegios',
-                   'lugar_localidad'])[v_i]::varchar(63),
+                   'lugar_localidad', 'docentes', 'dct_asignaciones'])[v_i]::varchar(63),
             repeat('a', 64)::char(64), 'fixture-order'::text, 'COMPLETO'::varchar(16),
             repeat('b', 64)::char(64), NULL::smallint, NULL::smallint,
             NULL::timestamptz, 0::bigint, '{}'::jsonb);
@@ -100,7 +101,7 @@ BEGIN
     v_ret := etl_control.prepare_hop_fact_retention(p_run);
     PERFORM etl_control.seal_hop_publication_batch(p_run, t.target_code, t.n)
     FROM (VALUES ('DIM_ESTUDIANTE', 0), ('DIM_PROGRAMA', 0), ('DIM_MATERIA', 0),
-                 ('DIM_PERIODO_ACADEMICO', 0), ('DIM_ADMISION', 0), ('FACT_ADMISION', 0),
+                 ('DIM_PERIODO_ACADEMICO', 0), ('DIM_ADMISION', 0), ('DIM_DOCENTE', 0), ('FACT_ADMISION', 0),
                  ('FACT_RETENCION_DESERCION', v_ret::integer)) AS t(target_code, n);
     v_token := (etl_control.acquire_hop_publication_lock(p_run, 300)).lock_token;
     PERFORM etl_control.begin_hop_publication(p_run, v_token, 'Fixture régimen');

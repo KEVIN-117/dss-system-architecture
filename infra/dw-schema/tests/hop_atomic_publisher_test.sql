@@ -18,20 +18,22 @@ DECLARE
     v_ids TEXT[] := ARRAY[
         'public.uatf_datos', 'academico.alumnos', 'public.postulantes',
         'academico.alm_programas', 'academico.pln_materias', 'academico.notas_planilla',
-        'academico.alm_programas_facultades', 'public.prs_colegios', 'public.lugar_localidad'
+        'academico.alm_programas_facultades', 'public.prs_colegios', 'public.lugar_localidad',
+        'academico.docentes', 'academico.dct_asignaciones'
     ];
     v_schemas TEXT[] := ARRAY[
         'public', 'academico', 'public', 'academico', 'academico', 'academico',
-        'academico', 'public', 'public'
+        'academico', 'public', 'public', 'academico', 'academico'
     ];
     v_objects TEXT[] := ARRAY[
         'uatf_datos', 'alumnos', 'postulantes', 'alm_programas', 'pln_materias',
-        'notas_planilla', 'alm_programas_facultades', 'prs_colegios', 'lugar_localidad'
+        'notas_planilla', 'alm_programas_facultades', 'prs_colegios', 'lugar_localidad',
+        'docentes', 'dct_asignaciones'
     ];
     v_dim_sk BIGINT;
     v_i INTEGER;
 BEGIN
-    FOR v_i IN 1..9 LOOP
+    FOR v_i IN 1..11 LOOP
         PERFORM etl_control.register_etl_source_manifest(
             'b1100000-0000-0000-0000-000000000001'::uuid,
             v_ids[v_i]::varchar(150), 'v1'::varchar(64),
@@ -86,7 +88,7 @@ BEGIN
     PERFORM etl_control.seal_hop_publication_batch(
         'b1100000-0000-0000-0000-000000000001', v_ids_for_batch.target_code, 0
     ) FROM (VALUES
-        ('DIM_ESTUDIANTE'), ('DIM_MATERIA'), ('DIM_PERIODO_ACADEMICO'), ('DIM_ADMISION'),
+        ('DIM_ESTUDIANTE'), ('DIM_MATERIA'), ('DIM_PERIODO_ACADEMICO'), ('DIM_ADMISION'), ('DIM_DOCENTE'),
         ('FACT_ADMISION'), ('FACT_CURSADO'), ('FACT_RETENCION_DESERCION')
     ) AS v_ids_for_batch(target_code);
 
@@ -101,7 +103,7 @@ SELECT (etl_control.acquire_hop_publication_lock(
 
 SELECT etl_control.begin_hop_publication(
     'b1100000-0000-0000-0000-000000000001', :'publisher_test_lock_token'::uuid,
-    'Nueve manifiestos y ocho lotes sellados'
+    'Once manifiestos y nueve lotes sellados'
 );
 SELECT etl_control.publish_hop_staged_run(
     'b1100000-0000-0000-0000-000000000001', :'publisher_test_lock_token'::uuid,
@@ -124,7 +126,7 @@ BEGIN
         RAISE EXCEPTION 'Los datos preparados no fueron retirados tras publicación exitosa';
     END IF;
     IF (SELECT count(*) FROM etl_work.hop_publication_batch
-        WHERE run_id = 'b1100000-0000-0000-0000-000000000001') <> 8 THEN
+        WHERE run_id = 'b1100000-0000-0000-0000-000000000001') <> 9 THEN
         RAISE EXCEPTION 'No se conservó la evidencia resumida de los lotes';
     END IF;
     IF EXISTS (SELECT 1 FROM etl_work.hop_publication_batch

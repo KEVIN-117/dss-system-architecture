@@ -27,15 +27,16 @@ DECLARE
     v_ids TEXT[] := ARRAY[
         'public.uatf_datos', 'academico.alumnos', 'public.postulantes',
         'academico.alm_programas', 'academico.pln_materias', 'academico.notas_planilla',
-        'academico.alm_programas_facultades', 'public.prs_colegios', 'public.lugar_localidad'
+        'academico.alm_programas_facultades', 'public.prs_colegios', 'public.lugar_localidad',
+        'academico.docentes', 'academico.dct_asignaciones'
     ];
-    v_schemas TEXT[] := ARRAY['public','academico','public','academico','academico','academico','academico','public','public'];
-    v_objects TEXT[] := ARRAY['uatf_datos','alumnos','postulantes','alm_programas','pln_materias','notas_planilla','alm_programas_facultades','prs_colegios','lugar_localidad'];
+    v_schemas TEXT[] := ARRAY['public','academico','public','academico','academico','academico','academico','public','public','academico','academico'];
+    v_objects TEXT[] := ARRAY['uatf_datos','alumnos','postulantes','alm_programas','pln_materias','notas_planilla','alm_programas_facultades','prs_colegios','lugar_localidad','docentes','dct_asignaciones'];
     v_token UUID;
     v_i INTEGER;
     v_failed BOOLEAN := FALSE;
 BEGIN
-    FOR v_i IN 1..9 LOOP
+    FOR v_i IN 1..11 LOOP
         PERFORM etl_control.register_etl_source_manifest(
             'b1200000-0000-0000-0000-000000000002'::uuid, v_ids[v_i]::varchar(150), 'v1'::varchar(64),
             v_schemas[v_i]::varchar(63), v_objects[v_i]::varchar(63), repeat('a',64)::char(64),
@@ -50,7 +51,7 @@ BEGIN
     -- Empty sealed dimension batches; invalid program code trips a DW CHECK only
     -- after the publisher has attempted to replace the prior fact set.
     PERFORM etl_control.seal_hop_publication_batch('b1200000-0000-0000-0000-000000000002'::uuid, x.target_code::varchar(40), 0::bigint)
-    FROM (VALUES ('DIM_ESTUDIANTE'),('DIM_PROGRAMA'),('DIM_MATERIA'),('DIM_PERIODO_ACADEMICO'),('DIM_ADMISION'),('FACT_CURSADO'),('FACT_RETENCION_DESERCION')) x(target_code);
+    FROM (VALUES ('DIM_ESTUDIANTE'),('DIM_PROGRAMA'),('DIM_MATERIA'),('DIM_PERIODO_ACADEMICO'),('DIM_ADMISION'),('DIM_DOCENTE'),('FACT_CURSADO'),('FACT_RETENCION_DESERCION')) x(target_code);
     PERFORM etl_control.stage_hop_publication_row(
         'b1200000-0000-0000-0000-000000000002'::uuid,'FACT_ADMISION'::varchar(40),1::bigint,'INSERT'::varchar(16),'bad-admission'::text,
         jsonb_build_object('estudiante_sk',-1,'programa_sk',-1,'periodo_academico_sk',-1,'admision_sk',0,

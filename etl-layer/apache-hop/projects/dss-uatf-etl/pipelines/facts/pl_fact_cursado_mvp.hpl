@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <pipeline>
-  <info><name>pl_fact_cursado_mvp</name><name_sync_with_filename>Y</name_sync_with_filename><description>Prepara FACT_CURSADO desde academico.notas_planilla para el cierre solicitado</description><extended_description>Grano: una fila por notas_planilla.id_matricula (PK en DDL Jachasun). Lee solo el periodo del cierre, aplica filtro contractual de programas y prepara mediante API privada. Este pipeline prepara filas; el lote se sella en una acción posterior para respetar el commit del JDBC writer. No infiere flags de estado académico no documentados.</extended_description><pipeline_version>1.0</pipeline_version><pipeline_type>Normal</pipeline_type><parameters>
+  <info><name>pl_fact_cursado_mvp</name><name_sync_with_filename>Y</name_sync_with_filename><description>Prepara FACT_CURSADO desde academico.notas_planilla para el cierre solicitado</description><extended_description>Grano: una fila por notas_planilla.id_matricula (PK en DDL Jachasun). Lee solo el periodo del cierre, aplica filtro contractual de programas y prepara mediante API privada. Este pipeline prepara filas; el lote se sella en una acción posterior para respetar el commit del JDBC writer. No infiere flags de estado académico no documentados. OLAP-104: resuelve el docente titular (contrato 11 v2: programa dueño de la materia, luego programa del alumno) y el programa de oferta en la lectura OLTP.</extended_description><pipeline_version>1.0</pipeline_version><pipeline_type>Normal</pipeline_type><parameters>
     <parameter><name>P_RUN_ID</name><default_value/><description>UUID de ejecución activa</description></parameter>
     <parameter><name>P_REQUESTED_GESTION</name><default_value/><description>Gestión autorizada del cierre</description></parameter>
     <parameter><name>P_REQUESTED_PERIODO</name><default_value/><description>Periodo autorizado del cierre</description></parameter>
@@ -27,12 +27,29 @@ SELECT row_number() OVER (ORDER BY n.id_matricula)::bigint AS row_ordinal,
            'nota', n.nota, 'nota_2da', n.nota_2da,
            'nota_ex_mesa', n.nota_ex_mesa, 'pparcial', n.pparcial,
            'sparcial', n.sparcial, 'tparcial', n.tparcial,
-           'cparcial', n.cparcial, 'estado', n.estado
+           'cparcial', n.cparcial, 'estado', n.estado,
+           -- OLAP-104 (contract 11 v2): owner program of the materia and the titular teacher.
+           'id_programa_materia', btrim(materia.id_programa),
+           'id_docente_asignado', asignacion.id_docente
        ) AS source_data
 FROM academico.notas_planilla n CROSS JOIN params
 JOIN academico.alumnos a ON a.id_alumno=n.id_alumno
 JOIN academico.alm_programas programa ON programa.id_programa=a.id_programa
 JOIN academico.pln_materias materia ON materia.id_materia=n.id_materia
+-- Contract 11 v2: active assignment by (owner program of the materia, materia, group, gestion, periodo);
+-- when the owner program has none, the same key under the student's program (service-program materias).
+-- A NULL group or id_docente = 0 means no assignment; id_ayudante is ignored.
+LEFT JOIN LATERAL (
+    SELECT da.id_docente
+    FROM academico.dct_asignaciones da
+    WHERE n.grupo IS NOT NULL
+      AND da._estado='A' AND da.id_docente &lt;&gt; 0
+      AND da.id_materia=n.id_materia AND da.id_grupo=n.grupo
+      AND da.id_gestion=n.id_gestion AND da.id_periodo=n.id_periodo
+      AND da.id_programa IN (materia.id_programa, a.id_programa)
+    ORDER BY CASE WHEN da.id_programa IS NOT DISTINCT FROM materia.id_programa THEN 0 ELSE 1 END
+    LIMIT 1
+) asignacion ON TRUE
 WHERE n.id_gestion=params.gestion AND n.id_periodo=params.periodo
   AND upper(btrim(programa._tipo_academico)) IN ('CAR','PRO','TES','TEM')
   AND upper(btrim(coalesce(programa.activo,''))) = 'A'

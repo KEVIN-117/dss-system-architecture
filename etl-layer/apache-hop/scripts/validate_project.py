@@ -83,6 +83,12 @@ SOURCE_QUERIES = {
     "academico.alm_programas_facultades": ("select_facultades.sql", "id_facultad ASC"),
     "public.prs_colegios": ("select_colegios.sql", "id_colegio ASC"),
     "public.lugar_localidad": ("select_localidades.sql", "cod_loc ASC"),
+    # OLAP-104 (contracts 10 and 11 v2). docentes_tiempo is not a source: its lookup is read by
+    # pl_dim_docente_mvp, because extraction queries carry no joins.
+    "academico.docentes": ("select_docentes.sql", "id_docente ASC"),
+    "academico.dct_asignaciones": (
+        "select_dct_asignaciones.sql", "id_gestion, id_periodo, id_programa, id_materia, id_grupo",
+    ),
 }
 
 
@@ -420,7 +426,7 @@ def validate() -> list[str]:
         if "pl_source_facultades_vertical.hpl" not in workflow_text:
             errors.append("The vertical smoke workflow must execute the faculties source pipeline")
 
-    # All nine contracted sources must be wired into the synthetic vertical
+    # All eleven contracted sources must be wired into the synthetic vertical
     # workflow and record control-plane evidence without persisting source rows.
     source_pipeline_names = {
         "public.uatf_datos": "pl_source_uatf_datos_vertical.hpl",
@@ -432,6 +438,8 @@ def validate() -> list[str]:
         "academico.alm_programas_facultades": "pl_source_facultades_vertical.hpl",
         "public.prs_colegios": "pl_source_colegios_vertical.hpl",
         "public.lugar_localidad": "pl_source_localidades_vertical.hpl",
+        "academico.docentes": "pl_source_docentes_vertical.hpl",
+        "academico.dct_asignaciones": "pl_source_dct_asignaciones_vertical.hpl",
     }
     workflow_text = vertical_workflow.read_text(encoding="utf-8") if vertical_workflow.is_file() else ""
     for contract_id, pipeline_name in source_pipeline_names.items():
@@ -459,11 +467,12 @@ def validate() -> list[str]:
         if "TableOutput" in pipeline_text or "staging.raw_" in pipeline_text or "dw.fact_" in pipeline_text:
             errors.append(f"{pipeline_name} must not persist source rows or write published DW tables")
 
-    # Req. 6.3/6.4 prepare five dimensions in private publication staging. Key
+    # Req. 6.3/6.4 (plus OLAP-104 DIM_DOCENTE) prepare six dimensions in private publication staging. Key
     # resolution is mediated by a definer routine; Hop has no direct DW DML.
     for pipeline_name in (
         "pl_dim_programa_mvp.hpl",
         "pl_dim_materia_mvp.hpl",
+        "pl_dim_docente_mvp.hpl",
         "pl_dim_periodo_academico_mvp.hpl",
         "pl_dim_admision_mvp.hpl",
         "pl_dim_estudiante_scd2_mvp.hpl",
@@ -506,7 +515,8 @@ def validate() -> list[str]:
         ),
         "pl_fact_cursado_mvp.hpl": (
             "etl_control.stage_hop_fact_coursework_batch", "academico.notas_planilla",
-            ("id_matricula", "P_REQUESTED_GESTION", "P_REQUESTED_PERIODO"), "FACT_CURSADO",
+            ("id_matricula", "P_REQUESTED_GESTION", "P_REQUESTED_PERIODO",
+             "academico.dct_asignaciones", "id_docente_asignado", "id_programa_materia"), "FACT_CURSADO",
         ),
         "pl_fact_retencion_desercion_mvp.hpl": (
             "etl_control.prepare_and_complete_hop_fact_retention", "FACT_CURSADO",

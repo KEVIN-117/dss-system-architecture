@@ -2,8 +2,8 @@
 <workflow>
   <name>wf_vertical_uatf_datos_smoke</name>
   <name_sync_with_filename>Y</name_sync_with_filename>
-  <description>Flujo vertical controlado de las nueve fuentes DW-001 (solo desarrollo)</description>
-  <extended_description>Lee las nueve fuentes, prepara cinco dimensiones y los tres hechos en landing privado, valida manifiestos/lotes y ejecuta el publisher atómico. Solo el commit final hace visible el conjunto completo; cualquier fallo conserva la publicación anterior.</extended_description>
+  <description>Flujo vertical controlado de las once fuentes (nueve DW-001 más docentes y dct_asignaciones; solo desarrollo)</description>
+  <extended_description>Lee las once fuentes, prepara seis dimensiones y los tres hechos en landing privado, valida manifiestos/lotes y ejecuta el publisher atómico. Solo el commit final hace visible el conjunto completo; cualquier fallo conserva la publicación anterior.</extended_description>
   <created_user>DSA</created_user>
   <modified_user>DSA</modified_user>
   <created_date>2026/10/03 00:00:00.000</created_date>
@@ -337,6 +337,62 @@
       <attributes_hac/>
     </action>
     <action>
+      <filename>${PROJECT_HOME}/pipelines/source/pl_source_dct_asignaciones_vertical.hpl</filename>
+      <params_from_previous>N</params_from_previous>
+      <exec_per_row>N</exec_per_row>
+      <clear_rows>N</clear_rows>
+      <clear_files>N</clear_files>
+      <create_parent_folder>N</create_parent_folder>
+      <set_logfile>N</set_logfile>
+      <set_append_logfile>N</set_append_logfile>
+      <logfile/>
+      <logext/>
+      <add_date>N</add_date>
+      <add_time>N</add_time>
+      <loglevel>Basic</loglevel>
+      <wait_until_finished>Y</wait_until_finished>
+      <parameters>
+        <pass_all_parameters>Y</pass_all_parameters>
+      </parameters>
+      <run_configuration>local</run_configuration>
+      <name>Extract Dct asignaciones</name>
+      <description>Valida academico.dct_asignaciones, extrae las asignaciones vigentes en orden estable y registra manifiesto, conteo y paso</description>
+      <type>PIPELINE</type>
+      <attributes/>
+      <xloc>3504</xloc>
+      <yloc>48</yloc>
+      <parallel>N</parallel>
+      <attributes_hac/>
+    </action>
+    <action>
+      <filename>${PROJECT_HOME}/pipelines/source/pl_source_docentes_vertical.hpl</filename>
+      <params_from_previous>N</params_from_previous>
+      <exec_per_row>N</exec_per_row>
+      <clear_rows>N</clear_rows>
+      <clear_files>N</clear_files>
+      <create_parent_folder>N</create_parent_folder>
+      <set_logfile>N</set_logfile>
+      <set_append_logfile>N</set_append_logfile>
+      <logfile/>
+      <logext/>
+      <add_date>N</add_date>
+      <add_time>N</add_time>
+      <loglevel>Basic</loglevel>
+      <wait_until_finished>Y</wait_until_finished>
+      <parameters>
+        <pass_all_parameters>Y</pass_all_parameters>
+      </parameters>
+      <run_configuration>local</run_configuration>
+      <name>Extract Docentes</name>
+      <description>Valida academico.docentes, extrae en orden estable y registra manifiesto, conteo y paso</description>
+      <type>PIPELINE</type>
+      <attributes/>
+      <xloc>3360</xloc>
+      <yloc>48</yloc>
+      <parallel>N</parallel>
+      <attributes_hac/>
+    </action>
+    <action>
       <filename>${PROJECT_HOME}/pipelines/dimensions/pl_dim_programa_mvp.hpl</filename>
       <params_from_previous>N</params_from_previous>
       <exec_per_row>N</exec_per_row>
@@ -388,6 +444,34 @@
       <type>PIPELINE</type>
       <attributes/>
       <xloc>1776</xloc>
+      <yloc>48</yloc>
+      <parallel>N</parallel>
+      <attributes_hac/>
+    </action>
+    <action>
+      <filename>${PROJECT_HOME}/pipelines/dimensions/pl_dim_docente_mvp.hpl</filename>
+      <params_from_previous>N</params_from_previous>
+      <exec_per_row>N</exec_per_row>
+      <clear_rows>N</clear_rows>
+      <clear_files>N</clear_files>
+      <create_parent_folder>N</create_parent_folder>
+      <set_logfile>N</set_logfile>
+      <set_append_logfile>N</set_append_logfile>
+      <logfile/>
+      <logext/>
+      <add_date>N</add_date>
+      <add_time>N</add_time>
+      <loglevel>Basic</loglevel>
+      <wait_until_finished>Y</wait_until_finished>
+      <parameters>
+        <pass_all_parameters>Y</pass_all_parameters>
+      </parameters>
+      <run_configuration>local</run_configuration>
+      <name>Prepare DIM_DOCENTE</name>
+      <description>Transforma y sella Docente (SCD1, contrato 10) en el landing privado usando la API de publicación</description>
+      <type>PIPELINE</type>
+      <attributes/>
+      <xloc>2064</xloc>
       <yloc>48</yloc>
       <parallel>N</parallel>
       <attributes_hac/>
@@ -664,7 +748,7 @@
       </parameters>
       <run_configuration>local</run_configuration>
       <name>Validate staged run</name>
-      <description>Verifica nueve manifiestos y ocho lotes sellados antes de publicar</description>
+      <description>Verifica once manifiestos y nueve lotes sellados antes de publicar</description>
       <type>PIPELINE</type>
       <attributes/>
       <xloc>3216</xloc>
@@ -842,6 +926,20 @@
     </hop>
     <hop>
       <from>Extract Localidades</from>
+      <to>Extract Docentes</to>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+      <enabled>Y</enabled>
+    </hop>
+    <hop>
+      <from>Extract Docentes</from>
+      <to>Extract Dct asignaciones</to>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+      <enabled>Y</enabled>
+    </hop>
+    <hop>
+      <from>Extract Dct asignaciones</from>
       <to>Prepare DIM_PROGRAMA</to>
       <evaluation>Y</evaluation>
       <unconditional>N</unconditional>
@@ -856,6 +954,13 @@
     </hop>
     <hop>
       <from>Prepare DIM_MATERIA</from>
+      <to>Prepare DIM_DOCENTE</to>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+      <enabled>Y</enabled>
+    </hop>
+    <hop>
+      <from>Prepare DIM_DOCENTE</from>
       <to>Prepare DIM_PERIODO_ACADEMICO</to>
       <evaluation>Y</evaluation>
       <unconditional>N</unconditional>
@@ -1009,6 +1114,20 @@
       <enabled>Y</enabled>
     </hop>
     <hop>
+      <from>Extract Docentes</from>
+      <to>Audit extraction failure</to>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+      <enabled>Y</enabled>
+    </hop>
+    <hop>
+      <from>Extract Dct asignaciones</from>
+      <to>Audit extraction failure</to>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+      <enabled>Y</enabled>
+    </hop>
+    <hop>
       <from>Prepare DIM_PROGRAMA</from>
       <to>Audit extraction failure</to>
       <evaluation>N</evaluation>
@@ -1017,6 +1136,13 @@
     </hop>
     <hop>
       <from>Prepare DIM_MATERIA</from>
+      <to>Audit extraction failure</to>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+      <enabled>Y</enabled>
+    </hop>
+    <hop>
+      <from>Prepare DIM_DOCENTE</from>
       <to>Audit extraction failure</to>
       <evaluation>N</evaluation>
       <unconditional>N</unconditional>
