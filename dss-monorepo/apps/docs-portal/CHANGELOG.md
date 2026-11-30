@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.12.0...docs-portal-v1.13.0) (2026-11-30)
+
+
+### Features
+
+* **docs-portal:** paleta oscura seleccionable y motor de apariencia ([#506](https://github.com/KEVIN-117/dss-system-architecture/issues/506)) ([f5d2f19](https://github.com/KEVIN-117/dss-system-architecture/commit/f5d2f191a5d78a52444f7b340ac3b56a0f278cf7)), closes [#480](https://github.com/KEVIN-117/dss-system-architecture/issues/480)
+
 ## [1.12.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.11.0...docs-portal-v1.12.0) (2026-11-29)
 
 
