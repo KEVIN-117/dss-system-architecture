@@ -5,22 +5,53 @@
  * copying its Freemarker templates. Keeping the markup in the parent theme
  * means Keycloak security fixes and new authentication flows remain available
  * after an upgrade. This stylesheet only owns the visual language.
+ *
+ * PALETTE: the values below mirror the Design System tokens
+ * (dss-monorepo/libs/ui/design-system/src/styles/globals.css: `.dark` = Pizarra,
+ * `.dark[data-palette='indigo']` = Indigo, and the `--inverse-accent` token).
+ * When the DS tokens change, update them here too; keycloak-theme.spec.ts in the
+ * design-system library fails if they drift. Keycloak is dark only; js/dss-appearance.js
+ * sets <html data-palette> from the `dss-palette` cookie (Pizarra when absent).
  */
-:root {
-  --dss-navy-950: #060b14;
-  --dss-navy-900: #0b1a38;
-  --dss-navy-800: #102b57;
-  --dss-blue-700: #1d4ed8;
-  --dss-blue-500: #2563eb;
-  --dss-cyan-400: #22d3ee;
-  --dss-cyan-500: #06b6d4;
-  --dss-gold-400: #fbbf24;
-  --dss-red-500: #dc2626;
-  --dss-foreground: #f3f7ff;
-  --dss-muted-foreground: #b2c5df;
-  --dss-border: #24416d;
-  --dss-card: rgba(11, 26, 56, 0.88);
-  --dss-input: rgba(6, 11, 20, 0.72);
+/* Pizarra (default). */
+:root,
+html[data-palette='pizarra'] {
+  color-scheme: dark;
+  --dss-background: #1d2431;
+  --dss-card: #252d3c;
+  --dss-popover: #2b3444;
+  --dss-border: #455064;
+  --dss-foreground: #eef2f8;
+  --dss-muted-foreground: #b3bdcd;
+  --dss-primary: #7cb0ff;
+  --dss-primary-foreground: #0d1626;
+  --dss-ring: #7cc8ff;
+  --dss-destructive: #ff9aa2;
+  --dss-warning: #ffcc66;
+  --dss-success: #6ee7d2;
+  --dss-inverse-accent: #5edbe9;
+  --dss-scrim: #0e1218;
+}
+
+html[data-palette='indigo'] {
+  --dss-background: #1b2340;
+  --dss-card: #232c4e;
+  --dss-popover: #28325a;
+  --dss-border: #414c78;
+  --dss-foreground: #eef1ff;
+  --dss-muted-foreground: #b9c1e0;
+  --dss-primary: #8c9bff;
+  --dss-primary-foreground: #111735;
+  --dss-ring: #8fdcff;
+  --dss-destructive: #ff9aa2;
+  --dss-warning: #ffcc66;
+  --dss-success: #6ee7d2;
+  --dss-inverse-accent: #6fd3ff;
+  --dss-scrim: #0c1024;
+}
+
+html {
+  background: var(--dss-background);
 }
 
 html,
@@ -36,11 +67,11 @@ html.login-pf body {
   min-height: 100vh;
   color: var(--dss-foreground);
   background:
-    radial-gradient(ellipse 60% 52% at 50% 44%, rgba(37, 99, 235, 0.4), transparent 66%),
-    radial-gradient(ellipse 48% 46% at 7% 8%, rgba(34, 211, 238, 0.18), transparent 72%),
-    radial-gradient(ellipse 45% 42% at 94% 92%, rgba(220, 38, 38, 0.15), transparent 72%),
-    radial-gradient(ellipse 35% 35% at 78% 20%, rgba(251, 191, 36, 0.09), transparent 70%),
-    var(--dss-navy-950);
+    radial-gradient(ellipse 60% 52% at 50% 44%, color-mix(in srgb, var(--dss-primary) 40%, transparent), transparent 66%),
+    radial-gradient(ellipse 48% 46% at 7% 8%, color-mix(in srgb, var(--dss-inverse-accent) 18%, transparent), transparent 72%),
+    radial-gradient(ellipse 45% 42% at 94% 92%, color-mix(in srgb, var(--dss-destructive) 15%, transparent), transparent 72%),
+    radial-gradient(ellipse 35% 35% at 78% 20%, color-mix(in srgb, var(--dss-warning) 9%, transparent), transparent 70%),
+    var(--dss-background);
   font-family: "Aptos", "Segoe UI", Arial, sans-serif;
 }
 
@@ -54,12 +85,12 @@ html.login-pf body::before {
   content: "";
   opacity: 0.54;
   background-image:
-    linear-gradient(rgba(178, 197, 223, 0.1) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(178, 197, 223, 0.1) 1px, transparent 1px),
-    radial-gradient(circle, rgba(178, 197, 223, 0.32) 0.7px, transparent 0.9px);
+    linear-gradient(color-mix(in srgb, var(--dss-muted-foreground) 10%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--dss-muted-foreground) 10%, transparent) 1px, transparent 1px),
+    radial-gradient(circle, color-mix(in srgb, var(--dss-muted-foreground) 32%, transparent) 0.7px, transparent 0.9px);
   background-size: 7.5rem 7.5rem, 7.5rem 7.5rem, 1.05rem 1.05rem;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.82), transparent 96%);
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.82), transparent 96%);
+  mask-image: linear-gradient(to bottom, var(--dss-scrim), transparent 96%);
+  -webkit-mask-image: linear-gradient(to bottom, var(--dss-scrim), transparent 96%);
 }
 
 html.login-pf body::after {
@@ -70,8 +101,8 @@ html.login-pf body::after {
   content: "";
   background-image:
     url("../img/dss-orbit-mesh.png"),
-    radial-gradient(ellipse 34% 26% at 50% 44%, rgba(34, 211, 238, 0.11), transparent 72%),
-    linear-gradient(118deg, rgba(6, 11, 20, 0.1), rgba(6, 11, 20, 0.72));
+    radial-gradient(ellipse 34% 26% at 50% 44%, color-mix(in srgb, var(--dss-inverse-accent) 11%, transparent), transparent 72%),
+    linear-gradient(118deg, color-mix(in srgb, var(--dss-scrim) 10%, transparent), color-mix(in srgb, var(--dss-scrim) 72%, transparent));
   background-position: center, center, center;
   background-size: min(92vw, 88rem) auto, auto, auto;
   background-repeat: no-repeat;
@@ -155,7 +186,7 @@ html.login-pf body::after {
   letter-spacing: 0.38em;
   line-height: 1.4;
   text-transform: uppercase;
-  text-shadow: 0 0 1rem rgba(34, 211, 238, 0.34);
+  text-shadow: 0 0 1rem color-mix(in srgb, var(--dss-inverse-accent) 34%, transparent);
 }
 
 .login-pf-page .card-pf {
@@ -165,13 +196,13 @@ html.login-pf body::after {
   padding: clamp(1.6rem, 4vw, 2.35rem);
   margin: 0 auto;
   overflow: hidden;
-  border: 1px solid rgba(178, 197, 223, 0.22);
+  border: 1px solid color-mix(in srgb, var(--dss-muted-foreground) 22%, transparent);
   border-radius: 1.35rem;
-  background: var(--dss-card);
+  background: color-mix(in srgb, var(--dss-card) 88%, transparent);
   box-shadow:
-    0 2.8rem 7rem rgba(0, 0, 0, 0.42),
-    0 0 4.5rem rgba(37, 99, 235, 0.18),
-    inset 0 1px 0 rgba(243, 247, 255, 0.08);
+    0 2.8rem 7rem color-mix(in srgb, var(--dss-scrim) 70%, transparent),
+    0 0 4.5rem color-mix(in srgb, var(--dss-primary) 18%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--dss-foreground) 8%, transparent);
   backdrop-filter: blur(1.25rem);
 }
 
@@ -189,8 +220,8 @@ html.login-pf body::after {
   left: 14%;
   height: 2px;
   content: "";
-  background: linear-gradient(90deg, transparent, var(--dss-cyan-400), transparent);
-  box-shadow: 0 0 1.5rem rgba(34, 211, 238, 0.75);
+  background: linear-gradient(90deg, transparent, var(--dss-inverse-accent), transparent);
+  box-shadow: 0 0 1.5rem color-mix(in srgb, var(--dss-inverse-accent) 75%, transparent);
 }
 
 .login-pf-page .card-pf h1,
@@ -212,18 +243,18 @@ html.login-pf body::after {
 
 .login-pf-page #kc-current-locale-link {
   padding: 0.35rem 0.55rem;
-  border: 1px solid rgba(178, 197, 223, 0.22);
+  border: 1px solid color-mix(in srgb, var(--dss-muted-foreground) 22%, transparent);
   border-radius: 0.45rem;
   color: var(--dss-muted-foreground);
-  background: rgba(6, 11, 20, 0.34);
+  background: color-mix(in srgb, var(--dss-scrim) 34%, transparent);
   font-size: 0.72rem;
 }
 
 .login-pf-page #language-switch1 {
   border: 1px solid var(--dss-border);
   border-radius: 0.55rem;
-  background: var(--dss-navy-900);
-  box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, 0.32);
+  background: var(--dss-popover);
+  box-shadow: 0 1rem 2.5rem color-mix(in srgb, var(--dss-scrim) 60%, transparent);
 }
 
 .login-pf-page .form-group {
@@ -252,8 +283,8 @@ html.login-pf body::after {
   border: 1px solid var(--dss-border);
   border-radius: 0.65rem;
   outline: none;
-  background: var(--dss-input);
-  box-shadow: inset 0 1px 0 rgba(243, 247, 255, 0.04);
+  background: color-mix(in srgb, var(--dss-background) 72%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--dss-foreground) 4%, transparent);
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 
@@ -262,31 +293,31 @@ html.login-pf body::after {
   font-size: 0.94rem;
   font-weight: 500;
   letter-spacing: 0.01em;
-  caret-color: var(--dss-cyan-400);
+  caret-color: var(--dss-ring);
 }
 
 .login-pf-page .form-control::placeholder {
-  color: rgba(178, 197, 223, 0.68);
+  color: color-mix(in srgb, var(--dss-muted-foreground) 68%, transparent);
 }
 
 .login-pf-page .form-control:hover,
 .login-pf-page input.pf-c-form-control:hover {
-  border-color: rgba(34, 211, 238, 0.58);
+  border-color: color-mix(in srgb, var(--dss-ring) 58%, transparent);
 }
 
 .login-pf-page .form-control:focus,
 .login-pf-page input.pf-c-form-control:focus,
 .login-pf-page select.pf-c-form-control:focus {
-  border-color: var(--dss-cyan-400);
-  background: rgba(6, 11, 20, 0.88);
-  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.22), 0 0 1.5rem rgba(34, 211, 238, 0.12);
+  border-color: var(--dss-ring);
+  background: color-mix(in srgb, var(--dss-background) 88%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dss-ring) 22%, transparent), 0 0 1.5rem color-mix(in srgb, var(--dss-ring) 12%, transparent);
 }
 
 .login-pf-page input:-webkit-autofill,
 .login-pf-page input:-webkit-autofill:hover,
 .login-pf-page input:-webkit-autofill:focus {
   -webkit-text-fill-color: var(--dss-foreground);
-  -webkit-box-shadow: 0 0 0 1000px var(--dss-input) inset;
+  -webkit-box-shadow: 0 0 0 1000px var(--dss-background) inset;
   transition: background-color 9999s ease-out;
 }
 
@@ -301,7 +332,7 @@ html.login-pf body::after {
   border: 1px solid var(--dss-border);
   border-left: 0;
   border-radius: 0 0.65rem 0.65rem 0;
-  background: rgba(16, 43, 87, 0.86);
+  background: color-mix(in srgb, var(--dss-popover) 86%, transparent);
 }
 
 .login-pf-page .pf-c-input-group {
@@ -318,7 +349,7 @@ html.login-pf body::after {
 }
 
 .login-pf-page .pf-c-input-group > input.pf-c-form-control {
-  background: var(--dss-input) !important;
+  background: color-mix(in srgb, var(--dss-background) 72%, transparent) !important;
   border: 1px solid var(--dss-border) !important;
   border-radius: 0.65rem 0 0 0.65rem !important;
 }
@@ -326,14 +357,14 @@ html.login-pf body::after {
 .login-pf-page .pf-c-input-group > input.pf-c-form-control:focus {
   position: relative;
   z-index: 1;
-  background: rgba(6, 11, 20, 0.94) !important;
-  border-color: var(--dss-cyan-400) !important;
+  background: color-mix(in srgb, var(--dss-background) 94%, transparent) !important;
+  border-color: var(--dss-ring) !important;
 }
 
 .login-pf-page .pf-c-input-group > .pf-c-button.pf-m-control {
   align-self: stretch;
   height: 3rem;
-  background: rgba(16, 43, 87, 0.86) !important;
+  background: color-mix(in srgb, var(--dss-popover) 86%, transparent) !important;
   border: 1px solid var(--dss-border) !important;
   border-left: 0 !important;
   border-radius: 0 0.65rem 0.65rem 0 !important;
@@ -346,8 +377,8 @@ html.login-pf body::after {
 .login-pf-page .pf-c-button.pf-m-control:hover,
 .login-pf-page .kc-form-password-toggle button:hover,
 .login-pf-page .kc-form-password-toggle .pf-c-button:hover {
-  color: var(--dss-cyan-400);
-  background: rgba(16, 43, 87, 1);
+  color: var(--dss-ring);
+  background: var(--dss-popover);
 }
 
 .login-pf-page .pf-c-input-group .pf-c-form-control,
@@ -361,11 +392,11 @@ html.login-pf body::after {
   width: 100%;
   min-height: 3rem;
   margin-top: 0.65rem;
-  border: 1px solid var(--dss-cyan-400);
+  border: 1px solid var(--dss-primary);
   border-radius: 0.65rem;
-  color: var(--dss-navy-950);
-  background: linear-gradient(100deg, var(--dss-blue-500), var(--dss-cyan-400));
-  box-shadow: 0 0.7rem 1.8rem rgba(34, 211, 238, 0.2);
+  color: var(--dss-primary-foreground);
+  background: linear-gradient(100deg, var(--dss-primary), var(--dss-inverse-accent));
+  box-shadow: 0 0.7rem 1.8rem color-mix(in srgb, var(--dss-primary) 20%, transparent);
   font-size: 0.82rem;
   font-weight: 800;
   letter-spacing: 0.16em;
@@ -381,7 +412,7 @@ html.login-pf body::after {
 .login-pf-page .pf-c-button.pf-m-primary:focus {
   filter: brightness(1.08);
   transform: translateY(-1px);
-  box-shadow: 0 0.9rem 2.2rem rgba(34, 211, 238, 0.34);
+  box-shadow: 0 0.9rem 2.2rem color-mix(in srgb, var(--dss-primary) 34%, transparent);
 }
 
 .login-pf-page .btn-primary:focus-visible,
@@ -389,12 +420,12 @@ html.login-pf body::after {
 .login-pf-page a:focus-visible,
 .login-pf-page input:focus-visible,
 .login-pf-page button:focus-visible {
-  outline: 3px solid rgba(34, 211, 238, 0.72);
+  outline: 3px solid color-mix(in srgb, var(--dss-ring) 72%, transparent);
   outline-offset: 3px;
 }
 
 .login-pf-page a {
-  color: var(--dss-cyan-400);
+  color: var(--dss-primary);
   font-weight: 600;
 }
 
@@ -410,10 +441,36 @@ html.login-pf body::after {
 
 .login-pf-page .alert,
 .login-pf-page .pf-c-alert {
-  border: 1px solid rgba(220, 38, 38, 0.55);
+  --dss-alert: var(--dss-primary);
+  border: 1px solid color-mix(in srgb, var(--dss-alert) 55%, transparent);
   border-radius: 0.65rem;
-  color: #fecaca;
-  background: rgba(127, 29, 29, 0.42);
+  color: var(--dss-alert);
+  background: color-mix(in srgb, var(--dss-alert) 8%, var(--dss-card));
+}
+
+.login-pf-page .alert-error,
+.login-pf-page .pf-c-alert.pf-m-danger {
+  --dss-alert: var(--dss-destructive);
+}
+
+.login-pf-page .alert-warning,
+.login-pf-page .pf-c-alert.pf-m-warning {
+  --dss-alert: var(--dss-warning);
+}
+
+.login-pf-page .alert-success,
+.login-pf-page .pf-c-alert.pf-m-success {
+  --dss-alert: var(--dss-success);
+}
+
+.login-pf-page .alert-info,
+.login-pf-page .pf-c-alert.pf-m-info {
+  --dss-alert: var(--dss-primary);
+}
+
+.login-pf-page .pf-c-alert .pf-c-alert__title,
+.login-pf-page .pf-c-alert .pf-c-alert__icon {
+  color: var(--dss-alert);
 }
 
 .login-pf-page #kc-info,
