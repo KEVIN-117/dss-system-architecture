@@ -4,19 +4,30 @@ import uatf.dss.authservice.domain.model.audit.AuditOutcome;
 import uatf.dss.authservice.domain.model.audit.AuditTargetType;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Filters for the administrative audit log. Every filter is optional; {@code from} is inclusive and {@code to}
- * exclusive. {@code actor} matches the actor's Keycloak id or username exactly.
+ * exclusive. {@code actor} matches the actor's Keycloak id or username exactly. {@code q} is a case-insensitive
+ * "contains" over the actor (username or Keycloak id), the action code and the target id. {@code targetTypes}
+ * matches any of the given types (empty: all). {@code sort} empty means the default order: occurrence time
+ * descending, then id descending.
  */
 public record ListAdminAuditQuery(
         String actor,
         String action,
-        AuditTargetType targetType,
+        String q,
+        List<AuditTargetType> targetTypes,
         String targetId,
         AuditOutcome outcome,
         Instant from,
         Instant to,
+        List<SortOrder<AdminAuditSortField>> sort,
         int page,
         int size) {
+
+    public ListAdminAuditQuery {
+        targetTypes = targetTypes == null ? List.of() : List.copyOf(targetTypes);
+        sort = sort == null ? List.of() : List.copyOf(sort);
+    }
 }

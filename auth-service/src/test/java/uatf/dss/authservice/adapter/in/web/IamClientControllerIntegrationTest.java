@@ -263,12 +263,29 @@ class IamClientControllerIntegrationTest {
     void listsClients() throws Exception {
         mockMvc.perform(get(CLIENTS).with(admin()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].clientId").value(hasItem("dss-bff")))
-                .andExpect(jsonPath("$[?(@.clientId == 'dss-permissions')].type").value(hasItem("BEARER_ONLY")))
-                .andExpect(jsonPath("$[?(@.clientId == 'dss-bff')].system").value(hasItem(true)));
+                .andExpect(jsonPath("$.content[*].clientId").value(hasItem("dss-bff")))
+                .andExpect(jsonPath("$.content[?(@.clientId == 'dss-permissions')].type").value(hasItem("BEARER_ONLY")))
+                .andExpect(jsonPath("$.content[?(@.clientId == 'dss-bff')].system").value(hasItem(true)))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(50))
+                .andExpect(jsonPath("$.totalElements").isNumber())
+                .andExpect(jsonPath("$.totalPages").isNumber());
         mockMvc.perform(get(CLIENTS).param("search", "olap").with(admin()))
-                .andExpect(jsonPath("$[*].clientId").value(org.hamcrest.Matchers.contains("olap-service")));
+                .andExpect(jsonPath("$.content[*].clientId").value(org.hamcrest.Matchers.contains("olap-service")))
+                .andExpect(jsonPath("$.totalElements").value(1));
         mockMvc.perform(get(CLIENTS + "/no-existe").with(admin())).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Orders the list by an allowed field, rejects any other with 400 and pages with the total")
+    void ordersAndPagesClients() throws Exception {
+        mockMvc.perform(get(CLIENTS).param("sort", "clientId,desc").param("size", "2").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.totalPages").value(org.hamcrest.Matchers.greaterThan(1)));
+        mockMvc.perform(get(CLIENTS).param("sort", "secret,asc").with(admin())).andExpect(status().isBadRequest());
+        mockMvc.perform(get(CLIENTS).param("sort", "clientId,sideways").with(admin())).andExpect(status().isBadRequest());
     }
 
     @Test

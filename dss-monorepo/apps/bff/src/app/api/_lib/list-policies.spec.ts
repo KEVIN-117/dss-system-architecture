@@ -6,6 +6,7 @@ import {
   CLOSURE_EVENTS_LIST_POLICY,
   ETL_EXECUTIONS_LIST_POLICY,
   ETL_LAUNCHES_LIST_POLICY,
+  IAM_CLIENTS_LIST_POLICY,
   USERS_LIST_POLICY,
 } from './list-policies';
 import { readListQuery, type BffListPolicy } from './list-query';
@@ -25,14 +26,51 @@ describe('list policies reproduce what each route accepted', () => {
     expect(accepts(USERS_LIST_POLICY, 'page=-1')).toBe(false);
   });
 
-  it('audit: filters, ISO date-times, size up to 100, no q, no unknown parameters', () => {
+  it('users: the sort allowlist is username, name, email and active, forwarded to auth-service', () => {
+    expect(USERS_LIST_POLICY.upstreamSort).toBe('forwarded');
+    for (const field of ['username', 'name', 'email', 'active']) {
+      expect(accepts(USERS_LIST_POLICY, `sort=${field},desc`)).toBe(true);
+    }
+    expect(accepts(USERS_LIST_POLICY, 'sort=email,asc&sort=username,desc')).toBe(true);
+    expect(accepts(USERS_LIST_POLICY, 'sort=password,asc')).toBe(false);
+    expect(accepts(USERS_LIST_POLICY, 'sort=roles,asc')).toBe(false);
+    expect(accepts(USERS_LIST_POLICY, 'sort=username,sideways')).toBe(false);
+  });
+
+  it('audit: sort allowlist, q up to 120 and several targetType values, forwarded to auth-service', () => {
+    expect(AUDIT_LIST_POLICY.upstreamSort).toBe('forwarded');
+    for (const field of ['occurredAt', 'actor', 'action', 'outcome']) {
+      expect(accepts(AUDIT_LIST_POLICY, `sort=${field},asc`)).toBe(true);
+    }
+    expect(accepts(AUDIT_LIST_POLICY, 'sort=ipAddress,asc')).toBe(false);
+    expect(accepts(AUDIT_LIST_POLICY, 'sort=targetId,asc')).toBe(false);
+    expect(accepts(AUDIT_LIST_POLICY, `q=${'a'.repeat(120)}`)).toBe(true);
+    expect(accepts(AUDIT_LIST_POLICY, `q=${'a'.repeat(121)}`)).toBe(false);
+    expect(accepts(AUDIT_LIST_POLICY, 'targetType=USER&targetType=CLIENT')).toBe(true);
+    expect(accepts(AUDIT_LIST_POLICY, 'targetType=USER&targetType=GROUP')).toBe(false);
+    expect(accepts(AUDIT_LIST_POLICY, 'targetType=USER&actor=a&actor=b')).toBe(false);
+    expect(accepts(AUDIT_LIST_POLICY, 'foo=1')).toBe(false);
+  });
+
+  it('IAM clients: q up to 64, size up to 200, sort allowlist, no other parameters', () => {
+    expect(IAM_CLIENTS_LIST_POLICY.upstreamSort).toBe('forwarded');
+    expect(accepts(IAM_CLIENTS_LIST_POLICY, `q=${'a'.repeat(64)}&page=1&size=200&sort=name,desc`)).toBe(true);
+    for (const field of ['clientId', 'name', 'type', 'enabled']) {
+      expect(accepts(IAM_CLIENTS_LIST_POLICY, `sort=${field},asc`)).toBe(true);
+    }
+    expect(accepts(IAM_CLIENTS_LIST_POLICY, `q=${'a'.repeat(65)}`)).toBe(false);
+    expect(accepts(IAM_CLIENTS_LIST_POLICY, 'size=201')).toBe(false);
+    expect(accepts(IAM_CLIENTS_LIST_POLICY, 'sort=secret,asc')).toBe(false);
+    expect(accepts(IAM_CLIENTS_LIST_POLICY, 'search=x')).toBe(false);
+  });
+
+  it('audit: filters, ISO date-times, size up to 100, no unknown parameters', () => {
     expect(accepts(AUDIT_LIST_POLICY, 'targetType=USER&outcome=FAILURE&from=2026-11-01T00:00:00Z&page=0&size=100')).toBe(true);
     expect(accepts(AUDIT_LIST_POLICY, 'size=101')).toBe(false);
     expect(accepts(AUDIT_LIST_POLICY, 'targetType=GROUP')).toBe(false);
     expect(accepts(AUDIT_LIST_POLICY, 'from=yesterday')).toBe(false);
     expect(accepts(AUDIT_LIST_POLICY, 'from=2026-11-01')).toBe(false);
     expect(accepts(AUDIT_LIST_POLICY, 'page=0&page=1')).toBe(false);
-    expect(accepts(AUDIT_LIST_POLICY, 'q=ana')).toBe(false);
     expect(accepts(AUDIT_LIST_POLICY, 'actor=' + 'a'.repeat(256))).toBe(false);
   });
 
@@ -66,6 +104,7 @@ describe('list policies reproduce what each route accepted', () => {
   it('every list orders by what its service orders by', () => {
     expect(USERS_LIST_POLICY.defaultSort).toEqual([{ field: 'username', direction: 'asc' }]);
     expect(AUDIT_LIST_POLICY.defaultSort).toEqual([{ field: 'occurredAt', direction: 'desc' }]);
+    expect(IAM_CLIENTS_LIST_POLICY.defaultSort).toEqual([{ field: 'clientId', direction: 'asc' }]);
     expect(ETL_EXECUTIONS_LIST_POLICY.defaultSort).toEqual([{ field: 'requestedAt', direction: 'desc' }]);
     expect(ETL_LAUNCHES_LIST_POLICY.defaultSort).toEqual([{ field: 'requestedAt', direction: 'desc' }]);
     expect(CLOSURE_EVENTS_LIST_POLICY.defaultSort).toEqual([{ field: 'occurredAt', direction: 'desc' }]);

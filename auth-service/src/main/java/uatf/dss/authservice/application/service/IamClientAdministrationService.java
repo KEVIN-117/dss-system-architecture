@@ -2,7 +2,10 @@ package uatf.dss.authservice.application.service;
 
 import uatf.dss.authservice.application.port.in.IamClientAdministrationUseCase;
 import uatf.dss.authservice.application.port.in.IamClientCommands;
+import uatf.dss.authservice.application.port.in.IamClientSortField;
 import uatf.dss.authservice.application.port.in.IamClientViews;
+import uatf.dss.authservice.application.port.in.PagedResult;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.out.IdentityClientAdminPort;
 import uatf.dss.authservice.domain.exception.conflict.IamRuleViolationException;
 import uatf.dss.authservice.domain.exception.notfound.IdentityResourceNotFoundException;
@@ -12,6 +15,11 @@ import uatf.dss.authservice.domain.model.identity.IdentityClient;
 import uatf.dss.authservice.domain.model.identity.IdentityClientDraft;
 import uatf.dss.authservice.domain.validator.ClientUriPolicy;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +46,9 @@ public class IamClientAdministrationService implements IamClientAdministrationUs
     public static final Set<String> SYSTEM_CLIENTS = Set.of(
             BFF_CLIENT, "uatf-auth-service", "olap-service", "dw-control-service", "dss-permissions",
             "account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console");
+    private static final Logger log = LoggerFactory.getLogger(IamClientAdministrationService.class);
+    /** Clients requested from Keycloak per call while collecting the list. */
+    static final int FETCH_BATCH = 200;
     static final Pattern CLIENT_ID = Pattern.compile("^[a-z][a-z0-9-]{2,63}$");
 
     private final IdentityClientAdminPort clients;
@@ -51,10 +62,52 @@ public class IamClientAdministrationService implements IamClientAdministrationUs
     }
 
     @Override
-    public List<IamClientViews.Client> listClients(String search, int page, int size) {
-        return clients.listClients(search, page * size, size).stream()
+    public PagedResult<IamClientViews.Client> listClients(String search, int page, int size,
+                                                          List<SortOrder<IamClientSortField>> sort) {
+        List<IdentityClient> found = new ArrayList<>();
+        while (found.size() < MAX_LISTED_CLIENTS) {
+            int batch = Math.min(FETCH_BATCH, MAX_LISTED_CLIENTS - found.size());
+            List<IdentityClient> chunk = clients.listClients(search, found.size(), batch);
+            found.addAll(chunk);
+            if (chunk.size() < batch) break;
+            if (found.size() >= MAX_LISTED_CLIENTS) {
+                log.warn("La lista de clientes alcanzó el tope de {}; puede haber más clientes sin listar.",
+                        MAX_LISTED_CLIENTS);
+            }
+        }
+        List<IamClientViews.Client> ordered = found.stream()
                 .map(IamClientAdministrationService::view)
+                .sorted(comparator(sort))
                 .toList();
+        int from = (int) Math.min((long) page * size, ordered.size());
+        int to = Math.min(from + size, ordered.size());
+        int totalPages = (int) Math.ceil((double) ordered.size() / size);
+        return new PagedResult<>(ordered.subList(from, to), page, size, ordered.size(), totalPages);
+    }
+
+    /** Order from the allowlist enum, default {@code clientId} ascending; {@code clientId} breaks every tie. */
+    static Comparator<IamClientViews.Client> comparator(List<SortOrder<IamClientSortField>> sort) {
+        Comparator<IamClientViews.Client> byClientId = Comparator.comparing(
+                IamClientViews.Client::clientId, String.CASE_INSENSITIVE_ORDER);
+        Comparator<IamClientViews.Client> result = null;
+        for (SortOrder<IamClientSortField> order : sort == null ? List.<SortOrder<IamClientSortField>>of() : sort) {
+            Comparator<IamClientViews.Client> next = switch (order.field()) {
+                case CLIENT_ID -> byClientId;
+                case NAME -> Comparator.comparing(IamClientViews.Client::name,
+                        Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
+                case TYPE -> Comparator.comparing(client -> client.type().name());
+                case ENABLED -> Comparator.comparing(IamClientViews.Client::enabled);
+            };
+            // Nulls (clients without a name) stay last in both directions.
+            if (!order.ascending()) {
+                next = order.field() == IamClientSortField.NAME
+                        ? Comparator.comparing(IamClientViews.Client::name,
+                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER.reversed()))
+                        : next.reversed();
+            }
+            result = result == null ? next : result.thenComparing(next);
+        }
+        return result == null ? byClientId : result.thenComparing(byClientId);
     }
 
     @Override

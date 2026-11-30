@@ -48,6 +48,7 @@ function toDirectoryQuery(query: ListQuery): AdminUserDirectoryQuery {
     ...(role === undefined ? {} : { role }),
     ...(facultyId === undefined ? {} : { facultyId: Number(facultyId) }),
     ...(careerId === undefined ? {} : { careerId }),
+    sort: query.sort,
     page: query.page,
     size: query.size,
   };

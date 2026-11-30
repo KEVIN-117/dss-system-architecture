@@ -15,10 +15,13 @@ import { NextResponse } from 'next/server';
  *   and nothing is forwarded. `forwarded` once the service takes `sort` (TBL-103): `sortable` is then
  *   the allowlist and the order is forwarded.
  * - `rejectUnknownParams`: routes that already refused unknown query parameters keep doing so.
+ * - `upstreamSearchParam`: name the service uses for the free-text search when it is not `q`
+ *   (IAM clients: `search`).
  */
 export interface BffListPolicy extends ListQueryPolicy {
   upstreamSort: 'fixed' | 'forwarded';
   rejectUnknownParams?: boolean;
+  upstreamSearchParam?: string;
 }
 
 export type ReadListQueryResult =
@@ -57,7 +60,14 @@ export function invalidQuery(details: string[]): NextResponse {
 
 /** Parameters to send upstream: page, size, `q` and filters; `sort` only when the service takes it. */
 export function upstreamListParams(query: ListQuery, policy: BffListPolicy): URLSearchParams {
-  return serializeListQuery({ ...query, sort: policy.upstreamSort === 'forwarded' ? query.sort : [] });
+  const params = serializeListQuery({ ...query, sort: policy.upstreamSort === 'forwarded' ? query.sort : [] });
+  const searchParam = policy.upstreamSearchParam;
+  if (searchParam && searchParam !== 'q' && params.has('q')) {
+    const search = params.get('q') as string;
+    params.delete('q');
+    params.set(searchParam, search);
+  }
+  return params;
 }
 
 export function isRawPage(value: unknown): value is RawPage<unknown> {

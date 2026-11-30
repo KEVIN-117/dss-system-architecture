@@ -1,9 +1,13 @@
 package uatf.dss.authservice.adapter.in.web;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
@@ -18,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry;
 import uatf.dss.authservice.application.port.in.AdminUserDirectoryPage;
+import uatf.dss.authservice.application.port.in.AdminUserSortField;
 import uatf.dss.authservice.application.port.in.GetAdminUserByIdUseCase;
 import uatf.dss.authservice.application.port.in.ListAdminUsersQuery;
 import uatf.dss.authservice.application.port.in.ListAdminUsersUseCase;
@@ -41,7 +46,10 @@ public class AdminUserDirectoryController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('iam:users:read')")
-    @Operation(summary = "Listar usuarios para administración", description = "Directorio paginado y filtrable. Requiere el permiso iam:users:read.")
+    @Parameter(name = "sort", in = ParameterIn.QUERY, array = @ArraySchema(schema = @Schema(type = "string")),
+            description = "Orden `campo,asc|desc`; se puede repetir (máximo 3). Campos: username, name, email, active")
+    @Operation(summary = "Listar usuarios para administración", description = "Directorio paginado, filtrable y ordenable. Requiere el permiso iam:users:read. "
+            + "Orden por defecto: username ascendente. Siempre se desempata por id.")
     public ResponseEntity<AdminUserDirectoryPage> listUsers(
             @Parameter(description = "Búsqueda parcial por username, correo, nombre o apellido")
             @RequestParam(required = false) @Size(max = 120) String q,
@@ -50,8 +58,12 @@ public class AdminUserDirectoryController {
             @RequestParam(required = false) @Min(0) Integer facultyId,
             @RequestParam(required = false) @Pattern(regexp = "[A-Za-z0-9]{3}") String careerId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        AdminUserDirectoryPage result = listUsers.execute(new ListAdminUsersQuery(q, active, role, facultyId, careerId, page, size));
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+            HttpServletRequest request) {
+        // Read raw: Spring would split "username,asc" into two list items.
+        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AdminUserSortField.class);
+        AdminUserDirectoryPage result = listUsers.execute(
+                new ListAdminUsersQuery(q, active, role, facultyId, careerId, sort, page, size));
         return ResponseEntity.ok(result);
     }
 

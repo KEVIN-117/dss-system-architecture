@@ -5,8 +5,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uatf.dss.authservice.application.port.in.AdminAuditPage;
+import uatf.dss.authservice.application.port.in.AdminAuditSortField;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.in.ListAdminAuditUseCase;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.domain.exception.validation.ValidationException;
 import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
 import uatf.dss.authservice.domain.model.audit.AuditActor;
@@ -60,8 +62,8 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                 "USER_ACADEMIC_CONTEXTS_REPLACED", AuditTargetType.USER, "u-1", null,
                 Map.of("academicContexts", List.of()), AuditOutcome.SUCCESS, null, Instant.parse("2026-11-20T10:00:00Z"));
         ListAdminAuditQuery expected = new ListAdminAuditQuery("ana.admin", "USER_ACADEMIC_CONTEXTS_REPLACED",
-                AuditTargetType.USER, "u-1", AuditOutcome.SUCCESS, Instant.parse("2026-11-01T00:00:00Z"),
-                Instant.parse("2026-12-01T00:00:00Z"), 1, 10);
+                null, List.of(AuditTargetType.USER), "u-1", AuditOutcome.SUCCESS, Instant.parse("2026-11-01T00:00:00Z"),
+                Instant.parse("2026-12-01T00:00:00Z"), List.of(), 1, 10);
         when(useCase.execute(expected)).thenReturn(new AdminAuditPage(List.of(entry), 1, 10, 11, 2));
 
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead()))
@@ -90,7 +92,7 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
 
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead()))).andExpect(status().isOk());
 
-        verify(useCase).execute(new ListAdminAuditQuery(null, null, null, null, null, null, null, 0, 20));
+        verify(useCase).execute(new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of(), 0, 20));
     }
 
     @Test
@@ -100,6 +102,41 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("targetType", "PLANET"))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("from", "ayer"))
+                .andExpect(status().isBadRequest());
+        verify(useCase, never()).execute(any());
+    }
+
+    @Test
+    void forwardsSearchMultipleTargetTypesAndEveryAllowedOrder() throws Exception {
+        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 20, 0, 0));
+
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead()))
+                        .param("q", "ana_%")
+                        .param("targetType", "USER").param("targetType", "CLIENT")
+                        .param("sort", "actor,asc").param("sort", "outcome,desc"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead()))
+                        .param("sort", "occurredAt,asc").param("sort", "action,desc"))
+                .andExpect(status().isOk());
+
+        verify(useCase).execute(new ListAdminAuditQuery(null, null, "ana_%", List.of(AuditTargetType.USER, AuditTargetType.CLIENT),
+                null, null, null, null,
+                List.of(new SortOrder<>(AdminAuditSortField.ACTOR, true), new SortOrder<>(AdminAuditSortField.OUTCOME, false)),
+                0, 20));
+        verify(useCase).execute(new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null,
+                List.of(new SortOrder<>(AdminAuditSortField.OCCURRED_AT, true), new SortOrder<>(AdminAuditSortField.ACTION, false)),
+                0, 20));
+    }
+
+    @Test
+    void rejectsUnknownSortFieldsBadDirectionsAndOversizedSearch() throws Exception {
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("sort", "beforeState,asc"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("sort", "actor,up"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("q", "a".repeat(121)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("targetType", "USER").param("targetType", "PLANET"))
                 .andExpect(status().isBadRequest());
         verify(useCase, never()).execute(any());
     }

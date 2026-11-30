@@ -93,7 +93,15 @@ async function mockBff(page: Page, origin: string, permissions: string[]): Promi
       sort: [{ field: 'occurredAt', direction: 'desc' }],
     });
   });
-  await page.route('**/api/admin/iam/clients?*', (route) => answer(route, origin, 200, clients));
+  await page.route('**/api/admin/iam/clients?*', (route) =>
+    answer(route, origin, 200, {
+      items: clients,
+      page: 0,
+      size: 200,
+      totalElements: clients.length,
+      totalPages: 1,
+      sort: [{ field: 'clientId', direction: 'asc' }],
+    }));
   await page.route('**/api/admin/iam/clients', async (route) => {
     state.createdClient = route.request().postDataJSON() as Record<string, unknown>;
     const created = { ...state.createdClient, enabled: true, system: false };
