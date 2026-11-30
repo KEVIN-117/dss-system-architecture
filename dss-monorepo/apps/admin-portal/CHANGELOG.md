@@ -7,6 +7,13 @@
 
 * Contrato de listas paginadas (ListQuery y Page&lt;T&gt;) en el BFF ([#526](https://github.com/KEVIN-117/dss-system-architecture/issues/526)) ([345a712](https://github.com/KEVIN-117/dss-system-architecture/commit/345a712333957274930a2f5c2bf5a2bbe9f95e98))
 
+## [1.19.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.18.0...admin-portal-v1.19.0) (2026-11-30)
+
+
+### Features
+
+* Contrato de listas paginadas (ListQuery y Page&lt;T&gt;) en el BFF ([#526](https://github.com/KEVIN-117/dss-system-architecture/issues/526)) ([345a712](https://github.com/KEVIN-117/dss-system-architecture/commit/345a712333957274930a2f5c2bf5a2bbe9f95e98))
+
 ## [1.18.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.17.0...admin-portal-v1.18.0) (2026-11-30)
 
 
