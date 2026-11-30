@@ -36,31 +36,65 @@
   --dp-topbar-h: 60px;
 }
 
-:root[data-docs-theme='dark'] {
-  --dp-bg: #0b1220;
-  --dp-bg-subtle: #111a2c;
-  --dp-sidebar: #0e1626;
-  --dp-ink: #f1f5fb;
+/* Dark palettes: `.dark` is Pizarra, Índigo overrides it. Values derive from
+   the Design System tokens (background, card, sidebar, foreground, primary,
+   ring). Pairs are asserted in specs/palette-contrast.spec.ts. */
+.dark {
+  --dp-bg: #1d2431;
+  --dp-bg-subtle: #252d3c;
+  --dp-sidebar: #212835;
+  --dp-ink: #eef2f8;
   --dp-text: #d5deea;
-  --dp-muted: #a8b6ca;
-  --dp-line: #24324a;
-  --dp-accent: #8db4ff;
-  --dp-accent-ink: #0b1220;
-  --dp-accent-soft: #1b2b4a;
-  --dp-focus: #67e8f9;
-  --dp-code-bg: #060b14;
+  --dp-muted: #b3bdcd;
+  --dp-line: #3a4559;
+  --dp-accent: #7cb0ff;
+  --dp-accent-ink: #0d1626;
+  --dp-accent-soft: #2e3d56;
+  --dp-focus: #7cc8ff;
+  --dp-code-bg: #161c27;
   --dp-code-ink: #e2e8f0;
-  --dp-inline-code: #1a2640;
+  --dp-inline-code: #2e3748;
   --dp-get: #7ee2b2;
-  --dp-get-bg: #12352a;
+  --dp-get-bg: #2d4246;
   --dp-post: #ffc27a;
-  --dp-post-bg: #3d2a12;
+  --dp-post-bg: #413d3d;
   --dp-put: #9cc0ff;
-  --dp-put-bg: #1b2b4a;
+  --dp-put-bg: #313d52;
   --dp-delete: #ffaaa3;
-  --dp-delete-bg: #3f1a19;
-  --dp-warning-bg: #2f2512;
-  --dp-warning-line: #8a6a24;
+  --dp-delete-bg: #413943;
+  --dp-warning-bg: #383837;
+  --dp-warning-line: #837049;
+  color-scheme: dark;
+}
+
+.dark[data-palette='indigo'],
+[data-palette='indigo'] .dark,
+.dark [data-palette='indigo'],
+[data-palette='indigo'].dark {
+  --dp-bg: #1b2340;
+  --dp-bg-subtle: #232c4e;
+  --dp-sidebar: #1f2747;
+  --dp-ink: #eef1ff;
+  --dp-text: #d6dcf2;
+  --dp-muted: #b9c1e0;
+  --dp-line: #373f68;
+  --dp-accent: #8c9bff;
+  --dp-accent-ink: #111735;
+  --dp-accent-soft: #2f3962;
+  --dp-focus: #8fdcff;
+  --dp-code-bg: #141a33;
+  --dp-code-ink: #e2e8f0;
+  --dp-inline-code: #2c375e;
+  --dp-get: #7ee2b2;
+  --dp-get-bg: #2b4252;
+  --dp-post: #ffc27a;
+  --dp-post-bg: #3f3c49;
+  --dp-put: #9cc0ff;
+  --dp-put-bg: #303c5f;
+  --dp-delete: #ffaaa3;
+  --dp-delete-bg: #3f3950;
+  --dp-warning-bg: #363745;
+  --dp-warning-line: #826f51;
   color-scheme: dark;
 }
 

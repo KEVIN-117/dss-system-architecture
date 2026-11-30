@@ -11,6 +11,17 @@ const withMDX = createMDX({
 
 export default withMDX({
   ...sharedConfig,
+  // Compile the design-system from source (like the other portals).
+  transpilePackages: ['@dss-monorepo/design-system'],
+  webpack(config) {
+    // Workspace libraries use NodeNext-style `.js` specifiers in TypeScript
+    // source; map them back to their TypeScript files during bundling.
+    config.resolve.extensionAlias = {
+      ...config.resolve.extensionAlias,
+      '.js': ['.ts', '.tsx', '.js'],
+    };
+    return config;
+  },
   pageExtensions: ['js', 'jsx', 'md', 'mdx', 'ts', 'tsx'],
   async redirects() {
     return [{ source: '/docs/administracion', destination: '/docs/guia-portal-administracion', permanent: true }];
