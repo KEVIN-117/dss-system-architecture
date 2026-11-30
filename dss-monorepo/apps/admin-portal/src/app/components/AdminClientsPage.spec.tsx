@@ -13,6 +13,7 @@ vi.mock('../data-access/iam-clients', async (importOriginal) => ({
   ...api,
 }));
 vi.mock('@dss-monorepo/rbac', () => ({ useHasPermission }));
+vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/clients'));
 
 import { IamRequestError } from '../data-access/iam-users';
 import type { IamClient } from '../data-access/iam-clients';
@@ -52,7 +53,7 @@ describe('AdminClientsPage', () => {
   it('lists clients sorted and marks protected ones read-only', async () => {
     render(<AdminClientsPage />);
     const table = await screen.findByRole('table', { name: 'Aplicaciones registradas' });
-    const rows = within(table).getAllByRole('row').slice(1);
+    const rows = [...table.querySelectorAll('tbody tr')] as HTMLElement[];
 
     const ids = rows.map((row) => within(row).getAllByRole('cell')[0].textContent ?? '');
     expect(ids.map((text) => text.match(/^[a-z-]+/)?.[0])).toEqual(['dss-bff', 'mi-spa', 'olap-service', 'portal-becas']);
@@ -87,13 +88,31 @@ describe('AdminClientsPage', () => {
     expect(screen.queryByRole('button', { name: /Rotar secreto/ })).toBeNull();
   });
 
-  it('searches by client id', async () => {
+  it('loads the whole list once and searches, filters and sorts it in the table', async () => {
     render(<AdminClientsPage />);
-    await screen.findByText('portal-becas');
-    fireEvent.change(screen.getByLabelText('Buscar por identificador'), { target: { value: ' becas ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+    const table = await screen.findByRole('table', { name: 'Aplicaciones registradas' });
+    const ids = () => [...table.querySelectorAll('tbody tr')].map((row) => row.textContent?.match(/^[a-z-]+/)?.[0]);
+    expect(api.listClients).toHaveBeenCalledWith('', expect.anything());
 
-    await waitFor(() => expect(api.listClients).toHaveBeenLastCalledWith('becas', expect.anything()));
+    fireEvent.change(screen.getByLabelText('Buscar en Aplicaciones registradas'), { target: { value: 'becas' } });
+    await waitFor(() => expect(ids()).toEqual(['portal-becas']));
+    fireEvent.change(screen.getByLabelText('Buscar en Aplicaciones registradas'), { target: { value: '' } });
+    await waitFor(() => expect(ids()).toHaveLength(4));
+
+    fireEvent.click(within(table).getByRole('button', { name: /^Aplicación/ }));
+    expect(ids()).toEqual(['portal-becas', 'olap-service', 'mi-spa', 'dss-bff']);
+    expect(api.listClients).toHaveBeenCalledTimes(1);
+  });
+
+  it('quick-filters inactive applications', async () => {
+    api.listClients.mockResolvedValue([olap, becas, { ...spa, enabled: false }]);
+    render(<AdminClientsPage />);
+    const table = await screen.findByRole('table', { name: 'Aplicaciones registradas' });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Inactiva/ }));
+    const rows = [...table.querySelectorAll('tbody tr')];
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain('mi-spa');
   });
 
   it('registers a confidential client and shows its secret once', async () => {

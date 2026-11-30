@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import Script from 'next/script';
+import { getAppearanceInitScript } from '@dss-monorepo/design-system/theme';
 import './global.css';
 import { Providers } from './providers';
 
@@ -26,11 +27,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       lang="es"
       data-theme="admin"
       className="dark"
+      data-palette="pizarra"
       suppressHydrationWarning
     >
       <head>
         <Script id="dss-theme-init" strategy="beforeInteractive">
-          {`try { document.documentElement.classList.toggle('dark', localStorage.getItem('dss-theme-mode') !== 'light'); } catch {}`}
+          {getAppearanceInitScript({ defaultMode: 'dark' })}
         </Script>
       </head>
       <body>

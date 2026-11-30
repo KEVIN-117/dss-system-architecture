@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/KEVIN-117/dss-system-architecture/compare/dw-migrator-v1.11.0...dw-migrator-v1.12.0) (2026-11-30)
+
+
+### Features
+
+* orden, búsqueda, filtros y exportación CSV en el servidor (TBL-103) ([#542](https://github.com/KEVIN-117/dss-system-architecture/issues/542)) ([0dbd573](https://github.com/KEVIN-117/dss-system-architecture/commit/0dbd5733073273f33ade457adf9ec940466704db))
+
 ## [1.11.0](https://github.com/KEVIN-117/dss-system-architecture/compare/dw-migrator-v1.10.0...dw-migrator-v1.11.0) (2026-11-26)
 
 

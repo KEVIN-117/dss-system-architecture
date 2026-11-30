@@ -13,21 +13,35 @@
   --uatf-sky-text: #006f9e;
   --uatf-ribbon: #d21f2b;
   --uatf-ribbon-text: #b3141f;
+  --uatf-on-accent: #ffffff;
   --uatf-panel: color-mix(in srgb, #ffffff 78%, transparent);
 }
 
 .dark {
-  --background: #050817;
-  --card: #0b1130;
-  --border: #1d2a5c;
-  --uatf-accent: #3a4ff0;
-  --uatf-accent-strong: #2a3bd0;
-  --uatf-accent-text: #93a3ff;
-  --uatf-sky: #2ec2f7;
-  --uatf-sky-text: #7fd8fa;
-  --uatf-ribbon: #f0414c;
-  --uatf-ribbon-text: #ff8a92;
-  --uatf-panel: color-mix(in srgb, #0d1438 72%, transparent);
+  --uatf-accent: #7cb0ff;
+  --uatf-accent-strong: #96c0ff;
+  --uatf-accent-text: #9cc3ff;
+  --uatf-sky: #5edbe9;
+  --uatf-sky-text: #8de6ef;
+  --uatf-ribbon: #ff9aa2;
+  --uatf-ribbon-text: #ff9aa2;
+  --uatf-on-accent: #0d1626;
+  --uatf-panel: color-mix(in srgb, #252d3c 72%, transparent);
+}
+
+.dark[data-palette='indigo'],
+[data-palette='indigo'] .dark,
+.dark [data-palette='indigo'],
+[data-palette='indigo'].dark {
+  --uatf-accent: #8c9bff;
+  --uatf-accent-strong: #a3b0ff;
+  --uatf-accent-text: #a9b5ff;
+  --uatf-sky: #6fd3ff;
+  --uatf-sky-text: #8fdcff;
+  --uatf-ribbon: #ff9aa2;
+  --uatf-ribbon-text: #ff9aa2;
+  --uatf-on-accent: #111735;
+  --uatf-panel: color-mix(in srgb, #232c4e 72%, transparent);
 }
 
 @theme inline {
@@ -41,6 +55,7 @@
   --color-uatf-sky-text: var(--uatf-sky-text);
   --color-uatf-ribbon: var(--uatf-ribbon);
   --color-uatf-ribbon-text: var(--uatf-ribbon-text);
+  --color-uatf-on-accent: var(--uatf-on-accent);
   --color-uatf-panel: var(--uatf-panel);
 
   --animate-marquee: marquee 30s linear infinite;
@@ -103,7 +118,7 @@ html.dark {
 
 ::selection {
   background: var(--uatf-accent);
-  color: #ffffff;
+  color: var(--uatf-on-accent);
 }
 
 :focus-visible {
@@ -143,10 +158,6 @@ html.dark {
 }
 
 /* Auth traffic router — portal gateway scene. */
-@keyframes gateway-drift {
-  from { transform: scale(1.04) translate3d(0, 0, 0); }
-  to { transform: scale(1.1) translate3d(-1.5%, -1%, 0); }
-}
 @keyframes gateway-rise {
   from { opacity: 0; transform: translateY(16px) scale(0.985); filter: blur(6px); }
   to { opacity: 1; transform: none; filter: none; }
@@ -162,7 +173,41 @@ html.dark {
 }
 @keyframes gateway-glow { 50% { opacity: 0.45; } }
 
-.gateway-drift { animation: gateway-drift 24s ease-in-out infinite alternate; }
+/* Gateway shield scene — CSS-only, deterministic, no JS timers. */
+@keyframes gs-enter {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes gs-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gs-breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.94; transform: scale(1.06); }
+}
+@keyframes gs-orbit { to { transform: rotate(360deg); } }
+@keyframes gs-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.05); box-shadow: 0 0 80px 0 var(--sc); }
+  100% { transform: scale(1); box-shadow: 0 0 40px -6px var(--sc); }
+}
+@keyframes gs-shake {
+  0%, 100% { transform: translateX(0); }
+  17%, 50%, 83% { transform: translateX(-4px); }
+  33%, 67% { transform: translateX(4px); }
+}
+
+.gs-enter { animation: gs-enter 0.7s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.gs-enter-rings { animation: gs-fade 0.7s ease-out 0.12s both; }
+.gs-enter-caption { animation: gs-fade 0.7s ease-out 0.5s both; }
+.gs-breathe { animation: gs-breathe 5s ease-in-out infinite; }
+.gs-orbit { animation: gs-orbit 14s linear infinite; }
+[data-scene='done'] .gs-ring { animation: gs-pop 0.5s ease-out; }
+[data-scene='error'] .gs-ring { animation: gs-shake 0.4s ease-in-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gs-enter, .gs-enter-rings, .gs-enter-caption, .gs-breathe, .gs-orbit,
+  [data-scene='done'] .gs-ring, [data-scene='error'] .gs-ring { animation: none; }
+}
+
 .gateway-rise { animation: gateway-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .gateway-spin { animation: gateway-spin 1.4s linear infinite; }
 .gateway-sweep { animation: gateway-sweep 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite; }

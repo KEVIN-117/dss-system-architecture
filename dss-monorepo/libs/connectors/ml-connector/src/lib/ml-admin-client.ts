@@ -26,6 +26,7 @@ import {
   type ForecastQuery,
   type ForecastRun,
   type MlJobListQuery,
+  type MlJobPage,
   type MlTask,
   type ModelComparison,
   type ModelHistory,
@@ -86,17 +87,26 @@ export async function listMlTasks(serviceUrl: string, accessToken: string, optio
   return response as MlTask[];
 }
 
-/** GET /v1/jobs: jobs of every operator, newest first. */
+/** GET /v1/jobs: one page of the jobs of every operator, newest first, with the total of the filters. */
 export async function listMlJobs(serviceUrl: string, accessToken: string, query: MlJobListQuery = {},
-  options: MlRequestOptions = {}): Promise<TrainingJob[]> {
+  options: MlRequestOptions = {}): Promise<MlJobPage> {
   if (query.kind !== undefined && !JOB_KINDS.includes(query.kind)) invalid('Unknown job kind');
   if (query.status !== undefined && !JOB_STATUSES.includes(query.status)) invalid('Unknown job status');
   if (query.studyId !== undefined && !/^[0-9a-f]{32}$/.test(query.studyId)) invalid('studyId must be 32 hex characters');
   if (query.limit !== undefined && (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > 200)) invalid('limit must be between 1 and 200');
-  const path = `/v1/jobs${queryString({ kind: query.kind, status: query.status, study_id: query.studyId, limit: query.limit })}`;
+  if (query.offset !== undefined && (!Number.isInteger(query.offset) || query.offset < 0 || query.offset > 25000)) invalid('offset must be between 0 and 25000');
+  const path = `/v1/jobs${queryString({ kind: query.kind, status: query.status, study_id: query.studyId, limit: query.limit, offset: query.offset })}`;
   const response = await requestJson(serviceUrl, path, accessToken, { method: 'GET' }, options);
-  if (!Array.isArray(response)) badResponse('job list');
-  return response.map(asJob);
+  if (!isRecord(response) || !Array.isArray(response.items)
+    || ![response.total, response.limit, response.offset].every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0)) {
+    badResponse('job list');
+  }
+  return {
+    items: response.items.map(asJob),
+    total: response.total as number,
+    limit: response.limit as number,
+    offset: response.offset as number,
+  };
 }
 
 /** GET /v1/jobs/{id}: any job kind. */

@@ -42,7 +42,7 @@ flowchart LR
 | Predicción | `prediction:train`, `prediction:publish`, `prediction:forecast:read` (PRED-106: leer pronósticos de postulaciones y matrícula) | prediction-service, BFF |
 | OLAP | `olap:admin`, `olap:user` | olap-service, BFF (`/rest/saiku/admin/**`) |
 | Data Warehouse | `dw:closure:read`, `dw:closure:manage`, `dw:etl-monitor:read`, `dw:etl:execute`, `dw:etl-schedule:manage` | dw-control-service, BFF |
-| IAM | `iam:users:read`, `iam:users:write`, `iam:users:credentials`, `iam:roles:read`, `iam:roles:write`, `iam:clients:read`, `iam:clients:write`, `iam:audit:read` | auth-service, BFF, admin-portal |
+| IAM | `iam:users:read`, `iam:users:write`, `iam:users:credentials`, `iam:roles:read`, `iam:roles:write`, `iam:clients:read`, `iam:clients:write`, `iam:audit:read`, `iam:users:export`, `iam:audit:export` (exportación CSV, sin rol por defecto; `iam-021`) | auth-service, BFF, admin-portal |
 | Servicio | `context:read` | auth-service (endpoint interno) |
 | Aplicaciones (IAM-020) | `portal:admin`, `portal:rector`, `portal:decano`, `portal:director` | Llegan al token; la landing, los dashboards y el admin-portal los exigen desde IAM-024 |
 

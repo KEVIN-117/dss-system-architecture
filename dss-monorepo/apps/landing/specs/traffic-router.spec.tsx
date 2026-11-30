@@ -49,6 +49,7 @@ describe('TrafficRouter', () => {
     replace.mockReset();
     vi.stubGlobal('location', {
       origin: 'http://localhost:3000',
+      href: 'http://localhost:3000/',
       search: '',
       replace,
     });

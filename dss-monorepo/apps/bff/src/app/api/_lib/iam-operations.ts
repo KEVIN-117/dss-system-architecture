@@ -15,6 +15,9 @@ import {
 } from '@dss-monorepo/auth-models';
 import type { IamHttpMethod } from '@dss-monorepo/auth-connector';
 
+import { AUDIT_LIST_POLICY, IAM_CLIENTS_LIST_POLICY } from './list-policies';
+import type { BffListPolicy } from './list-query';
+
 /**
  * The BFF surface of the auth-service IAM API (IAM-015): `/api/admin/iam/<path>` maps one-to-one to
  * `/api/v1/admin/iam/<path>`. Every operation names the `iam:*` permission the BFF requires before
@@ -34,6 +37,8 @@ export interface IamOperation {
   body?: (value: unknown) => boolean;
   /** Allowed query parameters; any other parameter is rejected. */
   query?: Readonly<Record<string, QueryRule>>;
+  /** Paged list: validated by the shared list contract and answered as `Page<T>` (takes the place of `query`). */
+  list?: BffListPolicy;
   /** The response contains a client secret shown once. */
   secret?: boolean;
 }
@@ -49,12 +54,7 @@ export const IAM_PARAMS: Readonly<Record<IamParam, (value: string) => boolean>> 
   clientId: (value) => SAFE_NAME.test(value),
 };
 
-const text = (max: number): QueryRule => (value) => value.length > 0 && value.length <= max;
 const oneOf = (...values: string[]): QueryRule => (value) => values.includes(value);
-const integer = (min: number, max = Number.MAX_SAFE_INTEGER): QueryRule => (value) =>
-  /^\d{1,9}$/.test(value) && Number(value) >= min && Number(value) <= max;
-const dateTime: QueryRule = (value) =>
-  value.length <= 40 && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
 const flag = oneOf('true', 'false');
 
 const user = { param: 'userId' } as const;
@@ -88,23 +88,13 @@ export const IAM_OPERATIONS: readonly IamOperation[] = [
   { method: 'PATCH', segments: ['permissions', permission], permission: 'iam:roles:write', body: isIamUpdatePermissionRequest },
   { method: 'DELETE', segments: ['permissions', permission], permission: 'iam:roles:write', query: { force: flag } },
   // Applications (IAM-008).
-  {
-    method: 'GET', segments: ['clients'], permission: 'iam:clients:read',
-    query: { search: text(64), page: integer(0), size: integer(1, 200) },
-  },
+  { method: 'GET', segments: ['clients'], permission: 'iam:clients:read', list: IAM_CLIENTS_LIST_POLICY },
   { method: 'POST', segments: ['clients'], permission: 'iam:clients:write', body: isIamCreateClientRequest, secret: true },
   { method: 'GET', segments: ['clients', client], permission: 'iam:clients:read' },
   { method: 'PATCH', segments: ['clients', client], permission: 'iam:clients:write', body: isIamUpdateClientRequest },
   { method: 'POST', segments: ['clients', client, 'secret'], permission: 'iam:clients:write', secret: true },
   // Audit (IAM-005).
-  {
-    method: 'GET', segments: ['audit'], permission: 'iam:audit:read',
-    query: {
-      actor: text(255), action: text(100), targetType: oneOf('USER', 'ROLE', 'PERMISSION', 'CLIENT'),
-      targetId: text(255), outcome: oneOf('PENDING', 'SUCCESS', 'FAILURE'), from: dateTime, to: dateTime,
-      page: integer(0), size: integer(1, 100),
-    },
-  },
+  { method: 'GET', segments: ['audit'], permission: 'iam:audit:read', list: AUDIT_LIST_POLICY },
 ];
 
 export type IamMatch =

@@ -1,13 +1,22 @@
 package chronos.dw.admin.adapter.in.rest.closure;
 
+import chronos.dw.admin.adapter.in.rest.SortParams;
 import chronos.dw.admin.application.port.in.CloseAcademicPeriodUseCase;
 import chronos.dw.admin.application.port.in.CreateAcademicClosureUseCase;
 import chronos.dw.admin.application.port.in.GetAcademicClosureUseCase;
 import chronos.dw.admin.application.port.in.ListAcademicClosureEventsUseCase;
 import chronos.dw.admin.application.port.in.ListAcademicClosuresUseCase;
 import chronos.dw.admin.application.port.in.ReopenAcademicPeriodUseCase;
+import chronos.dw.admin.domain.model.AcademicClosureEventSortField;
 import chronos.dw.admin.domain.model.AcademicClosureSearchCriteria;
+import chronos.dw.admin.domain.model.AcademicClosureSortField;
 import chronos.dw.admin.domain.model.ClosureStatus;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -58,14 +67,29 @@ public class AcademicClosureController {
         this.reopenAcademicPeriod = reopenAcademicPeriod;
     }
 
+    @Operation(
+            summary = "Lista los cierres académicos",
+            description = "Listado paginado. Orden por defecto: periodo más reciente primero (gestion, periodo y "
+                    + "closureId desc). Parámetro repetible sort=campo,asc|desc (máximo 3, sin repetir campo); "
+                    + "campos permitidos: gestion, periodo, status, effectiveAt, updatedAt. Ordenar por gestion "
+                    + "mantiene periodo como criterio secundario en el mismo sentido; effectiveAt nulo va al "
+                    + "final en ambos sentidos y closureId desempata siempre. Un campo, dirección o formato no "
+                    + "permitido responde 400 BAD_REQUEST.")
+    @Parameter(
+            name = "sort",
+            in = ParameterIn.QUERY,
+            array = @ArraySchema(schema = @Schema(type = "string")),
+            description = "Criterios de orden campo,asc|desc; repetible (máximo 3).")
     @GetMapping
     public AcademicClosurePageResponse list(
             @RequestParam(required = false) @Min(2000) Integer gestion,
             @RequestParam(required = false) @Min(1) Integer periodo,
             @RequestParam(required = false) ClosureStatus status,
             @RequestParam(defaultValue = "0") @Min(0) Integer page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size) {
-        var criteria = new AcademicClosureSearchCriteria(gestion, periodo, status);
+            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size,
+            HttpServletRequest request) {
+        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AcademicClosureSortField.class);
+        var criteria = new AcademicClosureSearchCriteria(gestion, periodo, status, sort);
         return AcademicClosurePageResponse.from(listAcademicClosures.list(criteria, page, size));
     }
 
@@ -77,15 +101,29 @@ public class AcademicClosureController {
                 .orElseThrow(() -> closureNotFound(closureId));
     }
 
+    @Operation(
+            summary = "Lista los eventos de un cierre académico",
+            description = "Auditoría paginada de las transiciones del cierre. Orden por defecto: más reciente "
+                    + "primero (occurredAt desc). Parámetro repetible sort=campo,asc|desc (máximo 3, sin repetir "
+                    + "campo); campos permitidos: occurredAt, fromStatus, toStatus, actorSubject. fromStatus nulo "
+                    + "(primer evento) va al final en ambos sentidos y eventId desempata siempre. Un campo, "
+                    + "dirección o formato no permitido responde 400 BAD_REQUEST.")
+    @Parameter(
+            name = "sort",
+            in = ParameterIn.QUERY,
+            array = @ArraySchema(schema = @Schema(type = "string")),
+            description = "Criterios de orden campo,asc|desc; repetible (máximo 3).")
     @GetMapping("/{closureId}/events")
     public AcademicClosureEventPageResponse events(
             @PathVariable @Positive long closureId,
             @RequestParam(defaultValue = "0") @Min(0) Integer page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size) {
+            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size,
+            HttpServletRequest request) {
+        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AcademicClosureEventSortField.class);
         if (getAcademicClosure.findById(closureId).isEmpty()) {
             throw closureNotFound(closureId);
         }
-        return AcademicClosureEventPageResponse.from(listAcademicClosureEvents.list(closureId, page, size));
+        return AcademicClosureEventPageResponse.from(listAcademicClosureEvents.list(closureId, sort, page, size));
     }
 
     @PostMapping

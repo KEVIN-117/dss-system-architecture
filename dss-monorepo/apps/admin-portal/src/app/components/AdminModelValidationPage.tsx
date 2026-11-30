@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Badge, Button } from '@dss-monorepo/design-system';
+import { Badge, Button, DataTable } from '@dss-monorepo/design-system';
 import { BarChart3, CheckCircle2, CircleSlash, Power, RefreshCw, ShieldCheck } from 'lucide-react';
 
 import {
@@ -9,6 +9,7 @@ import {
   type ModelRegistrySnapshot,
   type ModelSummary,
 } from '../data-access/ml-operations';
+import type { TableColumn } from '../lib/table-types';
 import { ActivateModelDialog, DeactivateModelDialog, scopeLabel } from './ml/model-actions';
 import {
   ConfusionMatrixChart,
@@ -25,6 +26,23 @@ import {
 import { ResidualsChart } from './ml/studio-charts';
 
 const MAX_COMPARED = 4;
+
+const getModelRowId = (model: ModelSummary) => `${model.model_id}-${model.version}`;
+
+function evidenceText(model: ModelSummary): string {
+  const kind = model.dataset.evidence_kind;
+  if (kind === 'synthetic_fixture') return 'Sintético';
+  if (kind === 'exploratory_unapproved') return 'Exploratorio';
+  return model.activatable ? 'Datos aprobados' : 'Sin aprobación';
+}
+
+function statusText(model: ModelSummary): string {
+  if (model.is_active) return 'Activo';
+  return model.activatable ? 'Activable' : 'No activable';
+}
+
+const EVIDENCE_OPTIONS = ['Datos aprobados', 'Sin aprobación', 'Exploratorio', 'Sintético'].map((label) => ({ value: label, label }));
+const STATUS_OPTIONS = ['Activo', 'Activable', 'No activable'].map((label) => ({ value: label, label }));
 
 function evidenceBadge(model: ModelSummary) {
   const kind = model.dataset.evidence_kind;
@@ -128,7 +146,7 @@ export function AdminModelValidationPage() {
   const focused = visible.find((m) => m.model_id === focusedId) ?? null;
   const activeInScope = models.find((m) => m.scope_key === scope && m.is_active) ?? null;
 
-  function toggleCompared(id: string) {
+  const toggleCompared = React.useCallback((id: string) => {
     setCompared((current) =>
       current.includes(id)
         ? current.filter((item) => item !== id)
@@ -136,7 +154,92 @@ export function AdminModelValidationPage() {
           ? current
           : [...current, id],
     );
-  }
+  }, []);
+
+  const columns = React.useMemo<TableColumn<ModelSummary>[]>(() => {
+    const metric = (
+      id: string,
+      label: string,
+      read: (model: ModelSummary) => number | null | undefined,
+      format: (value: number | null | undefined) => string,
+      bold = false,
+    ): TableColumn<ModelSummary> => ({
+      id,
+      accessorFn: (model) => read(model) ?? null,
+      meta: { label, align: 'right', mobile: 'meta', csv: (model) => format(read(model)) },
+      cell: ({ row }) => (
+        <span className={`tabular-nums ${bold ? 'font-semibold' : ''}`}>{format(read(row.original))}</span>
+      ),
+    });
+    const metricColumns: TableColumn<ModelSummary>[] = regression
+      ? [
+          metric('mae', 'MAE', (m) => m.regression_metrics?.mae, decimal),
+          metric('rmse', 'RMSE', (m) => m.regression_metrics?.rmse, decimal, true),
+          metric('r2', 'R²', (m) => m.regression_metrics?.r2, decimal),
+          metric('mape', 'MAPE', (m) => m.regression_metrics?.mape, percent),
+          metric('validation-rmse', 'RMSE validación', (m) => m.validation.mean_rmse, decimal),
+        ]
+      : [
+          metric('recall', 'Recall', (m) => m.test_metrics.recall, percent, true),
+          metric('precision', 'Precisión', (m) => m.test_metrics.precision, percent),
+          metric('f1', 'F1-Score', (m) => m.test_metrics.f1_score, percent, true),
+          metric('pr-auc', 'PR-AUC', (m) => m.test_metrics.pr_auc, decimal),
+          metric('roc-auc', 'ROC-AUC', (m) => m.test_metrics.roc_auc, decimal),
+        ];
+    return [
+      {
+        id: 'compare',
+        header: () => <span className="sr-only">Comparar</span>,
+        enableSorting: false,
+        meta: { label: 'Comparar', mobile: 'action', hideable: false, csv: false },
+        cell: ({ row }) => {
+          const model = row.original;
+          return (
+            <input
+              type="checkbox"
+              aria-label={`Comparar ${modelLabel(model)}`}
+              checked={compared.includes(model.model_id)}
+              disabled={!compared.includes(model.model_id) && compared.length >= MAX_COMPARED}
+              onChange={() => toggleCompared(model.model_id)}
+              className="size-4 accent-primary"
+            />
+          );
+        },
+      },
+      {
+        id: 'model',
+        accessorFn: (model) => algorithmName(model.algorithm),
+        meta: { label: 'Modelo', mobile: 'title', searchText: (model) => `${algorithmName(model.algorithm)} ${dateTime(model.created_at)}`, csv: (model) => `${algorithmName(model.algorithm)} ${model.version}` },
+        cell: ({ row }) => {
+          const model = row.original;
+          return (
+            <button
+              type="button"
+              aria-pressed={model.model_id === focusedId}
+              onClick={() => setFocusedId(model.model_id)}
+              className={`block rounded-sm text-left hover:underline ${model.model_id === focusedId ? 'text-primary' : ''}`}
+            >
+              <span className="block font-medium">{algorithmName(model.algorithm)}</span>
+              <span className="block text-xs font-normal text-muted-foreground">{dateTime(model.created_at)}</span>
+            </button>
+          );
+        },
+      },
+      {
+        id: 'data',
+        accessorFn: evidenceText,
+        meta: { label: 'Datos', mobile: 'badge', filter: { type: 'select', options: EVIDENCE_OPTIONS } },
+        cell: ({ row }) => evidenceBadge(row.original),
+      },
+      ...metricColumns,
+      {
+        id: 'status',
+        accessorFn: statusText,
+        meta: { label: 'Estado', mobile: 'badge', filter: { type: 'select', options: STATUS_OPTIONS } },
+        cell: ({ row }) => statusCell(row.original),
+      },
+    ];
+  }, [regression, compared, focusedId, toggleCompared]);
 
   return (
     <section className="mx-auto w-full max-w-7xl space-y-7 p-5 sm:p-7" aria-labelledby="model-validation-title">
@@ -210,79 +313,16 @@ export function AdminModelValidationPage() {
             </div>
             <span className="text-sm text-muted-foreground">{visible.length} candidatos</span>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[56rem] text-left text-sm">
-              <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3"><span className="sr-only">Comparar</span></th>
-                  <th className="px-4 py-3">Modelo</th>
-                  <th className="px-4 py-3">Datos</th>
-                  {regression ? (
-                    <>
-                      <th className="px-4 py-3 text-right">MAE</th>
-                      <th className="px-4 py-3 text-right">RMSE</th>
-                      <th className="px-4 py-3 text-right">R²</th>
-                      <th className="px-4 py-3 text-right">MAPE</th>
-                      <th className="px-4 py-3 text-right">RMSE validación</th>
-                    </>
-                  ) : (
-                    <>
-                      <th className="px-4 py-3 text-right">Recall</th>
-                      <th className="px-4 py-3 text-right">Precisión</th>
-                      <th className="px-4 py-3 text-right">F1-Score</th>
-                      <th className="px-4 py-3 text-right">PR-AUC</th>
-                      <th className="px-4 py-3 text-right">ROC-AUC</th>
-                    </>
-                  )}
-                  <th className="px-4 py-3">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {visible.map((model) => (
-                  <tr
-                    key={`${model.model_id}-${model.version}`}
-                    onClick={() => setFocusedId(model.model_id)}
-                    aria-selected={model.model_id === focusedId}
-                    className={`cursor-pointer transition-colors hover:bg-muted/40 ${model.model_id === focusedId ? 'bg-primary/5' : ''}`}
-                  >
-                    <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        aria-label={`Comparar ${modelLabel(model)}`}
-                        checked={compared.includes(model.model_id)}
-                        disabled={!compared.includes(model.model_id) && compared.length >= MAX_COMPARED}
-                        onChange={() => toggleCompared(model.model_id)}
-                        className="size-4 accent-primary"
-                      />
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-medium">{algorithmName(model.algorithm)}</p>
-                      <p className="text-xs text-muted-foreground">{dateTime(model.created_at)}</p>
-                    </td>
-                    <td className="px-4 py-3">{evidenceBadge(model)}</td>
-                    {regression ? (
-                      <>
-                        <td className="px-4 py-3 text-right tabular-nums">{decimal(model.regression_metrics?.mae)}</td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{decimal(model.regression_metrics?.rmse)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{decimal(model.regression_metrics?.r2)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{percent(model.regression_metrics?.mape)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{decimal(model.validation.mean_rmse)}</td>
-                      </>
-                    ) : (
-                      <>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{percent(model.test_metrics.recall)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{percent(model.test_metrics.precision)}</td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{percent(model.test_metrics.f1_score)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{decimal(model.test_metrics.pr_auc)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{decimal(model.test_metrics.roc_auc)}</td>
-                      </>
-                    )}
-                    <td className="px-4 py-3">{statusCell(model)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<ModelSummary>
+            className="rounded-none border-0 shadow-none"
+            caption="Candidatos de modelo"
+            columns={columns}
+            data={visible}
+            getRowId={getModelRowId}
+            search={{ placeholder: 'Buscar por modelo, datos o estado' }}
+            exportCsv={{ filename: 'validacion-modelos' }}
+            pageSizeOptions={[10, 20, 50]}
+          />
         </section>
       )}
 

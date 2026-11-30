@@ -1,12 +1,20 @@
 package chronos.dw.admin.adapter.in.rest.loadmanager;
 
+import chronos.dw.admin.adapter.in.rest.SortParams;
 import chronos.dw.admin.application.port.in.LaunchEtlProcessUseCase;
 import chronos.dw.admin.application.port.in.QueryLoadManagerUseCase;
 import chronos.dw.admin.application.port.in.StopEtlLaunchUseCase;
 import chronos.dw.admin.domain.model.EtlLaunch;
 import chronos.dw.admin.domain.model.EtlLaunchSearchCriteria;
+import chronos.dw.admin.domain.model.EtlLaunchSortField;
 import chronos.dw.admin.domain.model.EtlLaunchStatus;
 import chronos.dw.admin.domain.model.EtlLaunchTrigger;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -66,6 +74,18 @@ public class LoadManagerController {
         return queries.processes().stream().map(EtlProcessResponse::from).toList();
     }
 
+    @Operation(
+            summary = "Lista los lanzamientos ETL",
+            description = "Historial paginado. Orden por defecto: más reciente primero (requestedAt desc). "
+                    + "Parámetro repetible sort=campo,asc|desc (máximo 3, sin repetir campo); campos permitidos: "
+                    + "requestedAt, startedAt, finishedAt, status, processCode, trigger. Las fechas nulas van al "
+                    + "final en ambos sentidos y el id del lanzamiento desempata siempre. Un campo, dirección o "
+                    + "formato no permitido responde 400 BAD_REQUEST.")
+    @Parameter(
+            name = "sort",
+            in = ParameterIn.QUERY,
+            array = @ArraySchema(schema = @Schema(type = "string")),
+            description = "Criterios de orden campo,asc|desc; repetible (máximo 3).")
     @GetMapping("/launches")
     public EtlLaunchPageResponse launches(
             @RequestParam(required = false) @Pattern(regexp = "^[A-Z][A-Z0-9_]{1,31}$") String processCode,
@@ -73,8 +93,10 @@ public class LoadManagerController {
             @RequestParam(required = false) EtlLaunchTrigger trigger,
             @RequestParam(required = false) @Positive Long scheduleId,
             @RequestParam(defaultValue = "0") @Min(0) Integer page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size) {
-        var criteria = new EtlLaunchSearchCriteria(processCode, status, trigger, scheduleId);
+            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size,
+            HttpServletRequest request) {
+        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), EtlLaunchSortField.class);
+        var criteria = new EtlLaunchSearchCriteria(processCode, status, trigger, scheduleId, sort);
         return EtlLaunchPageResponse.from(queries.launches(criteria, page, size));
     }
 

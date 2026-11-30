@@ -99,6 +99,59 @@ describe('BFF analytic GraphQL resolvers', () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain('event_type=student_gpa');
   });
 
+  it('forwards sort, search and filters of publication results and keeps filtered_count (TBL-103.3)', async () => {
+    vi.stubEnv('PREDICTION_SERVICE_URL', 'http://prediction-service:8000');
+    const publication = { status: 'PUBLISHED', result_count: 40, filtered_count: 3, has_more: false, results: [] };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ publication }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await resolver().predictionPublication({}, {
+      programRef: '025', cutId: '2020-2', limit: 10, offset: 20,
+      sort: [{ field: 'event_probability', direction: 'DESC' }, { field: 'subject_ref' }],
+      q: '  ana_01 ', predictedClass: ['POSITIVE_EVENT', 'NEGATIVE_EVENT'], resultProgramRef: ['025'],
+    }, ctx()) as { publication: typeof publication };
+
+    expect(result.publication.filtered_count).toBe(3);
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      'http://prediction-service:8000/v1/prediction-publications?program_ref=025&cut_id=2020-2&limit=10&offset=20&event_type=program_dropout'
+      + '&sort=event_probability%2Cdesc&sort=subject_ref%2Casc&q=ana_01'
+      + '&predicted_class=POSITIVE_EVENT&predicted_class=NEGATIVE_EVENT&result_program_ref=025',
+    );
+  });
+
+  it('rejects invalid result sort, search and filters before calling Prediction Service', async () => {
+    vi.stubEnv('PREDICTION_SERVICE_URL', 'http://prediction-service:8000');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const base = { programRef: '025', cutId: '2020-2' };
+    const invalid = [
+      { sort: [{ field: 'password' }] },
+      { sort: [{ field: 'subject_ref' }, { field: 'subject_ref', direction: 'DESC' }] },
+      { sort: ['event_probability', 'predicted_class', 'subject_ref', 'program_ref'].map((field) => ({ field })) },
+      { q: 'x'.repeat(65) },
+      { predictedClass: ["POSITIVE'; --"] },
+      { predictedClass: Array.from({ length: 51 }, (_, i) => `C${i}`) },
+      { resultProgramRef: ['../x'] },
+    ];
+    for (const extra of invalid) {
+      await expect(resolver().predictionPublication({}, { ...base, ...extra }, ctx()))
+        .rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the career scope when filters are present: another program cannot be requested or filtered', async () => {
+    vi.stubEnv('PREDICTION_SERVICE_URL', 'http://prediction-service:8000');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(resolver().predictionPublication({}, { programRef: '999', cutId: '2020-2', q: 'ana', resultProgramRef: ['999'] }, ctx()))
+      .rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } });
+    await expect(resolver().predictionPublication({}, { programRef: '025', cutId: '2020-2', resultProgramRef: ['025', '999'] }, ctx()))
+      .rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('rejects an unsupported prediction objective before calling Prediction Service', async () => {
     vi.stubEnv('PREDICTION_SERVICE_URL', 'http://prediction-service:8000');
     const fetchMock = vi.fn();

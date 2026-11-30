@@ -1,5 +1,54 @@
 # Changelog
 
+## [1.22.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.21.0...admin-portal-v1.22.0) (2026-11-30)
+
+
+### Features
+
+* **admin-portal:** tablas grandes en modo servidor con DataTable y Closes ([#550](https://github.com/KEVIN-117/dss-system-architecture/issues/550)) ([0c90aff](https://github.com/KEVIN-117/dss-system-architecture/commit/0c90aff7bf9649a4092396b1d51cff0272b13ef5))
+
+## [1.21.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.20.0...admin-portal-v1.21.0) (2026-11-30)
+
+
+### Features
+
+* orden, búsqueda, filtros y exportación CSV en el servidor (TBL-103) ([#542](https://github.com/KEVIN-117/dss-system-architecture/issues/542)) ([0dbd573](https://github.com/KEVIN-117/dss-system-architecture/commit/0dbd5733073273f33ade457adf9ec940466704db))
+
+## [1.20.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.19.0...admin-portal-v1.20.0) (2026-11-30)
+
+
+### Features
+
+* **admin-portal:** Tablas pequeñas de admin-portal (IAM y ML) en modo cliente ([#530](https://github.com/KEVIN-117/dss-system-architecture/issues/530)) ([c30beff](https://github.com/KEVIN-117/dss-system-architecture/commit/c30beffe9aac10fc5d241ac0e5c02af2f4ac6c6f))
+
+## [1.19.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.18.0...admin-portal-v1.19.0) (2026-11-30)
+
+
+### Features
+
+* Contrato de listas paginadas (ListQuery y Page&lt;T&gt;) en el BFF ([#526](https://github.com/KEVIN-117/dss-system-architecture/issues/526)) ([345a712](https://github.com/KEVIN-117/dss-system-architecture/commit/345a712333957274930a2f5c2bf5a2bbe9f95e98))
+
+## [1.19.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.18.0...admin-portal-v1.19.0) (2026-11-30)
+
+
+### Features
+
+* Contrato de listas paginadas (ListQuery y Page&lt;T&gt;) en el BFF ([#526](https://github.com/KEVIN-117/dss-system-architecture/issues/526)) ([345a712](https://github.com/KEVIN-117/dss-system-architecture/commit/345a712333957274930a2f5c2bf5a2bbe9f95e98))
+
+## [1.18.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.17.0...admin-portal-v1.18.0) (2026-11-30)
+
+
+### Features
+
+* **design-system:** DataTable dinámico con TanStack ([#517](https://github.com/KEVIN-117/dss-system-architecture/issues/517)) ([9935dcb](https://github.com/KEVIN-117/dss-system-architecture/commit/9935dcb68c5bc01ce2fc948a0171453a878a09bf)), closes [#510](https://github.com/KEVIN-117/dss-system-architecture/issues/510)
+
+## [1.17.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.16.0...admin-portal-v1.17.0) (2026-11-29)
+
+
+### Features
+
+* **portales:** paleta oscura seleccionable en portales, Espacio OLAP y gráficos ([#491](https://github.com/KEVIN-117/dss-system-architecture/issues/491)) ([3e3999d](https://github.com/KEVIN-117/dss-system-architecture/commit/3e3999d48d825e3362f4cb5e4b5dba3d62b78272)), closes [#477](https://github.com/KEVIN-117/dss-system-architecture/issues/477)
+
 ## [1.16.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.15.0...admin-portal-v1.16.0) (2026-11-29)
 
 

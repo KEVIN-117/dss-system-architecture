@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.19.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.18.0...bff-v1.19.0) (2026-11-30)
+
+
+### Features
+
+* orden, búsqueda, filtros y exportación CSV en el servidor (TBL-103) ([#542](https://github.com/KEVIN-117/dss-system-architecture/issues/542)) ([0dbd573](https://github.com/KEVIN-117/dss-system-architecture/commit/0dbd5733073273f33ade457adf9ec940466704db))
+
+## [1.18.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.17.0...bff-v1.18.0) (2026-11-30)
+
+
+### Features
+
+* Contrato de listas paginadas (ListQuery y Page&lt;T&gt;) en el BFF ([#526](https://github.com/KEVIN-117/dss-system-architecture/issues/526)) ([345a712](https://github.com/KEVIN-117/dss-system-architecture/commit/345a712333957274930a2f5c2bf5a2bbe9f95e98))
+* **design-system:** DataTable dinámico con TanStack ([#517](https://github.com/KEVIN-117/dss-system-architecture/issues/517)) ([9935dcb](https://github.com/KEVIN-117/dss-system-architecture/commit/9935dcb68c5bc01ce2fc948a0171453a878a09bf)), closes [#510](https://github.com/KEVIN-117/dss-system-architecture/issues/510)
+
 ## [1.17.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.16.2...bff-v1.17.0) (2026-11-29)
 
 

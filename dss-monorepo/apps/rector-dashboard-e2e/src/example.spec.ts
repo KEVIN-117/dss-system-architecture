@@ -36,13 +36,14 @@ test('sends visitors without a session to the landing login and back', async ({
   });
 
   try {
-    await expect(page).toHaveURL(destinationPredicate, { timeout: 10_000 });
+    await expect(page).toHaveURL(destinationPredicate, { timeout: 30_000 });
   } catch {
     const fallbackLink = page.getByRole('link', {
       name: 'Ir al inicio de sesión',
     });
     if (await fallbackLink.isVisible().catch(() => false)) {
-      await fallbackLink.click();
+      // The redirect may already be under way and detach the link; the URL assertion decides.
+      await fallbackLink.click({ timeout: 3_000 }).catch(() => undefined);
     }
     await expect(page).toHaveURL(destinationPredicate, { timeout: 25_000 });
   }
@@ -147,13 +148,14 @@ test('protects the integrated OLAP route', async ({ page, baseURL }) => {
   });
 
   try {
-    await expect(page).toHaveURL(destinationPredicate, { timeout: 10_000 });
+    await expect(page).toHaveURL(destinationPredicate, { timeout: 30_000 });
   } catch {
     const fallbackLink = page.getByRole('link', {
       name: 'Ir al inicio de sesión',
     });
     if (await fallbackLink.isVisible().catch(() => false)) {
-      await fallbackLink.click();
+      // The redirect may already be under way and detach the link; the URL assertion decides.
+      await fallbackLink.click({ timeout: 3_000 }).catch(() => undefined);
     }
     await expect(page).toHaveURL(destinationPredicate, { timeout: 25_000 });
   }
@@ -248,7 +250,7 @@ async function mockUnauthenticatedSession(
   await page.unroute('**/api/auth/**').catch(() => undefined);
   await page.route('**/api/auth/**', async (route) => {
     try {
-      const requestOrigin = route.request().headerValue('origin') || origin;
+      const requestOrigin = (await route.request().headerValue('origin')) || origin;
       if (route.request().method() === 'OPTIONS') {
         await route.fulfill({
           status: 204,

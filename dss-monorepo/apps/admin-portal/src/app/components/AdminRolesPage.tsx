@@ -10,15 +10,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DataTable,
   Input,
-  Loader,
   Select,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
 } from '@dss-monorepo/design-system';
 import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useHasPermission } from '@dss-monorepo/rbac';
@@ -31,10 +25,18 @@ import {
   updateRole,
   type IamRole,
 } from '../data-access/iam-access';
+import type { TableColumn } from '../lib/table-types';
+import { useTableUrlState } from '../lib/use-table-url-state';
 import { DeleteInUseDialog } from './DeleteInUseDialog';
 
 /** Shown for roles without an application: their holders cannot open any portal (IAM-022). */
 export const NO_APP_WARNING = 'Sin aplicación: nadie podrá entrar con este rol';
+
+const ROLE_DEFAULT_SORT = [{ id: 'name', desc: false }];
+const NO_APP_LABEL = 'Sin aplicación';
+const roleAppLabel = (role: IamRole) => dssAppById(role.portal)?.label ?? NO_APP_LABEL;
+const getRoleId = (role: IamRole) => role.name;
+const ROLE_APP_OPTIONS = [...DSS_APPS.map((app) => app.label), NO_APP_LABEL].map((label) => ({ value: label, label }));
 
 /** Roles of the realm (IAM-017): create, describe, choose their application (IAM-022) and delete. */
 export function AdminRolesPage() {
@@ -51,7 +53,7 @@ export function AdminRolesPage() {
     setError(null);
     try {
       const result = await listRoles(signal);
-      setRoles([...result].sort((left, right) => left.name.localeCompare(right.name)));
+      setRoles(result);
     } catch (cause) {
       if (signal?.aborted) return;
       setError(cause instanceof Error ? cause.message : 'No se pudieron cargar los roles.');
@@ -65,6 +67,73 @@ export function AdminRolesPage() {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  const tableUrlState = useTableUrlState({ defaults: { sorting: ROLE_DEFAULT_SORT } });
+  const columns = React.useMemo<TableColumn<IamRole>[]>(() => {
+    const base: TableColumn<IamRole>[] = [
+      {
+        id: 'name',
+        accessorFn: (role) => role.name,
+        meta: { label: 'Rol', mobile: 'title', filter: { type: 'text', placeholder: 'Filtrar rol' } },
+        cell: ({ row }) => (
+          <span className="flex flex-wrap items-center gap-2 font-mono text-sm">
+            {row.original.name}
+            {row.original.system && <Badge variant="outline">Sistema</Badge>}
+          </span>
+        ),
+      },
+      {
+        id: 'description',
+        accessorFn: (role) => role.description ?? '',
+        meta: { label: 'Descripción', mobile: 'meta', csv: (role) => role.description ?? '' },
+        cell: ({ row }) => (
+          <span className="font-sans text-sm text-muted-foreground">{row.original.description || '—'}</span>
+        ),
+      },
+      {
+        id: 'portal',
+        accessorFn: roleAppLabel,
+        meta: {
+          label: 'Aplicación',
+          mobile: 'badge',
+          filter: { type: 'select', options: ROLE_APP_OPTIONS },
+        },
+        cell: ({ row }) =>
+          dssAppById(row.original.portal)?.label ?? (
+            <span className="text-amber-700 dark:text-amber-400">{NO_APP_WARNING}</span>
+          ),
+      },
+    ];
+    if (!canWrite) return base;
+    return [
+      ...base,
+      {
+        id: 'actions',
+        header: () => <span className="sr-only">Acciones</span>,
+        meta: { label: 'Acciones', hideable: false, csv: false, align: 'right', mobile: 'action' },
+        cell: ({ row }) => {
+          const role = row.original;
+          return (
+            <div className="flex justify-end gap-1">
+              <Button variant="ghost" size="sm" aria-label={`Editar ${role.name}`} onClick={() => setEditing(role)}>
+                <Pencil aria-hidden="true" className="size-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Eliminar ${role.name}`}
+                disabled={role.system}
+                title={role.system ? 'Los roles del sistema se pueden editar, pero no eliminar.' : undefined}
+                onClick={() => setDeleting(role.name)}
+              >
+                <Trash2 aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+          );
+        },
+      },
+    ];
+  }, [canWrite]);
 
   return (
     <section className="space-y-6" aria-labelledby="admin-roles-title">
@@ -97,77 +166,19 @@ export function AdminRolesPage() {
           <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>Cerrar aviso</Button>
         </div>
       )}
-      {error && (
-        <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-          <p className="font-medium">No se pudieron cargar los roles</p>
-          <p className="mt-1">{error}</p>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => void load()}>Reintentar</Button>
-        </div>
-      )}
-
-      <div className="rounded-xl border border-border bg-card" aria-busy={loading}>
-        <Table aria-label="Roles del realm">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Rol</TableHead>
-              <TableHead>Descripción</TableHead>
-              <TableHead>Aplicación</TableHead>
-              <TableHead className="text-right">Acciones</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {roles.map((role) => (
-              <TableRow key={role.name}>
-                <TableCell className="font-mono text-sm">
-                  <span className="flex flex-wrap items-center gap-2">
-                    {role.name}
-                    {role.system && <Badge variant="outline">Sistema</Badge>}
-                  </span>
-                </TableCell>
-                <TableCell className="font-sans text-sm text-muted-foreground">{role.description || '—'}</TableCell>
-                <TableCell className="font-sans text-sm">
-                  {dssAppById(role.portal)?.label ?? (
-                    <span className="text-amber-700 dark:text-amber-400">{NO_APP_WARNING}</span>
-                  )}
-                </TableCell>
-                <TableCell>
-                  {canWrite && (
-                    <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="sm" aria-label={`Editar ${role.name}`} onClick={() => setEditing(role)}>
-                        <Pencil aria-hidden="true" className="size-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Eliminar ${role.name}`}
-                        disabled={role.system}
-                        title={role.system ? 'Los roles del sistema se pueden editar, pero no eliminar.' : undefined}
-                        onClick={() => setDeleting(role.name)}
-                      >
-                        <Trash2 aria-hidden="true" className="size-4" />
-                      </Button>
-                    </div>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-            {!loading && roles.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={4} className="h-24 text-center font-sans text-muted-foreground">
-                  {error ? 'Verifica la conexión e inténtalo de nuevo.' : 'No hay roles.'}
-                </TableCell>
-              </TableRow>
-            )}
-            {loading && roles.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={4} role="status">
-                  <Loader text="Cargando roles…" fullScreen={false} className="min-h-24" />
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      <DataTable<IamRole>
+        {...tableUrlState}
+        caption="Roles del realm"
+        columns={columns}
+        data={roles}
+        getRowId={getRoleId}
+        loading={loading && roles.length === 0}
+        error={error}
+        onRetry={() => void load()}
+        search={{ placeholder: 'Buscar por rol, descripción o aplicación' }}
+        exportCsv={{ filename: 'roles' }}
+        emptyMessage="No hay roles."
+      />
 
       {canWrite && (
         <RoleFormDialog

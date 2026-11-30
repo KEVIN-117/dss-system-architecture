@@ -1,21 +1,30 @@
 'use client';
 
 import * as React from 'react';
-import { Button } from '@dss-monorepo/design-system';
+import { Button, DataTable } from '@dss-monorepo/design-system';
 import { ListChecks, RefreshCw, XCircle } from 'lucide-react';
 
 import {
   cancelMlJob,
   isJobActive,
-  listMlJobs,
+  queryMlJobs,
   type MlJob,
   type MlJobKind,
   type MlJobStatus,
 } from '../../data-access/ml-studio';
+import type { TableColumn } from '../../lib/table-types';
+import { useTableUrlState, type TableUrlStateOptions } from '../../lib/use-table-url-state';
+import { useServerTable } from '../../lib/use-server-table';
 import { algorithmName, dateTime } from './model-charts';
 import { ErrorAlert, JOB_KIND_LABELS, JOB_STATUS_LABELS, JobStatusBadge, errorMessage, jobError } from './studio-ui';
 
 const REFRESH_MS = 5000;
+const KIND_OPTIONS = (Object.keys(JOB_KIND_LABELS) as MlJobKind[]).map((value) => ({ value, label: JOB_KIND_LABELS[value] }));
+const STATUS_OPTIONS = (Object.keys(JOB_STATUS_LABELS) as MlJobStatus[]).map((value) => ({ value, label: JOB_STATUS_LABELS[value] }));
+const QUICK_FILTERS = [{ columnId: 'status', label: 'Estado', options: STATUS_OPTIONS }];
+/** prediction-service always answers newest first, so this is the only order the BFF accepts (`createdAt,desc`). */
+const JOB_DEFAULTS: TableUrlStateOptions['defaults'] = { pageSize: 50, sorting: [{ id: 'createdAt', desc: true }] };
+const JOB_PAGE_SIZES = [20, 50, 100, 200];
 
 /** What a job worked on, in one line. */
 export function jobSubject(job: MlJob): string {
@@ -34,52 +43,115 @@ function jobResult(job: MlJob): string {
   return jobError(job) ?? '—';
 }
 
+const getJobId = (job: MlJob) => job.job_id;
+
 /**
  * Global list of ML jobs (PRED-107): trainings, dataset extractions and forecasts of every operator,
  * read from prediction-service, so it no longer depends on the browser that launched them.
  */
 export function MlJobsPage() {
-  const [jobs, setJobs] = React.useState<MlJob[]>([]);
-  const [kind, setKind] = React.useState<MlJobKind | ''>('');
-  const [status, setStatus] = React.useState<MlJobStatus | ''>('');
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
+  const [cancelError, setCancelError] = React.useState<string | null>(null);
   const [cancelling, setCancelling] = React.useState<string | null>(null);
 
-  const load = React.useCallback(async () => {
-    setError(null);
-    try {
-      setJobs(await listMlJobs({ kind: kind || undefined, status: status || undefined, limit: 100 }));
-    } catch (cause) {
-      setError(errorMessage(cause, 'No se pudo listar los jobs.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [kind, status]);
-  React.useEffect(() => {
-    setLoading(true);
-    void load();
-  }, [load]);
-
-  const anyActive = jobs.some(isJobActive);
-  React.useEffect(() => {
-    if (!anyActive) return undefined;
-    const timer = window.setInterval(() => void load(), REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [anyActive, load]);
+  // TBL-104: the jobs are paged and filtered by the server; the table state lives in the URL.
+  const tableUrlState = useTableUrlState({ defaults: JOB_DEFAULTS });
+  const { rows: jobs, totalRows, loading, error, retry, setRows: setJobs } = useServerTable<MlJob>({
+    state: tableUrlState.state,
+    fetcher: queryMlJobs,
+    fallbackError: 'No se pudo listar los jobs.',
+    pollMs: REFRESH_MS,
+    pollWhen: (rows) => rows.some(isJobActive),
+  });
 
   async function cancel(job: MlJob) {
     setCancelling(job.job_id);
-    setError(null);
+    setCancelError(null);
     try {
       const updated = await cancelMlJob(job.job_id);
       setJobs((current) => current.map((item) => (item.job_id === updated.job_id ? updated : item)));
     } catch (cause) {
-      setError(errorMessage(cause, 'No se pudo cancelar el job.'));
+      setCancelError(errorMessage(cause, 'No se pudo cancelar el job.'));
     } finally {
       setCancelling(null);
     }
   }
+
+  const columns = React.useMemo<TableColumn<MlJob>[]>(
+    () => [
+      {
+        id: 'kind',
+        accessorFn: (job) => job.job_kind ?? 'TRAIN',
+        enableSorting: false,
+        meta: { label: 'Tipo', mobile: 'badge', filter: { type: 'select', options: KIND_OPTIONS } },
+        cell: ({ row }) => <span className="font-medium">{JOB_KIND_LABELS[row.original.job_kind ?? 'TRAIN']}</span>,
+      },
+      {
+        id: 'subject',
+        accessorFn: jobSubject,
+        enableSorting: false,
+        meta: { label: 'Trabajo', mobile: 'title' },
+        cell: ({ row }) => (
+          <span className="block max-w-72 truncate" title={jobSubject(row.original)}>
+            {jobSubject(row.original)}
+          </span>
+        ),
+      },
+      {
+        id: 'status',
+        accessorFn: (job) => job.status,
+        enableSorting: false,
+        meta: { label: 'Estado', mobile: 'badge', filter: { type: 'select', options: STATUS_OPTIONS } },
+        cell: ({ row }) => <JobStatusBadge status={row.original.status} />,
+      },
+      {
+        id: 'createdAt',
+        accessorFn: (job) => job.created_at,
+        enableSorting: false,
+        meta: { label: 'Creado', mobile: 'meta' },
+        cell: ({ row }) => <span className="text-muted-foreground">{dateTime(row.original.created_at)}</span>,
+      },
+      {
+        id: 'operator',
+        accessorFn: (job) => job.submitted_by ?? '',
+        enableSorting: false,
+        meta: { label: 'Operador', mobile: 'meta' },
+        cell: ({ row }) => <span className="text-muted-foreground">{row.original.submitted_by}</span>,
+      },
+      {
+        id: 'result',
+        accessorFn: jobResult,
+        enableSorting: false,
+        meta: { label: 'Resultado', mobile: 'meta' },
+        cell: ({ row }) => (
+          <span
+            className={`block max-w-72 truncate font-mono text-xs ${row.original.status === 'FAILED' ? 'text-destructive' : ''}`}
+            title={jobResult(row.original)}
+          >
+            {jobResult(row.original)}
+          </span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: () => <span className="sr-only">Acciones</span>,
+        meta: { label: 'Acciones', hideable: false, align: 'right', mobile: 'action' },
+        cell: ({ row }) =>
+          isJobActive(row.original) ? (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label={`Cancelar job ${row.original.job_id}`}
+              disabled={cancelling === row.original.job_id}
+              onClick={() => void cancel(row.original)}
+            >
+              <XCircle aria-hidden="true" className="mr-1.5 size-4" /> Cancelar
+            </Button>
+          ) : null,
+      },
+    ],
+    // `cancel` only uses state setters and `cancelMlJob`.
+    [cancelling],
+  );
 
   return (
     <section className="mx-auto w-full max-w-7xl space-y-7 p-5 sm:p-7" aria-labelledby="ml-jobs-title">
@@ -94,91 +166,29 @@ export function MlJobsPage() {
             cancelar; la lista se actualiza sola mientras haya alguno activo.
           </p>
         </div>
-        <Button variant="outline" onClick={() => void load()} disabled={loading}>
+        <Button variant="outline" onClick={retry} disabled={loading}>
           <RefreshCw aria-hidden="true" className="mr-2 size-4" /> Actualizar
         </Button>
       </header>
 
-      <div className="flex flex-wrap items-end gap-5">
-        <label className="space-y-2 text-sm font-medium">
-          Tipo
-          <select
-            aria-label="Tipo de job"
-            value={kind}
-            onChange={(event) => setKind(event.target.value as MlJobKind | '')}
-            className="h-10 min-w-52 rounded-md border border-input bg-background px-3"
-          >
-            <option value="">Todos</option>
-            {(Object.keys(JOB_KIND_LABELS) as MlJobKind[]).map((item) => (
-              <option key={item} value={item}>{JOB_KIND_LABELS[item]}</option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-2 text-sm font-medium">
-          Estado
-          <select
-            aria-label="Estado del job"
-            value={status}
-            onChange={(event) => setStatus(event.target.value as MlJobStatus | '')}
-            className="h-10 min-w-52 rounded-md border border-input bg-background px-3"
-          >
-            <option value="">Todos</option>
-            {(Object.keys(JOB_STATUS_LABELS) as MlJobStatus[]).map((item) => (
-              <option key={item} value={item}>{JOB_STATUS_LABELS[item]}</option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <ErrorAlert message={cancelError} />
 
-      <ErrorAlert message={error} />
-
-      <section className="overflow-hidden rounded-xl border border-border bg-card">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[60rem] text-left text-sm">
-            <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Tipo</th>
-                <th className="px-4 py-3">Trabajo</th>
-                <th className="px-4 py-3">Estado</th>
-                <th className="px-4 py-3">Creado</th>
-                <th className="px-4 py-3">Operador</th>
-                <th className="px-4 py-3">Resultado</th>
-                <th className="px-4 py-3"><span className="sr-only">Acciones</span></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {jobs.map((job) => (
-                <tr key={job.job_id}>
-                  <td className="px-4 py-3 font-medium">{JOB_KIND_LABELS[job.job_kind ?? 'TRAIN']}</td>
-                  <td className="max-w-72 truncate px-4 py-3" title={jobSubject(job)}>{jobSubject(job)}</td>
-                  <td className="px-4 py-3"><JobStatusBadge status={job.status} /></td>
-                  <td className="px-4 py-3 text-muted-foreground">{dateTime(job.created_at)}</td>
-                  <td className="px-4 py-3 text-muted-foreground">{job.submitted_by}</td>
-                  <td className={`max-w-72 truncate px-4 py-3 font-mono text-xs ${job.status === 'FAILED' ? 'text-destructive' : ''}`} title={jobResult(job)}>
-                    {jobResult(job)}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {isJobActive(job) && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        aria-label={`Cancelar job ${job.job_id}`}
-                        disabled={cancelling === job.job_id}
-                        onClick={() => void cancel(job)}
-                      >
-                        <XCircle aria-hidden="true" className="mr-1.5 size-4" /> Cancelar
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {!loading && jobs.length === 0 && (
-          <p className="p-8 text-center text-sm text-muted-foreground">No hay jobs con estos filtros.</p>
-        )}
-      </section>
+      <DataTable<MlJob>
+        {...tableUrlState}
+        mode="server"
+        caption="Jobs de aprendizaje automático"
+        columns={columns}
+        data={jobs}
+        getRowId={getJobId}
+        totalRows={totalRows}
+        loading={loading}
+        error={error}
+        onRetry={retry}
+        search={false}
+        quickFilters={QUICK_FILTERS}
+        pageSizeOptions={JOB_PAGE_SIZES}
+        emptyMessage="No hay jobs con estos filtros."
+      />
     </section>
   );
 }

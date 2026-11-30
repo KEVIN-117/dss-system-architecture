@@ -1,6 +1,10 @@
 package uatf.dss.authservice.adapter.in.web;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,6 +29,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import uatf.dss.authservice.application.port.in.IamClientAdministrationUseCase;
 import uatf.dss.authservice.application.port.in.IamClientCommands;
+import uatf.dss.authservice.application.port.in.IamClientSortField;
+import uatf.dss.authservice.application.port.in.PagedResult;
 import uatf.dss.authservice.application.port.in.IamClientViews;
 
 import java.net.URI;
@@ -70,13 +76,20 @@ public class IamClientController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('iam:clients:read')")
+    @Parameter(name = "sort", in = ParameterIn.QUERY, array = @ArraySchema(schema = @Schema(type = "string")),
+            description = "Orden `campo,asc|desc`; se puede repetir (máximo 3). Campos: clientId, name, type, enabled. "
+                    + "Por defecto clientId ascendente; clientId siempre desempata.")
     @Operation(summary = "Listar las aplicaciones registradas",
-            description = "search filtra por clientId (contiene, sin distinguir mayúsculas).")
-    public ResponseEntity<List<IamClientViews.Client>> list(
+            description = "Respuesta paginada (content, page, size, totalElements, totalPages). search filtra por "
+                    + "clientId (contiene, sin distinguir mayúsculas). Keycloak no cuenta clientes: se leen hasta "
+                    + "1000 y se ordenan y paginan en memoria.")
+    public ResponseEntity<PagedResult<IamClientViews.Client>> list(
             @RequestParam(required = false) @Size(max = 64) String search,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int size) {
-        return ResponseEntity.ok(useCase.listClients(search, page, size));
+            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int size,
+            HttpServletRequest request) {
+        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), IamClientSortField.class);
+        return ResponseEntity.ok(useCase.listClients(search, page, size, sort));
     }
 
     @GetMapping("/{clientId}")

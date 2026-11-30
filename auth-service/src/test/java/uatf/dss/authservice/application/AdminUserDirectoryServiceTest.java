@@ -34,7 +34,7 @@ class AdminUserDirectoryServiceTest {
         UUID id = UUID.randomUUID();
         User user = user(id);
         var academicContext = new UserAcademicContext(UUID.randomUUID(), id, 4, "INF");
-        when(users.searchDirectory("ana", true, "DECANO", 4, "INF", 2, 10))
+        when(users.searchDirectory("ana", true, "DECANO", 4, "INF", List.of(), 2, 10))
                 .thenReturn(new UserDirectorySearchResult(List.of(user), 25, 3));
         when(users.findRoleNamesByUserIds(List.of(id))).thenReturn(java.util.Map.of(id, List.of("DECANO", "ANALYST")));
         when(contexts.findAllByUserIds(List.of(id))).thenReturn(java.util.Map.of(id, List.of(academicContext)));

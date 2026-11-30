@@ -1,3 +1,5 @@
+import { serializeListQuery, type ListQuery, type Page } from '@dss-monorepo/list-query';
+
 import type { AcademicScope } from './iam-users';
 
 export interface AdminUserDirectoryEntry {
@@ -40,13 +42,7 @@ export interface AcademicCatalog {
   careers: AcademicCareerOption[];
 }
 
-export interface AdminUserDirectoryPage {
-  content: AdminUserDirectoryEntry[];
-  page: number;
-  size: number;
-  totalElements: number;
-  totalPages: number;
-}
+export type AdminUserDirectoryPage = Page<AdminUserDirectoryEntry>;
 
 export interface AdminUserDirectoryQuery {
   q?: string;
@@ -60,13 +56,15 @@ const BFF_BASE_URL =
   process.env.NEXT_PUBLIC_BFF_URL?.trim().replace(/\/$/, '') ?? '';
 
 function directoryUrl(query: AdminUserDirectoryQuery): string {
-  const params = new URLSearchParams({
-    page: String(query.page),
-    size: String(query.size),
+  const params = serializeListQuery({
+    page: query.page,
+    size: query.size,
+    q: query.q?.trim(),
+    filters: {
+      ...(query.role ? { role: query.role } : {}),
+      ...(query.active === undefined ? {} : { active: String(query.active) }),
+    },
   });
-  if (query.q?.trim()) params.set('q', query.q.trim());
-  if (query.role) params.set('role', query.role);
-  if (query.active !== undefined) params.set('active', String(query.active));
   return `${BFF_BASE_URL}/api/admin/users?${params.toString()}`;
 }
 
@@ -84,11 +82,11 @@ async function requestError(
   return new Error(fallback);
 }
 
-export async function listAdminUsers(
-  query: AdminUserDirectoryQuery,
+async function fetchDirectory(
+  url: string,
   signal?: AbortSignal,
 ): Promise<AdminUserDirectoryPage> {
-  const response = await fetch(directoryUrl(query), {
+  const response = await fetch(url, {
     credentials: 'include',
     cache: 'no-store',
     headers: { Accept: 'application/json' },
@@ -100,6 +98,27 @@ export async function listAdminUsers(
       `No se pudo cargar el directorio (${response.status}).`,
     );
   return (await response.json()) as AdminUserDirectoryPage;
+}
+
+export function listAdminUsers(
+  query: AdminUserDirectoryQuery,
+  signal?: AbortSignal,
+): Promise<AdminUserDirectoryPage> {
+  return fetchDirectory(directoryUrl(query), signal);
+}
+
+/**
+ * One page of the directory for the server-mode table (TBL-104): `page`, `size`, `sort`, `q` and the `role` and
+ * `active` filters as the BFF list contract defines them.
+ */
+export function queryAdminUsers(
+  query: Partial<ListQuery>,
+  signal?: AbortSignal,
+): Promise<AdminUserDirectoryPage> {
+  return fetchDirectory(
+    `${BFF_BASE_URL}/api/admin/users?${serializeListQuery(query)}`,
+    signal,
+  );
 }
 
 export async function replaceAdminUserContexts(

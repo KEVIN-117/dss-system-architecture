@@ -7,6 +7,7 @@ module.exports = {
     '@dss-monorepo/auth-connector',
     '@dss-monorepo/auth-models',
     '@dss-monorepo/dw-control-connector',
+    '@dss-monorepo/list-query',
     '@dss-monorepo/ml-connector',
     '@dss-monorepo/olap-connector',
     '@dss-monorepo/rbac-server',

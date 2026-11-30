@@ -63,11 +63,21 @@ describe('admin user directory BFF route', () => {
     const response = await GET(new Request('http://bff/api/admin/users?q=ana&active=true&role=DECANO&facultyId=4&careerId=INF&page=1&size=10'));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(page);
+    expect(await response.json()).toEqual({
+      items: [],
+      page: 1,
+      size: 10,
+      totalElements: 12,
+      totalPages: 2,
+      sort: [{ field: 'username', direction: 'asc' }],
+    });
     expect(listAdminUsers).toHaveBeenCalledWith(
       'http://auth-service:8000',
       'verified-token',
-      { q: 'ana', active: true, role: 'DECANO', facultyId: 4, careerId: 'INF', page: 1, size: 10 },
+      {
+        q: 'ana', active: true, role: 'DECANO', facultyId: 4, careerId: 'INF',
+        sort: [{ field: 'username', direction: 'asc' }], page: 1, size: 10,
+      },
       expect.any(AbortSignal),
     );
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -80,6 +90,46 @@ describe('admin user directory BFF route', () => {
     const response = await GET(new Request('http://bff/api/admin/users?page=-2&size=200'));
 
     expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: expect.stringMatching(/^Parámetros de consulta no válidos/), code: 'INVALID_QUERY', details: expect.any(Array) });
     expect(listAdminUsers).not.toHaveBeenCalled();
+  });
+
+  it('forwards every allowed sort to auth-service, echoes it and rejects any other field or direction', async () => {
+    configureBff();
+    authenticateRequest.mockResolvedValue(superadmin);
+    requirePermissions.mockReturnValue(null);
+    listAdminUsers.mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+
+    for (const field of ['username', 'name', 'email', 'active']) {
+      expect((await GET(new Request(`http://bff/api/admin/users?sort=${field},desc`))).status).toBe(200);
+    }
+    const response = await GET(new Request('http://bff/api/admin/users?sort=name,desc&sort=email,asc'));
+    expect(response.status).toBe(200);
+    expect((await response.json()).sort).toEqual([
+      { field: 'name', direction: 'desc' },
+      { field: 'email', direction: 'asc' },
+    ]);
+    expect(listAdminUsers.mock.calls[0][2].sort).toEqual([{ field: 'username', direction: 'desc' }]);
+    expect(listAdminUsers.mock.calls[4][2].sort).toEqual([
+      { field: 'name', direction: 'desc' },
+      { field: 'email', direction: 'asc' },
+    ]);
+    expect(listAdminUsers).toHaveBeenCalledTimes(5);
+
+    expect((await GET(new Request('http://bff/api/admin/users?sort=roles,asc'))).status).toBe(400);
+    expect((await GET(new Request('http://bff/api/admin/users?sort=username,sideways'))).status).toBe(400);
+    expect(listAdminUsers).toHaveBeenCalledTimes(5);
+  });
+
+  it('keeps ignoring unknown query parameters and defaults page and size', async () => {
+    configureBff();
+    authenticateRequest.mockResolvedValue(superadmin);
+    requirePermissions.mockReturnValue(null);
+    listAdminUsers.mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+
+    const response = await GET(new Request('http://bff/api/admin/users?utm=1'));
+
+    expect(response.status).toBe(200);
+    expect(listAdminUsers.mock.calls[0][2]).toEqual({ sort: [{ field: 'username', direction: 'asc' }], page: 0, size: 20 });
   });
 });

@@ -21,6 +21,7 @@ import chronos.dw.admin.domain.exception.HopUnavailableException;
 import chronos.dw.admin.domain.exception.InvalidEtlScheduleException;
 import chronos.dw.admin.domain.model.EtlLaunch;
 import chronos.dw.admin.domain.model.EtlLaunchSearchCriteria;
+import chronos.dw.admin.domain.model.EtlLaunchSortField;
 import chronos.dw.admin.domain.model.EtlLaunchStatus;
 import chronos.dw.admin.domain.model.EtlLaunchTrigger;
 import chronos.dw.admin.domain.model.EtlProcess;
@@ -29,6 +30,7 @@ import chronos.dw.admin.domain.model.EtlScheduleDefinition;
 import chronos.dw.admin.domain.model.LaunchEtlCommand;
 import chronos.dw.admin.domain.model.LoadManagerHealth;
 import chronos.dw.admin.domain.model.ScheduleOccurrence;
+import chronos.dw.admin.domain.model.SortOrder;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -57,6 +59,7 @@ class LoadManagerControllerTest {
 
     private final List<LaunchEtlCommand> launched = new ArrayList<>();
     private final List<String> stopped = new ArrayList<>();
+    private final List<EtlLaunchSearchCriteria> launchCriteria = new ArrayList<>();
     private RuntimeException launchFailure;
     private RuntimeException scheduleFailure;
     private EtlLaunch current = launch(EtlLaunchStatus.RUNNING, "línea 1\nlínea 2");
@@ -147,6 +150,54 @@ class LoadManagerControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.running").value(true))
                 .andExpect(jsonPath("$.active[0].processCode").value("CATALOG_SYNC"));
+    }
+
+    @Test
+    void launchesWithoutSortCarryNoOrderSoTheDefaultApplies() throws Exception {
+        mockMvc.perform(get("/api/v1/etl/launches")).andExpect(status().isOk());
+
+        assertThat(launchCriteria).hasSize(1);
+        assertThat(launchCriteria.get(0).sort()).isEmpty();
+    }
+
+    @Test
+    void everyAllowedLaunchSortFieldIsAcceptedInBothDirections() throws Exception {
+        for (EtlLaunchSortField field : EtlLaunchSortField.values()) {
+            launchCriteria.clear();
+            mockMvc.perform(get("/api/v1/etl/launches").param("sort", field.publicName() + ",asc"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/v1/etl/launches").param("sort", field.publicName() + ",desc"))
+                    .andExpect(status().isOk());
+
+            assertThat(launchCriteria.get(0).sort()).containsExactly(new SortOrder<>(field, true));
+            assertThat(launchCriteria.get(1).sort()).containsExactly(new SortOrder<>(field, false));
+        }
+    }
+
+    @Test
+    void repeatedLaunchSortKeepsTheClientOrder() throws Exception {
+        mockMvc.perform(get("/api/v1/etl/launches")
+                        .param("sort", "processCode,asc")
+                        .param("sort", "requestedAt,desc"))
+                .andExpect(status().isOk());
+
+        assertThat(launchCriteria.get(0).sort())
+                .containsExactly(
+                        new SortOrder<>(EtlLaunchSortField.PROCESS_CODE, true),
+                        new SortOrder<>(EtlLaunchSortField.REQUESTED_AT, false));
+    }
+
+    @Test
+    void rejectedLaunchSortIsABadRequestAndNeverReachesTheUseCase() throws Exception {
+        for (String invalid : List.of("hopExecutionId,asc", "status,up", "status,asc,desc", "status;--,asc")) {
+            mockMvc.perform(get("/api/v1/etl/launches").param("sort", invalid))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+        }
+        mockMvc.perform(get("/api/v1/etl/launches").param("sort", "status").param("sort", "status,desc"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(launchCriteria).isEmpty();
     }
 
     @Test
@@ -256,6 +307,7 @@ class LoadManagerControllerTest {
 
         @Override
         public ExecutionPage<EtlLaunch> launches(EtlLaunchSearchCriteria criteria, int page, int size) {
+            launchCriteria.add(criteria);
             return new ExecutionPage<>(List.of(current), page, size, 1, 1);
         }
 

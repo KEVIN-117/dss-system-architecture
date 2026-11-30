@@ -5,6 +5,7 @@ import * as React from 'react';
 import {
   Badge,
   Button,
+  DataTable,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -17,7 +18,6 @@ import {
   AlertTriangle,
   BrainCircuit,
   CircleHelp,
-  Clock3,
   Cpu,
   FileArchive,
   FileCheck2,
@@ -37,6 +37,7 @@ import {
   type MlAlgorithm,
   type TrainingJob,
 } from '../data-access/ml-operations';
+import type { TableColumn } from '../lib/table-types';
 
 const STORAGE_KEY = 'dss.admin.ml-operation-job-ids.v1';
 const FIXTURE_DATASET = 'fixture:pred003_synthetic-v1';
@@ -110,6 +111,73 @@ function fileSizeLabel(bytes: number): string {
   }
   return `${new Intl.NumberFormat('es-BO', { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`;
 }
+
+const JOB_STATUS_LABEL: Record<string, string> = {
+  QUEUED: 'En espera',
+  RUNNING: 'En ejecución',
+  SUCCEEDED: 'Finalizado',
+  FAILED: 'Fallido',
+  CANCELLED: 'Cancelado',
+};
+const jobStatusLabel = (status: string) => JOB_STATUS_LABEL[status] ?? 'Estado desconocido';
+const JOB_STATUS_OPTIONS = Object.values(JOB_STATUS_LABEL).map((label) => ({ value: label, label }));
+const JOB_ALGORITHM_OPTIONS = (['random_forest', 'xgboost'] as const).map((value) => ({
+  value: algorithmLabel(value),
+  label: algorithmLabel(value),
+}));
+const candidateLabel = (job: TrainingJob) =>
+  job.model_candidate ? `${job.model_candidate.model_id} · ${job.model_candidate.version}` : (job.error?.title ?? '—');
+const getJobId = (job: TrainingJob) => job.job_id;
+
+const TRAINING_COLUMNS: TableColumn<TrainingJob>[] = [
+  {
+    id: 'request',
+    accessorFn: (job) => job.created_at,
+    meta: {
+      label: 'Solicitud',
+      mobile: 'title',
+      filter: { type: 'date-range' },
+      searchText: (job) => `${job.job_id} ${dateLabel(job.created_at)}`,
+      csv: (job) => `${job.job_id} ${job.created_at}`,
+    },
+    cell: ({ row }) => (
+      <>
+        <span className="font-mono text-xs" title={row.original.job_id}>
+          {row.original.job_id.slice(0, 8)}…
+        </span>
+        <span className="mt-1 block text-xs text-muted-foreground">{dateLabel(row.original.created_at)}</span>
+      </>
+    ),
+  },
+  {
+    id: 'algorithm',
+    accessorFn: (job) => algorithmLabel(job.algorithm),
+    meta: { label: 'Algoritmo', mobile: 'meta', filter: { type: 'select', options: JOB_ALGORITHM_OPTIONS } },
+  },
+  {
+    id: 'dataset',
+    accessorFn: (job) => job.dataset_ref,
+    meta: { label: 'Conjunto de datos', mobile: 'meta', filter: { type: 'text', placeholder: 'Filtrar conjunto' } },
+    cell: ({ row }) => (
+      <span className="block max-w-[18rem] truncate font-mono text-xs" title={row.original.dataset_ref}>
+        {row.original.dataset_ref}
+      </span>
+    ),
+  },
+  {
+    id: 'status',
+    accessorFn: (job) => jobStatusLabel(job.status),
+    meta: { label: 'Estado', mobile: 'badge', filter: { type: 'select', options: JOB_STATUS_OPTIONS } },
+    cell: ({ row }) => (
+      <Badge variant={jobStatusVariant(row.original.status)}>{jobStatusLabel(row.original.status)}</Badge>
+    ),
+  },
+  {
+    id: 'candidate',
+    accessorFn: candidateLabel,
+    meta: { label: 'Candidato', mobile: 'meta' },
+  },
+];
 
 export function AdminMlOperationsPage() {
   const [algorithm, setAlgorithm] =
@@ -471,7 +539,7 @@ export function AdminMlOperationsPage() {
             <div className="flex items-start gap-3">
               <AlertTriangle
                 aria-hidden="true"
-                className="mt-0.5 size-5 shrink-0 text-amber-600"
+                className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400"
               />
               <div>
                 <h2 id="capacity-test-title" className="font-semibold">
@@ -520,76 +588,17 @@ export function AdminMlOperationsPage() {
             {refreshError}
           </p>
         )}
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-5 py-3">Solicitud</th>
-                <th className="px-5 py-3">Algoritmo</th>
-                <th className="px-5 py-3">Conjunto de datos</th>
-                <th className="px-5 py-3">Estado</th>
-                <th className="px-5 py-3">Candidato</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {loadingJobs && (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="px-5 py-8 text-center text-muted-foreground"
-                  >
-                    Consultando procesos…
-                  </td>
-                </tr>
-              )}
-              {!loadingJobs && jobs.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-5 py-10 text-center">
-                    <Clock3
-                      aria-hidden="true"
-                      className="mx-auto mb-2 size-5 text-muted-foreground"
-                    />
-                    <span className="font-medium">
-                      Todavía no hay entrenamientos en esta sesión
-                    </span>
-                    <span className="mt-1 block text-xs text-muted-foreground">
-                      Inicia un proceso para seguir su estado y candidato.
-                    </span>
-                  </td>
-                </tr>
-              )}
-              {jobs.map((job) => (
-                <tr key={job.job_id}>
-                  <td className="px-5 py-4">
-                    <span className="font-mono text-xs" title={job.job_id}>
-                      {job.job_id.slice(0, 8)}…
-                    </span>
-                    <span className="mt-1 block text-xs text-muted-foreground">
-                      {dateLabel(job.created_at)}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4">{algorithmLabel(job.algorithm)}</td>
-                  <td
-                    className="max-w-[18rem] truncate px-5 py-4 font-mono text-xs"
-                    title={job.dataset_ref}
-                  >
-                    {job.dataset_ref}
-                  </td>
-                  <td className="px-5 py-4">
-                    <Badge variant={jobStatusVariant(job.status)}>
-                      {({ QUEUED: 'En espera', RUNNING: 'En ejecución', SUCCEEDED: 'Finalizado', FAILED: 'Fallido', CANCELLED: 'Cancelado' } as Record<string, string>)[job.status] ?? 'Estado desconocido'}
-                    </Badge>
-                  </td>
-                  <td className="px-5 py-4">
-                    {job.model_candidate
-                      ? `${job.model_candidate.model_id} · ${job.model_candidate.version}`
-                      : (job.error?.title ?? '—')}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable<TrainingJob>
+          className="rounded-none border-0 shadow-none"
+          caption="Procesos de entrenamiento iniciados en esta sesión"
+          columns={TRAINING_COLUMNS}
+          data={jobs}
+          getRowId={getJobId}
+          loading={loadingJobs && jobs.length === 0}
+          search={{ placeholder: 'Buscar por solicitud, conjunto o candidato' }}
+          exportCsv={{ filename: 'solicitudes-entrenamiento' }}
+          emptyMessage="Todavía no hay entrenamientos en esta sesión. Inicia un proceso para seguir su estado y candidato."
+        />
       </section>
 
       <Dialog

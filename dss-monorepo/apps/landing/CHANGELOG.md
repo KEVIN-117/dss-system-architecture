@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.4.0](https://github.com/KEVIN-117/dss-system-architecture/compare/landing-v1.3.0...landing-v1.4.0) (2026-11-30)
+
+
+### Features
+
+* **design-system:** DataTable dinámico con TanStack ([#517](https://github.com/KEVIN-117/dss-system-architecture/issues/517)) ([9935dcb](https://github.com/KEVIN-117/dss-system-architecture/commit/9935dcb68c5bc01ce2fc948a0171453a878a09bf)), closes [#510](https://github.com/KEVIN-117/dss-system-architecture/issues/510)
+
+## [1.3.0](https://github.com/KEVIN-117/dss-system-architecture/compare/landing-v1.2.0...landing-v1.3.0) (2026-11-30)
+
+
+### Features
+
+* **landing:** paleta oscura seleccionable en la landing y la selección de portal ([#499](https://github.com/KEVIN-117/dss-system-architecture/issues/499)) ([8dae6b5](https://github.com/KEVIN-117/dss-system-architecture/commit/8dae6b53298e4b7732dd8ea175c627554168a8a2)), closes [#478](https://github.com/KEVIN-117/dss-system-architecture/issues/478)
+
 ## [1.2.0](https://github.com/KEVIN-117/dss-system-architecture/compare/landing-v1.1.0...landing-v1.2.0) (2026-11-28)
 
 

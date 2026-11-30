@@ -16,6 +16,7 @@ import chronos.dw.admin.domain.exception.EtlProcessNotFoundException;
 import chronos.dw.admin.domain.exception.HopRequestRejectedException;
 import chronos.dw.admin.domain.exception.HopUnavailableException;
 import chronos.dw.admin.domain.exception.InvalidEtlLaunchRequestException;
+import chronos.dw.admin.domain.model.AcademicClosureEventSortField;
 import chronos.dw.admin.domain.model.AcademicPeriodClosure;
 import chronos.dw.admin.domain.model.AcademicPeriodClosureEvent;
 import chronos.dw.admin.domain.model.ClosureStatus;
@@ -30,6 +31,7 @@ import chronos.dw.admin.domain.model.EtlLaunch;
 import chronos.dw.admin.domain.model.EtlLaunchStatus;
 import chronos.dw.admin.domain.model.EtlLaunchTrigger;
 import chronos.dw.admin.domain.model.LaunchEtlCommand;
+import chronos.dw.admin.domain.model.SortOrder;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -361,7 +363,8 @@ class LaunchEtlServiceTest {
             }
 
             @Override
-            public ClosurePage<AcademicPeriodClosureEvent> loadEvents(long closureId, int page, int size) {
+            public ClosurePage<AcademicPeriodClosureEvent> loadEvents(
+                    long closureId, List<SortOrder<AcademicClosureEventSortField>> sort, int page, int size) {
                 throw new UnsupportedOperationException();
             }
         };

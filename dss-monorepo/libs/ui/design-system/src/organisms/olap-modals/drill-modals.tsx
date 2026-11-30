@@ -6,6 +6,7 @@ import { Checkbox } from '../../atoms/checkbox';
 import { Input } from '../../atoms/input';
 import { Loader } from '../../atoms/loader';
 import { Select } from '../../atoms/select';
+import { DataTable, type DataTableProps } from '../data-table';
 import { OlapModal } from './olap-modal';
 import { OlapModalActions, OlapModalField } from './modal-parts';
 
@@ -266,36 +267,7 @@ export function DrillthroughResultModal({
         <p className="text-sm text-muted-foreground">{emptyLabel}</p>
       ) : (
         <>
-          <div className="max-h-[60vh] overflow-auto rounded-md border border-border">
-            <table className="w-full border-collapse text-sm">
-              <thead className="sticky top-0 bg-muted text-left">
-                <tr>
-                  {result.columns.map((column) => (
-                    <th
-                      key={column}
-                      className="border-b border-border px-3 py-2 font-medium"
-                    >
-                      {column}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {result.rows.map((row, rowIndex) => (
-                  <tr
-                    key={rowIndex}
-                    className="border-b border-border last:border-0"
-                  >
-                    {row.map((cell, cellIndex) => (
-                      <td key={cellIndex} className="px-3 py-2">
-                        {cell}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DrillthroughTable columns={result.columns} rows={result.rows} />
           <p className="mt-2 text-xs text-muted-foreground">
             {result.rows.length.toLocaleString()} filas
             {result.runtimeMs != null ? ` · ${result.runtimeMs} ms` : ''}
@@ -303,5 +275,58 @@ export function DrillthroughResultModal({
         </>
       )}
     </OlapModal>
+  );
+}
+
+type DrillthroughRow = { id: string; cells: React.ReactNode[] };
+
+/** Plain text of a cell for search, sorting and CSV; non-text nodes have none. */
+const cellText = (cell: React.ReactNode): string =>
+  typeof cell === 'string' || typeof cell === 'number' ? String(cell) : '';
+
+/**
+ * Rows returned by the drillthrough, with search, column sorting and paging over what the server already
+ * sent (client mode). The CSV is the filtered and sorted rows; the "Exportar CSV" of the options dialog
+ * stays as the way to export without having run the query.
+ */
+function DrillthroughTable({
+  columns,
+  rows,
+}: {
+  columns: string[];
+  rows: Array<Array<React.ReactNode>>;
+}) {
+  const data = React.useMemo<DrillthroughRow[]>(
+    () => rows.map((cells, index) => ({ id: String(index), cells })),
+    [rows],
+  );
+  const tableColumns = React.useMemo<DataTableProps<DrillthroughRow>['columns']>(
+    () =>
+      columns.map((label, index) => ({
+        // Captions can repeat, so the position names the column.
+        id: `c${index}`,
+        accessorFn: (row: DrillthroughRow) => cellText(row.cells[index]),
+        sortingFn: 'alphanumeric',
+        meta: {
+          label: label || 'Columna',
+          mobile: 'meta',
+          searchText: (row: DrillthroughRow) => cellText(row.cells[index]),
+          csv: (row: DrillthroughRow) => cellText(row.cells[index]),
+        },
+        cell: ({ row }) => row.original.cells[index],
+      })),
+    [columns],
+  );
+  return (
+    <DataTable<DrillthroughRow>
+      caption="Resultados de detalle de celda"
+      columns={tableColumns}
+      data={data}
+      getRowId={(row) => row.id}
+      search={{ placeholder: 'Buscar en los resultados' }}
+      showColumnFilters={false}
+      exportCsv={{ filename: 'detalle-de-celda' }}
+      emptyMessage="No hay filas para mostrar."
+    />
   );
 }

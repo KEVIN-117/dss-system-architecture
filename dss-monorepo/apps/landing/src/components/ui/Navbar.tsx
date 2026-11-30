@@ -6,7 +6,7 @@ import Link from "next/link";
 import { motion, useScroll, useMotionValueEvent } from "motion/react";
 import { ArrowRight, List, X } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
-import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { AppearanceMenu } from "@dss-monorepo/design-system/theme";
 
 const links = [
   { href: "#plataforma", label: "Plataforma" },
@@ -78,10 +78,10 @@ export function Navbar() {
         </nav>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          <ThemeToggle />
+          <AppearanceMenu />
           <Link
             href="/login"
-            className="group inline-flex items-center gap-2 text-sm font-semibold bg-uatf-accent text-white pl-4 pr-3 sm:pl-5 sm:pr-4 h-10 rounded-full hover:bg-uatf-accent-strong transition-colors active:scale-95 shadow-[0_8px_24px_-8px_var(--uatf-accent)]"
+            className="group inline-flex items-center gap-2 text-sm font-semibold bg-uatf-accent text-uatf-on-accent pl-4 pr-3 sm:pl-5 sm:pr-4 h-10 rounded-full hover:bg-uatf-accent-strong transition-colors active:scale-95 shadow-[0_8px_24px_-8px_var(--uatf-accent)]"
           >
             Ingresar
             <ArrowRight weight="bold" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />

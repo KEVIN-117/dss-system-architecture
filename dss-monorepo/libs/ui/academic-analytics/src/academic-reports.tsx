@@ -14,6 +14,12 @@ import {
   AcademicSparkline,
   type AcademicSparklinePoint,
 } from './academic-sparkline';
+import {
+  ReportTable,
+  numberColumn,
+  textColumn,
+  type ReportColumn,
+} from './report-table';
 
 type JsonRecord = Record<string, unknown>;
 type Axis = { dimension: string; hierarchy: string; level: string };
@@ -23,7 +29,6 @@ const CUBES_QUERY = `query DirectorAnalyticsCubes { olapCubes { cubeId cubeName 
 const VIEWER_QUERY = `query DirectorAnalyticsViewer { viewer { academicScope { kind facultyIds careerIds } } }`;
 const SCHEMA_QUERY = `query DirectorAnalyticsSchema($cubeId: ID!) { olapCubeSchema(cubeId: $cubeId) }`;
 const ANALYTIC_QUERY = `query DirectorAnalyticsReport($input: AnalyticQueryInput!) { analyticQuery(input: $input) { data } }`;
-const TABLE_CLASS = 'w-full min-w-[34rem] border-collapse text-left text-sm';
 const SECTION_CLASS =
   'min-w-0 overflow-hidden rounded-xl border border-border bg-card';
 
@@ -245,6 +250,299 @@ function formatCount(value: number | null): string {
       );
 }
 
+function formatGrade(value: number | null): string {
+  return value === null
+    ? '—'
+    : new Intl.NumberFormat('es-BO', { maximumFractionDigits: 2 }).format(
+        value,
+      );
+}
+
+/** `part / whole` as a percentage; `null` when either is masked or the whole is empty. */
+function percentOf(part: number | null, whole: number | null): number | null {
+  return whole && part !== null ? (part / whole) * 100 : null;
+}
+
+type PerformanceRow = {
+  id: string;
+  year: string;
+  career: string;
+  attempts: number | null;
+  graded: number | null;
+  passed: number | null;
+  failed: number | null;
+  repeated: number | null;
+  abandoned: number | null;
+  averageGrade: number | null;
+};
+
+type RetentionRow = {
+  id: string;
+  year: string;
+  career: string;
+  evaluable: number | null;
+  retained: number | null;
+  dropouts: number | null;
+  dropoutRate: number | null;
+};
+
+type AdmissionRow = {
+  id: string;
+  year: string;
+  applicants: number | null;
+  admitted: number | null;
+  known: number | null;
+  applications: number | null;
+  rate: number | null;
+  applicantsGrowth: number | null;
+  admittedGrowth: number | null;
+};
+
+type BreakdownRow = {
+  id: string;
+  year: string;
+  category: string;
+  applicants: number | null;
+  admitted: number | null;
+  applications: number | null;
+  rate: number | null;
+};
+
+type SummaryRow = {
+  id: string;
+  year: string;
+  attempts: number | null;
+  averageGrade: number | null;
+  applicants: number | null;
+  admitted: number | null;
+  dropoutRate: number | null;
+};
+
+function performanceColumns(
+  view: 'overview' | 'regularity' | 'distribution',
+): ReportColumn<PerformanceRow>[] {
+  const base = [
+    textColumn<PerformanceRow>('year', 'Gestión', (r) => r.year),
+    textColumn<PerformanceRow>('career', 'Carrera', (r) => r.career, {
+      mobile: 'title',
+    }),
+    numberColumn<PerformanceRow>(
+      'attempts',
+      'Inscripciones',
+      (r) => r.attempts,
+      formatCount,
+    ),
+  ];
+  if (view === 'regularity') {
+    return [
+      ...base,
+      numberColumn<PerformanceRow>(
+        'repeated',
+        'Repeticiones',
+        (r) => r.repeated,
+        formatCount,
+      ),
+      numberColumn<PerformanceRow>(
+        'repeatedRate',
+        'Tasa de repetición',
+        (r) => percentOf(r.repeated, r.attempts),
+        formatPercent,
+      ),
+      numberColumn<PerformanceRow>(
+        'abandoned',
+        'Abandonos',
+        (r) => r.abandoned,
+        formatCount,
+      ),
+      numberColumn<PerformanceRow>(
+        'abandonedRate',
+        'Tasa de abandono',
+        (r) => percentOf(r.abandoned, r.attempts),
+        formatPercent,
+      ),
+    ];
+  }
+  return [
+    ...base,
+    numberColumn<PerformanceRow>(
+      'graded',
+      'Inscripciones con resultado',
+      (r) => r.graded,
+      formatCount,
+    ),
+    numberColumn<PerformanceRow>(
+      'averageGrade',
+      'Promedio final',
+      (r) => r.averageGrade,
+      formatGrade,
+    ),
+    numberColumn<PerformanceRow>(
+      'passed',
+      'Aprobados',
+      (r) => r.passed,
+      formatCount,
+    ),
+    numberColumn<PerformanceRow>(
+      'failed',
+      'Reprobados',
+      (r) => r.failed,
+      formatCount,
+    ),
+    numberColumn<PerformanceRow>(
+      'failedRate',
+      'Tasa de reprobación',
+      (r) => percentOf(r.failed, r.graded),
+      formatPercent,
+    ),
+  ];
+}
+
+const ADMISSION_COLUMNS: ReportColumn<AdmissionRow>[] = [
+  textColumn<AdmissionRow>('year', 'Gestión', (r) => r.year, {
+    mobile: 'title',
+  }),
+  numberColumn<AdmissionRow>(
+    'applicants',
+    'Postulaciones',
+    (r) => r.applicants,
+    formatCount,
+  ),
+  numberColumn<AdmissionRow>(
+    'admitted',
+    'Admitidos identificados',
+    (r) => r.admitted,
+    formatCount,
+  ),
+  numberColumn<AdmissionRow>(
+    'applications',
+    'Solicitudes',
+    (r) => r.applications,
+    formatCount,
+  ),
+  numberColumn<AdmissionRow>(
+    'known',
+    'Resultados conocidos',
+    (r) => r.known,
+    formatCount,
+  ),
+  numberColumn<AdmissionRow>(
+    'rate',
+    'Tasa de admisión',
+    (r) => r.rate,
+    formatPercent,
+  ),
+  numberColumn<AdmissionRow>(
+    'applicantsGrowth',
+    'Variación de postulaciones',
+    (r) => r.applicantsGrowth,
+    formatPercent,
+  ),
+  numberColumn<AdmissionRow>(
+    'admittedGrowth',
+    'Variación admitidos',
+    (r) => r.admittedGrowth,
+    formatPercent,
+  ),
+];
+
+function breakdownColumns(categoryLabel: string): ReportColumn<BreakdownRow>[] {
+  return [
+    textColumn<BreakdownRow>('year', 'Gestión', (r) => r.year),
+    textColumn<BreakdownRow>('category', categoryLabel, (r) => r.category, {
+      mobile: 'title',
+    }),
+    numberColumn<BreakdownRow>(
+      'applicants',
+      'Postulaciones',
+      (r) => r.applicants,
+      formatCount,
+    ),
+    numberColumn<BreakdownRow>(
+      'admitted',
+      'Admitidos identificados',
+      (r) => r.admitted,
+      formatCount,
+    ),
+    numberColumn<BreakdownRow>(
+      'applications',
+      'Solicitudes',
+      (r) => r.applications,
+      formatCount,
+    ),
+    numberColumn<BreakdownRow>(
+      'rate',
+      'Tasa de admisión',
+      (r) => r.rate,
+      formatPercent,
+    ),
+  ];
+}
+
+const RETENTION_COLUMNS: ReportColumn<RetentionRow>[] = [
+  textColumn<RetentionRow>('year', 'Gestión', (r) => r.year),
+  textColumn<RetentionRow>('career', 'Carrera', (r) => r.career, {
+    mobile: 'title',
+  }),
+  numberColumn<RetentionRow>(
+    'evaluable',
+    'Casos evaluables',
+    (r) => r.evaluable,
+    formatCount,
+  ),
+  numberColumn<RetentionRow>(
+    'retained',
+    'Estudiantes retenidos',
+    (r) => r.retained,
+    formatCount,
+  ),
+  numberColumn<RetentionRow>(
+    'dropouts',
+    'Deserciones observadas',
+    (r) => r.dropouts,
+    formatCount,
+  ),
+  numberColumn<RetentionRow>(
+    'dropoutRate',
+    'Tasa observada de deserción',
+    (r) => r.dropoutRate,
+    formatPercent,
+  ),
+];
+
+const SUMMARY_COLUMNS: ReportColumn<SummaryRow>[] = [
+  textColumn<SummaryRow>('year', 'Gestión', (r) => r.year, { mobile: 'title' }),
+  numberColumn<SummaryRow>(
+    'attempts',
+    'Inscripciones',
+    (r) => r.attempts,
+    formatCount,
+  ),
+  numberColumn<SummaryRow>(
+    'averageGrade',
+    'Promedio final',
+    (r) => r.averageGrade,
+    formatGrade,
+  ),
+  numberColumn<SummaryRow>(
+    'applicants',
+    'Postulaciones',
+    (r) => r.applicants,
+    formatCount,
+  ),
+  numberColumn<SummaryRow>(
+    'admitted',
+    'Admitidos',
+    (r) => r.admitted,
+    formatCount,
+  ),
+  numberColumn<SummaryRow>(
+    'dropoutRate',
+    'Deserción observada',
+    (r) => r.dropoutRate,
+    formatPercent,
+  ),
+];
+
 export function AcademicReports({
   section,
   scope,
@@ -464,6 +762,25 @@ export function AcademicReports({
         ),
     [admissionRows, admissionMeasures, yearAxis],
   );
+  const admissionDisplayRows = useMemo<AdmissionRow[]>(
+    () =>
+      admissionTableRows.map((row, index) => {
+        const previous = admissionTableRows[index - 1];
+        const growth = (
+          current: number | null,
+          before: number | null | undefined,
+        ) =>
+          before && current !== null ? ((current - before) / before) * 100 : null;
+        return {
+          ...row,
+          id: `${index}-${row.year}`,
+          rate: percentOf(row.admitted, row.known),
+          applicantsGrowth: growth(row.applicants, previous?.applicants),
+          admittedGrowth: growth(row.admitted, previous?.admitted),
+        };
+      }),
+    [admissionTableRows],
+  );
 
   const performanceTableRows = performanceRows
     .map((row) => {
@@ -504,7 +821,8 @@ export function AcademicReports({
       (a, b) =>
         a.year.localeCompare(b.year, undefined, { numeric: true }) ||
         a.career.localeCompare(b.career),
-    );
+    )
+    .map((row, index): PerformanceRow => ({ ...row, id: `${index}` }));
 
   const retentionTableRows = retentionRows
     .map((row) => {
@@ -532,7 +850,8 @@ export function AcademicReports({
       (a, b) =>
         a.year.localeCompare(b.year, undefined, { numeric: true }) ||
         a.career.localeCompare(b.career),
-    );
+    )
+    .map((row, index): RetentionRow => ({ ...row, id: `${index}` }));
   const admissionVolumeSeries = admissionTableRows.flatMap((row) =>
     row.applicants === null ? [] : [{ label: row.year, value: row.applicants }],
   );
@@ -550,78 +869,30 @@ export function AcademicReports({
   const breakdownOption = BREAKDOWN_OPTIONS.find(
     (option) => option.id === breakdownId,
   );
-  const breakdownTableRows = breakdownRows.map((row) => ({
-    year: asText(readCell(row, yearAxis?.level ?? 'Gestión')),
-    category: asText(readCell(row, breakdownAxis?.level ?? '')),
-    applicants: asNumber(readCell(row, admissionMeasures[0] ?? 'Postulaciones')),
-    admitted: asNumber(
+  const breakdownTableRows = breakdownRows.map((row, index): BreakdownRow => {
+    const admitted = asNumber(
       readCell(row, admissionMeasures[1] ?? 'Admitidos'),
-    ),
-    known: asNumber(
+    );
+    const known = asNumber(
       readCell(row, admissionMeasures[2] ?? 'Postulaciones con resultado'),
-    ),
-    applications: asNumber(
-      readCell(row, admissionMeasures[3] ?? 'Postulaciones'),
-    ),
-  }));
-  const performanceHeaders =
-    view === 'regularity'
-      ? [
-          'Gestión',
-          'Carrera',
-          'Inscripciones',
-          'Repeticiones',
-          'Tasa de repetición',
-          'Abandonos',
-          'Tasa de abandono',
-        ]
-      : [
-          'Gestión',
-          'Carrera',
-          'Inscripciones',
-          'Inscripciones con resultado',
-          'Promedio final',
-          'Aprobados',
-          'Reprobados',
-          'Tasa de reprobación',
-        ];
-  const performanceDisplayRows = performanceTableRows.map((row) =>
-    view === 'regularity'
-      ? [
-          row.year,
-          row.career,
-          formatCount(row.attempts),
-          formatCount(row.repeated),
-          formatPercent(
-            row.attempts && row.repeated !== null
-              ? (row.repeated / row.attempts) * 100
-              : null,
-          ),
-          formatCount(row.abandoned),
-          formatPercent(
-            row.attempts && row.abandoned !== null
-              ? (row.abandoned / row.attempts) * 100
-              : null,
-          ),
-        ]
-      : [
-          row.year,
-          row.career,
-          formatCount(row.attempts),
-          formatCount(row.graded),
-          row.averageGrade === null
-            ? '—'
-            : new Intl.NumberFormat('es-BO', {
-                maximumFractionDigits: 2,
-              }).format(row.averageGrade),
-          formatCount(row.passed),
-          formatCount(row.failed),
-          formatPercent(
-            row.graded && row.failed !== null
-              ? (row.failed / row.graded) * 100
-              : null,
-          ),
-        ],
+    );
+    return {
+      id: `${index}`,
+      year: asText(readCell(row, yearAxis?.level ?? 'Gestión')),
+      category: asText(readCell(row, breakdownAxis?.level ?? '')),
+      applicants: asNumber(
+        readCell(row, admissionMeasures[0] ?? 'Postulaciones'),
+      ),
+      admitted,
+      applications: asNumber(
+        readCell(row, admissionMeasures[3] ?? 'Postulaciones'),
+      ),
+      rate: percentOf(admitted, known),
+    };
+  });
+  const performanceTableColumns = performanceColumns(view);
+  const breakdownTableColumns = breakdownColumns(
+    breakdownOption?.label ?? 'Categoría',
   );
 
   return (
@@ -652,14 +923,19 @@ export function AcademicReports({
                 className="rounded-lg"
               />
             ) : performanceCube ? (
-              <DataTable
+              <ReportTable
                 caption={
                   view === 'regularity'
                     ? 'Repetición y abandono por gestión académica'
                     : 'Rendimiento académico por gestión'
                 }
-                headers={performanceHeaders}
-                rows={performanceDisplayRows}
+                columns={performanceTableColumns}
+                rows={performanceTableRows}
+                filename={
+                  view === 'regularity'
+                    ? 'repeticion-y-abandono-por-gestion'
+                    : 'rendimiento-por-gestion'
+                }
                 empty="No hay inscripciones en materias para las gestiones del contexto asignado."
               />
             ) : null}
@@ -734,48 +1010,11 @@ export function AcademicReports({
                           />
                         </div>
                       </div>
-                      <DataTable
+                      <ReportTable
                         caption="Postulaciones y admitidos por gestión académica"
-                        headers={[
-                          'Gestión',
-                          'Postulaciones',
-                          'Admitidos identificados',
-                          'Solicitudes',
-                          'Resultados conocidos',
-                          'Tasa de admisión',
-                          'Variación de postulaciones',
-                          'Variación admitidos',
-                        ]}
-                        rows={admissionTableRows.map((row, index) => {
-                          const previous =
-                            admissionTableRows[index - 1]?.applicants;
-                          const previousAdmitted =
-                            admissionTableRows[index - 1]?.admitted;
-                          const growth =
-                            previous && row.applicants !== null
-                              ? ((row.applicants - previous) / previous) * 100
-                              : null;
-                          const admittedGrowth =
-                            previousAdmitted && row.admitted !== null
-                              ? ((row.admitted - previousAdmitted) /
-                                  previousAdmitted) *
-                                100
-                              : null;
-                          const rate =
-                            row.known && row.admitted !== null
-                              ? (row.admitted / row.known) * 100
-                              : null;
-                          return [
-                            row.year,
-                            formatCount(row.applicants),
-                            formatCount(row.admitted),
-                            formatCount(row.applications),
-                            formatCount(row.known),
-                            formatPercent(rate),
-                            formatPercent(growth),
-                            formatPercent(admittedGrowth),
-                          ];
-                        })}
+                        columns={ADMISSION_COLUMNS}
+                        rows={admissionDisplayRows}
+                        filename="postulaciones-y-admitidos-por-gestion"
                         empty="No hay postulaciones con datos para el contexto asignado."
                       />
                     </section>
@@ -817,28 +1056,11 @@ export function AcademicReports({
                           </select>
                         </label>
                       </div>
-                      <DataTable
+                      <ReportTable
                         caption={`Postulaciones y admitidos por gestión y ${breakdownOption?.label.toLocaleLowerCase() ?? 'categoría'}`}
-                        headers={[
-                          'Gestión',
-                          breakdownOption?.label ?? 'Categoría',
-                          'Postulaciones',
-                          'Admitidos identificados',
-                          'Solicitudes',
-                          'Tasa de admisión',
-                        ]}
-                        rows={breakdownTableRows.map((row) => [
-                          row.year,
-                          row.category,
-                          formatCount(row.applicants),
-                          formatCount(row.admitted),
-                          formatCount(row.applications),
-                          formatPercent(
-                            row.known && row.admitted !== null
-                              ? (row.admitted / row.known) * 100
-                              : null,
-                          ),
-                        ])}
+                        columns={breakdownTableColumns}
+                        rows={breakdownTableRows}
+                        filename={`postulaciones-por-gestion-y-${breakdownId}`}
                         empty={
                           breakdownLoading
                             ? 'Cargando desglose…'
@@ -890,24 +1112,11 @@ export function AcademicReports({
                       height={280}
                     />
                   </div>
-                  <DataTable
+                  <ReportTable
                     caption="Retención y deserción por gestión académica"
-                    headers={[
-                      'Gestión',
-                      'Carrera',
-                      'Casos evaluables',
-                      'Estudiantes retenidos',
-                      'Deserciones observadas',
-                      'Tasa observada de deserción',
-                    ]}
-                    rows={retentionTableRows.map((row) => [
-                      row.year,
-                      row.career,
-                      formatCount(row.evaluable),
-                      formatCount(row.retained),
-                      formatCount(row.dropouts),
-                      formatPercent(row.dropoutRate),
-                    ])}
+                    columns={RETENTION_COLUMNS}
+                    rows={retentionTableRows}
+                    filename="retencion-y-desercion-por-gestion"
                     empty="No hay cierres con snapshots evaluables para el contexto asignado."
                   />
                 </div>
@@ -948,114 +1157,6 @@ function formatPercent(value: number | null): string {
         style: 'percent',
         maximumFractionDigits: 1,
       }).format(value / 100);
-}
-
-function DataTable({
-  caption,
-  headers,
-  rows,
-  empty,
-}: {
-  caption: string;
-  headers: string[];
-  rows: string[][];
-  empty: string;
-}) {
-  const [filter, setFilter] = useState('');
-  const [page, setPage] = useState(0);
-  const filtered = rows.filter((row) =>
-    row.some((cell) =>
-      cell.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
-    ),
-  );
-  const pageCount = Math.max(1, Math.ceil(filtered.length / 10));
-  const currentPage = Math.min(page, pageCount - 1);
-  return (
-    <div className="space-y-3">
-      <label className="grid max-w-sm gap-1 text-sm font-medium">
-        Filtrar {caption.toLocaleLowerCase()}
-        <input
-          type="search"
-          value={filter}
-          onChange={(event) => {
-            setFilter(event.target.value);
-            setPage(0);
-          }}
-          placeholder="Buscar en la tabla"
-          className="min-h-10 rounded-md border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
-      </label>
-      <p className="text-xs text-muted-foreground">
-        El filtro busca en los resultados cargados
-        {rows.length >= 500 ? '; la consulta muestra hasta 500 filas' : ''}.
-      </p>
-      <div className="overflow-x-auto rounded-lg border border-border">
-        <table className={TABLE_CLASS}>
-          <caption className="sr-only">{caption}</caption>
-          <thead className="bg-muted/40 text-xs font-semibold text-muted-foreground">
-            <tr>
-              {headers.map((header) => (
-                <th key={header} scope="col" className="px-3 py-2.5">
-                  {header}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {filtered.length ? (
-              filtered
-                .slice(currentPage * 10, currentPage * 10 + 10)
-                .map((row, index) => (
-                  <tr
-                    key={`${currentPage * 10 + index}-${row[0]}`}
-                    className="text-foreground"
-                  >
-                    {row.map((cell, cellIndex) => (
-                      <td
-                        key={`${cellIndex}-${cell}`}
-                        className="px-3 py-2.5 tabular-nums"
-                      >
-                        {cell}
-                      </td>
-                    ))}
-                  </tr>
-                ))
-            ) : (
-              <tr>
-                <td
-                  colSpan={headers.length}
-                  className="px-3 py-8 text-center text-sm text-muted-foreground"
-                >
-                  {empty}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-        <span aria-live="polite">
-          {filtered.length} resultados · página {currentPage + 1} de {pageCount}
-        </span>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            disabled={currentPage === 0}
-            onClick={() => setPage(currentPage - 1)}
-          >
-            Anterior
-          </Button>
-          <Button
-            variant="outline"
-            disabled={currentPage + 1 >= pageCount}
-            onClick={() => setPage(currentPage + 1)}
-          >
-            Siguiente
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 type OverviewYear = {
@@ -1413,18 +1514,17 @@ export function AcademicOverviewDashboard({
       ? []
       : [{ label: row.year, value: row.dropoutRate }],
   );
-  const summaryRows = visibleRows.map((row) => [
-    row.year,
-    formatCount(row.attempts),
-    row.averageGrade === null
-      ? '—'
-      : new Intl.NumberFormat('es-BO', { maximumFractionDigits: 2 }).format(
-          row.averageGrade,
-        ),
-    formatCount(row.applicants),
-    formatCount(row.admitted),
-    formatPercent(row.dropoutRate),
-  ]);
+  const summaryRows = visibleRows.map(
+    (row, index): SummaryRow => ({
+      id: `${index}-${row.year}`,
+      year: row.year,
+      attempts: row.attempts,
+      averageGrade: row.averageGrade,
+      applicants: row.applicants,
+      admitted: row.admitted,
+      dropoutRate: row.dropoutRate,
+    }),
+  );
   const trendViews = {
     attempts: {
       title: 'Inscripciones en materias',
@@ -1646,17 +1746,11 @@ export function AcademicOverviewDashboard({
               </CardDescription>
             </CardHeader>
             <CardContent className="px-6 pb-6 pt-5 sm:px-8 sm:pb-8">
-              <DataTable
+              <ReportTable
                 caption="Síntesis de indicadores por gestión académica"
-                headers={[
-                  'Gestión',
-                  'Inscripciones',
-                  'Promedio final',
-                  'Postulaciones',
-                  'Admitidos',
-                  'Deserción observada',
-                ]}
+                columns={SUMMARY_COLUMNS}
                 rows={summaryRows}
+                filename="sintesis-de-indicadores-por-gestion"
                 empty="No hay indicadores disponibles para el contexto académico asignado."
               />
             </CardContent>

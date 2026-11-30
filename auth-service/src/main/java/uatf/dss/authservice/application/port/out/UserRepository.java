@@ -31,5 +31,8 @@ public interface UserRepository {
     Set<String> findAssignedRoleNames();
     /** Keycloak ids of every live local user. */
     Set<UUID> findLiveKeycloakIds();
-    UserDirectorySearchResult searchDirectory(String query, Boolean active, String role, Integer facultyId, String careerId, int page, int size);
+    /** {@code sort} empty means username ascending; {@code id} ascending always breaks ties. */
+    UserDirectorySearchResult searchDirectory(String query, Boolean active, String role, Integer facultyId, String careerId,
+                                              List<uatf.dss.authservice.application.port.in.SortOrder<uatf.dss.authservice.application.port.in.AdminUserSortField>> sort,
+                                              int page, int size);
 }

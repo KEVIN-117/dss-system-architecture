@@ -1,0 +1,97 @@
+import type { ColumnDef, RowData } from '@tanstack/react-table';
+import type * as React from 'react';
+
+export type DataTableFilter =
+  | { type: 'text'; placeholder?: string }
+  | { type: 'select'; options: { value: string; label: string }[] }
+  | { type: 'date-range' };
+
+/** Value stored in `columnFilters` for a `date-range` filter (ISO `YYYY-MM-DD`). */
+export interface DataTableDateRange {
+  from?: string;
+  to?: string;
+}
+
+export type DataTableMobileRole = 'title' | 'meta' | 'badge' | 'action' | 'hidden';
+
+/** Read through `ColumnDef['meta']`; every DataTable column must declare a `label`. */
+export interface DataTableColumnMeta<TData = unknown> {
+  /** Human label: header text, filter aria-labels, tags and CSV header. */
+  label: string;
+  filter?: DataTableFilter;
+  align?: 'left' | 'right';
+  /** Default true. Set false to keep the column out of the "Columnas" menu. */
+  hideable?: boolean;
+  /** Role of the cell when rows collapse into cards (<640px). Default `meta`. */
+  mobile?: DataTableMobileRole;
+  /** `false` leaves the column out of the CSV; a function overrides the value. */
+  csv?: false | ((row: TData) => string);
+  /** Text used by the global search when the cell value is not a string/number. */
+  searchText?: (row: TData) => string;
+}
+
+declare module '@tanstack/react-table' {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars, @typescript-eslint/no-empty-object-type, @typescript-eslint/no-empty-interface
+  interface ColumnMeta<TData extends RowData, TValue>
+    extends DataTableColumnMeta<TData> {}
+}
+
+export interface DataTableSort {
+  id: string;
+  desc: boolean;
+}
+
+export interface DataTableColumnFilter {
+  id: string;
+  /** string for text/select, {@link DataTableDateRange} for date-range. */
+  value: unknown;
+}
+
+export interface DataTableState {
+  /** Zero-based. */
+  pageIndex: number;
+  pageSize: number;
+  sorting: DataTableSort[];
+  globalFilter: string;
+  columnFilters: DataTableColumnFilter[];
+  columnVisibility: Record<string, boolean>;
+}
+
+export interface DataTableQuickFilter {
+  columnId: string;
+  label: string;
+  options: { value: string; label: string; count?: number }[];
+}
+
+export interface DataTableProps<T> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  columns: ColumnDef<T, any>[];
+  data: T[];
+  getRowId: (row: T) => string;
+  /** Required accessible name (rendered as an sr-only `<caption>`). */
+  caption: string;
+  mode?: 'client' | 'server';
+  /** Controlled keys; keys left out stay uncontrolled. */
+  state?: Partial<DataTableState>;
+  defaultState?: Partial<DataTableState>;
+  onStateChange?: (state: DataTableState) => void;
+  /** Required in server mode. */
+  totalRows?: number;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  search?: { placeholder?: string; label?: string } | false;
+  quickFilters?: DataTableQuickFilter[];
+  /** Default `[10, 20, 50]`. */
+  pageSizeOptions?: number[];
+  /** Default true. */
+  showColumnFilters?: boolean;
+  /**
+   * Client mode downloads the filtered + sorted rows of the visible columns.
+   * Server mode calls `onServerExport` (the button is hidden without it).
+   */
+  exportCsv?: false | { filename: string; onServerExport?: (state: DataTableState) => void };
+  emptyMessage?: string;
+  toolbarActions?: React.ReactNode;
+  className?: string;
+}

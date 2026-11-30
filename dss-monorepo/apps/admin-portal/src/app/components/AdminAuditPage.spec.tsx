@@ -1,13 +1,22 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { serializeListQuery } from '@dss-monorepo/list-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ listAudit: vi.fn() }));
+const { useHasPermission } = vi.hoisted(() => ({ useHasPermission: vi.fn() }));
+const { downloadCsvExport } = vi.hoisted(() => ({ downloadCsvExport: vi.fn() }));
+vi.mock('@dss-monorepo/rbac', () => ({ useHasPermission }));
+vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/audit'));
+vi.mock('../data-access/csv-export', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data-access/csv-export')>()),
+  downloadCsvExport,
+}));
 vi.mock('../data-access/iam-audit', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data-access/iam-audit')>()),
   ...api,
 }));
 
-import { auditDiff, auditQuery, type AuditEntry } from '../data-access/iam-audit';
+import { AUDIT_ACTIONS, auditDiff, auditExportUrl, type AuditEntry } from '../data-access/iam-audit';
 import { AdminAuditPage } from './AdminAuditPage';
 
 const entry = (overrides: Partial<AuditEntry> = {}): AuditEntry => ({
@@ -25,39 +34,36 @@ const entry = (overrides: Partial<AuditEntry> = {}): AuditEntry => ({
   ...overrides,
 });
 
-const page = (content: AuditEntry[], totalElements = content.length, number = 0) => ({
-  content, page: number, size: 20, totalElements, totalPages: Math.ceil(totalElements / 20),
+const page = (items: AuditEntry[], totalElements = items.length, number = 0) => ({
+  items, page: number, size: 20, totalElements, totalPages: Math.ceil(totalElements / 20), sort: [],
 });
+
+const firstPage = () => page([
+  entry(),
+  entry({
+    id: '0b6f8c1e-1a2b-4c3d-8e9f-001122334456',
+    action: 'CLIENT_SECRET_ROTATED',
+    targetType: 'CLIENT',
+    targetId: 'portal-becas',
+    before: null,
+    after: { secret: '[REDACTED]' },
+    outcome: 'FAILURE',
+    failureReason: 'Keycloak no respondió',
+    actor: { username: null, keycloakId: null },
+  }),
+], 45);
+
+/** The query string the page sent to the BFF in its latest call. */
+const lastQuery = () => {
+  const [query] = api.listAudit.mock.calls.at(-1) as [Parameters<typeof serializeListQuery>[0]];
+  return serializeListQuery(query);
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.listAudit.mockResolvedValue(page([
-    entry(),
-    entry({
-      id: '0b6f8c1e-1a2b-4c3d-8e9f-001122334456',
-      action: 'CLIENT_SECRET_ROTATED',
-      targetType: 'CLIENT',
-      targetId: 'portal-becas',
-      before: null,
-      after: { secret: '[REDACTED]' },
-      outcome: 'FAILURE',
-      failureReason: 'Keycloak no respondió',
-      actor: { username: null, keycloakId: null },
-    }),
-  ], 45));
-});
-
-describe('auditQuery', () => {
-  it('sends only filled filters and makes the end day inclusive', () => {
-    const params = auditQuery({ actor: ' ana ', action: '', targetType: 'ROLE', outcome: '', from: '2026-11-01', to: '2026-11-20' }, 2, 20);
-
-    expect(params.get('actor')).toBe('ana');
-    expect(params.has('action')).toBe(false);
-    expect(params.get('targetType')).toBe('ROLE');
-    expect(params.get('page')).toBe('2');
-    expect(new Date(params.get('from') as string).getDate()).toBe(1);
-    expect(new Date(params.get('to') as string).getDate()).toBe(21);
-  });
+  useHasPermission.mockReturnValue(false);
+  downloadCsvExport.mockResolvedValue(undefined);
+  api.listAudit.mockResolvedValue(firstPage());
 });
 
 describe('auditDiff', () => {
@@ -70,49 +76,161 @@ describe('auditDiff', () => {
   });
 });
 
+describe('auditExportUrl', () => {
+  it('carries the search, filters and order of the table, without page or size', () => {
+    const url = auditExportUrl({
+      page: 2,
+      size: 50,
+      sort: [{ field: 'actor', direction: 'asc' }],
+      q: 'ana',
+      filters: { targetType: 'ROLE', from: '2026-11-01T04:00:00.000Z' },
+    });
+    const params = new URL(url, 'http://portal').searchParams;
+
+    expect(new URL(url, 'http://portal').pathname).toBe('/api/admin/iam/audit/export');
+    expect(params.get('q')).toBe('ana');
+    expect(params.get('targetType')).toBe('ROLE');
+    expect(params.get('from')).toBe('2026-11-01T04:00:00.000Z');
+    expect(params.get('sort')).toBe('actor,asc');
+    expect(params.has('page')).toBe(false);
+    expect(params.has('size')).toBe(false);
+    expect(AUDIT_ACTIONS['USERS_EXPORTED']).toBe('Usuarios exportados');
+    expect(AUDIT_ACTIONS['AUDIT_EXPORTED']).toBe('Auditoría exportada');
+  });
+});
+
 describe('AdminAuditPage', () => {
-  it('lists entries with readable labels and pages through results', async () => {
+  it('lists entries with readable labels from the page the server returned', async () => {
     render(<AdminAuditPage />);
     const table = await screen.findByRole('table', { name: 'Registros de auditoría' });
-    const rows = within(table).getAllByRole('row').slice(1);
+    const rows = within(table).getAllByRole('row').filter((row) => row.closest('tbody'));
 
+    expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain('ana.admin');
     expect(rows[0].textContent).toContain('Rol actualizado');
     expect(rows[0].textContent).toContain('Correcto');
     expect(rows[1].textContent).toContain('Sistema');
     expect(rows[1].textContent).toContain('Fallido');
     expect(screen.getByText('Mostrando 1–20 de 45')).toBeTruthy();
-    expect(api.listAudit).toHaveBeenCalledWith(expect.objectContaining({ action: '' }), 0, 20, expect.anything());
+  });
+
+  it('asks the server for the first page, newest first', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    expect(api.listAudit).toHaveBeenCalledTimes(1);
+    expect(api.listAudit).toHaveBeenCalledWith(expect.objectContaining({ page: 0, size: 20 }), expect.any(AbortSignal));
+    const params = lastQuery();
+    expect(params.get('page')).toBe('0');
+    expect(params.get('size')).toBe('20');
+    expect(params.get('sort')).toBe('occurredAt,desc');
+    expect(params.has('q')).toBe(false);
+  });
+
+  it('sorts on the server: the date flips its direction, another column replaces it', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fecha' }));
+    await waitFor(() => expect(lastQuery().getAll('sort')).toEqual(['occurredAt,asc']));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actor' }));
+    await waitFor(() => expect(lastQuery().getAll('sort')).toEqual(['actor,asc']));
+    expect(lastQuery().get('page')).toBe('0');
+  });
+
+  it('does not offer sorting by the columns the BFF cannot sort', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    expect(screen.queryByRole('button', { name: 'Objetivo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tipo de objetivo' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Resultado' })).toBeTruthy();
+  });
+
+  it('filters by column and goes back to the first page', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Acción'), { target: { value: 'CLIENT_SECRET_ROTATED' } });
+    await waitFor(() => expect(lastQuery().get('action')).toBe('CLIENT_SECRET_ROTATED'));
+    expect(lastQuery().get('page')).toBe('0');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Tipo de objetivo'), { target: { value: 'CLIENT' } });
+    await waitFor(() => expect(lastQuery().get('targetType')).toBe('CLIENT'));
+    expect(lastQuery().get('action')).toBe('CLIENT_SECRET_ROTATED');
+  });
+
+  it('sends a text filter once the user stops typing', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Actor'), { target: { value: 'ana.admin' } });
+
+    await waitFor(() => expect(lastQuery().get('actor')).toBe('ana.admin'));
+  });
+
+  it('filters by outcome with the quick filter', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    fireEvent.click(within(screen.getByRole('group', { name: 'Resultado' })).getByRole('button', { name: 'Fallido' }));
+
+    await waitFor(() => expect(lastQuery().get('outcome')).toBe('FAILURE'));
+  });
+
+  it('sends the date range as local day boundaries with the last day included', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Fecha: desde'), { target: { value: '2026-11-01' } });
+    await waitFor(() => expect(lastQuery().get('from')).toBe(new Date(2026, 10, 1).toISOString()));
+    fireEvent.change(screen.getByLabelText('Filtrar por Fecha: hasta'), { target: { value: '2026-11-20' } });
+
+    await waitFor(() => expect(lastQuery().get('to')).toBe(new Date(2026, 10, 21).toISOString()));
+    expect(lastQuery().get('from')).toBe(new Date(2026, 10, 1).toISOString());
+  });
+
+  it('searches on the server', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    fireEvent.change(screen.getByLabelText('Buscar en Registros de auditoría'), { target: { value: 'rotado' } });
+
+    await waitFor(() => expect(lastQuery().get('q')).toBe('rotado'));
+    expect(lastQuery().get('page')).toBe('0');
+  });
+
+  it('pages through the results', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
 
     fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
-    await waitFor(() => expect(api.listAudit).toHaveBeenLastCalledWith(expect.anything(), 1, 20, expect.anything()));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Página 3' }));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('2'));
   });
 
-  it('applies filters from the first page and clears them', async () => {
+  it('keeps the rows on screen, dimmed, while the next page loads', async () => {
     render(<AdminAuditPage />);
     await screen.findByText('ana.admin');
-    fireEvent.change(screen.getByLabelText('Acción'), { target: { value: 'CLIENT_SECRET_ROTATED' } });
-    fireEvent.change(screen.getByLabelText('Resultado'), { target: { value: 'FAILURE' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
+    let release: (value: unknown) => void = () => undefined;
+    api.listAudit.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
 
-    await waitFor(() => expect(api.listAudit).toHaveBeenLastCalledWith(
-      expect.objectContaining({ action: 'CLIENT_SECRET_ROTATED', outcome: 'FAILURE' }), 0, 20, expect.anything(),
-    ));
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Limpiar' }));
-    await waitFor(() => expect(api.listAudit).toHaveBeenLastCalledWith(
-      expect.objectContaining({ action: '', outcome: '' }), 0, 20, expect.anything(),
-    ));
-  });
+    const table = screen.getByRole('table', { name: 'Registros de auditoría' });
+    await waitFor(() => expect(table.getAttribute('aria-busy')).toBe('true'));
+    expect(screen.getByText('ana.admin')).toBeTruthy();
+    expect(table.querySelector('tbody')?.getAttribute('data-refetching')).toBe('true');
 
-  it('rejects an inverted date range', async () => {
-    render(<AdminAuditPage />);
-    await screen.findByText('ana.admin');
-    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-11-20' } });
-    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-11-01' } });
+    await act(async () => release(page([entry({ actor: { username: 'luis.rector' } })], 45, 1)));
 
-    expect(screen.getByRole('alert').textContent).toContain('no puede ser posterior');
-    expect(screen.getByRole('button', { name: 'Filtrar' })).toHaveProperty('disabled', true);
+    expect(await screen.findByText('luis.rector')).toBeTruthy();
+    expect(table.getAttribute('aria-busy')).toBeNull();
   });
 
   it('shows before and after in the detail, highlighting changes', async () => {
@@ -144,5 +262,61 @@ describe('AdminAuditPage', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Auditoría no disponible');
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText('ana.admin')).toBeTruthy();
+    expect(api.listAudit).toHaveBeenCalledTimes(2);
+  });
+
+  it('no longer has the standalone filter form', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    expect(screen.queryByRole('form', { name: 'Filtros de auditoría' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Filtrar' })).toBeNull();
+  });
+
+  describe('CSV export (TBL-103.4, single entry point in the table)', () => {
+    it('is hidden without iam:audit:export', async () => {
+      render(<AdminAuditPage />);
+      await screen.findByText('Mostrando 1–20 de 45');
+
+      expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+      expect(useHasPermission).toHaveBeenCalledWith('iam:audit:export');
+    });
+
+    it('is shown with the permission, once, and downloads with the current state, without page or size', async () => {
+      useHasPermission.mockReturnValue(true);
+      render(<AdminAuditPage />);
+      await screen.findByText('Mostrando 1–20 de 45');
+      fireEvent.change(screen.getByLabelText('Filtrar por Resultado'), { target: { value: 'FAILURE' } });
+      fireEvent.change(screen.getByLabelText('Filtrar por Fecha: desde'), { target: { value: '2026-11-01' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Fecha' }));
+      await waitFor(() => expect(lastQuery().get('sort')).toBe('occurredAt,asc'));
+      fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+      await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
+
+      expect(screen.getAllByRole('button', { name: 'Exportar CSV' })).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+
+      await waitFor(() => expect(downloadCsvExport).toHaveBeenCalledTimes(1));
+      const [url, filename] = downloadCsvExport.mock.calls[0] as [string, string];
+      const parsed = new URL(url, 'http://portal');
+      expect(parsed.pathname).toBe('/api/admin/iam/audit/export');
+      expect(parsed.searchParams.get('outcome')).toBe('FAILURE');
+      expect(parsed.searchParams.get('from')).toBe(new Date(2026, 10, 1).toISOString());
+      expect(parsed.searchParams.get('sort')).toBe('occurredAt,asc');
+      expect(parsed.searchParams.has('page')).toBe(false);
+      expect(parsed.searchParams.has('size')).toBe(false);
+      expect(filename).toBe('auditoria.csv');
+    });
+
+    it('shows the server message when the export is refused', async () => {
+      useHasPermission.mockReturnValue(true);
+      downloadCsvExport.mockRejectedValue(new Error('La exportación supera el máximo de 10000 filas; aplica más filtros.'));
+      render(<AdminAuditPage />);
+      await screen.findByText('Mostrando 1–20 de 45');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('aplica más filtros');
+    });
   });
 });

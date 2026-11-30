@@ -85,15 +85,27 @@ describe('ML Studio BFF routes (PRED-106)', () => {
 
   it('passes job filters and cancels by id', async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(Response.json([job]))
+      .mockResolvedValueOnce(Response.json({ items: [job], total: 23, limit: 10, offset: 10 }))
       .mockResolvedValueOnce(Response.json({ ...job, status: 'CANCELLED' }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await listJobs(new Request('http://bff/api/admin/ml/jobs?kind=EXTRACT_DATASET&limit=10'));
-    expect(upstream(fetchMock)[0].toString()).toBe('http://prediction-service:8000/v1/jobs?kind=EXTRACT_DATASET&limit=10');
+    const listed = await listJobs(new Request('http://bff/api/admin/ml/jobs?kind=EXTRACT_DATASET&page=1&size=10'));
+    expect(upstream(fetchMock)[0].toString()).toBe('http://prediction-service:8000/v1/jobs?kind=EXTRACT_DATASET&limit=10&offset=10');
+    expect(await listed.json()).toEqual({
+      items: [job], page: 1, size: 10, totalElements: 23, totalPages: 3, sort: [{ field: 'createdAt', direction: 'desc' }],
+    });
     const cancelled = await cancelJob(request('POST', `http://bff/api/admin/ml/jobs/${JOB_ID}/cancel`), params({ jobId: JOB_ID }));
     expect((await cancelled.json()).status).toBe('CANCELLED');
     expect(upstream(fetchMock, 1)[1].method).toBe('POST');
+  });
+
+  it('lists jobs by study with the default page', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ items: [], total: 0, limit: 50, offset: 0 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const studyId = 'a'.repeat(32);
+    const listed = await listJobs(new Request(`http://bff/api/admin/ml/jobs?study_id=${studyId}&status=FAILED`));
+    expect(upstream(fetchMock)[0].toString()).toBe(`http://prediction-service:8000/v1/jobs?status=FAILED&study_id=${studyId}&limit=50&offset=0`);
+    expect(await listed.json()).toMatchObject({ items: [], page: 0, size: 50, totalElements: 0, totalPages: 0 });
   });
 
   it('rejects invalid input with 400 before calling prediction-service', async () => {
@@ -108,7 +120,14 @@ describe('ML Studio BFF routes (PRED-106)', () => {
       method: 'POST', headers: { 'Idempotency-Key': 'extract-key-000001' }, body: '{',
     }));
     expect(badJson.status).toBe(400);
-    expect((await listJobs(new Request('http://bff/api/admin/ml/jobs?limit=abc'))).status).toBe(400);
+    for (const query of ['size=abc', 'size=201', 'page=-1', 'limit=10', 'kind=OTHER', 'status=DONE', 'study_id=../x', 'sort=status,asc', 'sort=createdAt,asc']) {
+      const rejected = await listJobs(new Request(`http://bff/api/admin/ml/jobs?${query}`));
+      expect(rejected.status, query).toBe(400);
+      expect((await rejected.json()).code).toBe('INVALID_QUERY');
+    }
+    const tooDeep = await listJobs(new Request('http://bff/api/admin/ml/jobs?page=300&size=100'));
+    expect(tooDeep.status).toBe(400);
+    expect((await tooDeep.json()).code).toBe('ML_INVALID_REQUEST');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

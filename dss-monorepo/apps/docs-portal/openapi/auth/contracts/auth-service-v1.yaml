@@ -47,7 +47,9 @@ paths:
       operationId: listAdminUsers
       summary: Lista el directorio de usuarios
       x-required-permission: iam:users:read
-      description: Directorio paginado con filtros opcionales por texto, estado, rol y ámbito académico.
+      description: >-
+        Directorio paginado con filtros opcionales por texto, estado, rol y ámbito académico. Orden por defecto:
+        `username` ascendente; siempre se desempata por `id`.
       parameters:
         - name: q
           in: query
@@ -73,6 +75,7 @@ paths:
         - name: size
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Un campo o dirección no permitidos responden 400. Campos: username, name (apellido y nombre), email, active.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(username|name|email|active)(,(asc|desc))?$' } } }
       responses:
         '200':
           description: Página del directorio.
@@ -82,6 +85,59 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/users/export:
+    get:
+      tags: [Directorio administrativo]
+      operationId: exportAdminUsers
+      summary: Exporta el directorio de usuarios a CSV
+      x-required-permission: iam:users:export
+      x-audit-action: USERS_EXPORTED
+      description: >-
+        Mismos filtros, búsqueda y orden que `GET /admin/users`, sin paginación: devuelve todas las filas
+        coincidentes en un CSV (UTF-8 con BOM, separador `,`, saltos CRLF; las celdas que empiezan por `=`, `+`, `-`,
+        `@`, TAB o CR se neutralizan con un apóstrofo inicial) enviado por streaming. Si las filas superan el máximo
+        configurado (`app.export.max-rows`, variable `APP_EXPORT_MAX_ROWS`, 10000 por defecto) responde 422 sin
+        enviar datos; nunca trunca. Columnas: Usuario, Nombre, Apellido, Correo electrónico, Roles, Alcance
+        académico, Contexto académico, Estado. No incluye credenciales ni identificadores del proveedor de identidad.
+        El permiso de lectura no basta: se exige `iam:users:export`. Cada exportación deja una entrada de auditoría
+        `USERS_EXPORTED` (objetivo `USER`, filtros en `before.filters`, filas en `after.rows`, o el motivo del fallo).
+        Responde con `Cache-Control: no-store`.
+      parameters:
+        - name: q
+          in: query
+          description: Texto libre sobre nombre, usuario o correo (máximo 120 caracteres).
+          schema: { type: string, maxLength: 120 }
+        - name: active
+          in: query
+          schema: { type: boolean }
+        - name: role
+          in: query
+          description: Rol institucional, por ejemplo `DECANO` (máximo 50 caracteres).
+          schema: { type: string, maxLength: 50 }
+        - name: facultyId
+          in: query
+          schema: { type: integer, minimum: 0 }
+        - name: careerId
+          in: query
+          description: Código de carrera de tres caracteres alfanuméricos.
+          schema: { type: string, pattern: '^[A-Za-z0-9]{3}$' }
+        - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Campos: username, name, email, active.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(username|name|email|active)(,(asc|desc))?$' } } }
+      responses:
+        '200':
+          description: Archivo CSV.
+          headers:
+            Content-Disposition:
+              description: 'Adjunto `usuarios-AAAAMMDD-HHmm.csv` (hora de La Paz).'
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ExportLimitExceeded' }
   /admin/users/{userId}:
     get:
       tags: [Directorio administrativo]
@@ -155,18 +211,21 @@ paths:
       summary: Consulta la auditoría de operaciones administrativas
       x-required-permission: iam:audit:read
       description: >-
-        Registros de `admin_audit_log`, del más reciente al más antiguo. Todos los filtros son opcionales.
-        Responde con `Cache-Control: no-store`.
+        Registros de `admin_audit_log`; por defecto del más reciente al más antiguo (`occurredAt` descendente) y
+        siempre desempatados por `id` descendente. Todos los filtros son opcionales. Responde con
+        `Cache-Control: no-store`.
       parameters:
         - { name: actor, in: query, description: Keycloak id o username exacto del actor, schema: { type: string, maxLength: 255 } }
         - { name: action, in: query, description: 'Acción exacta, por ejemplo USER_ACADEMIC_CONTEXTS_REPLACED', schema: { type: string, maxLength: 100 } }
-        - { name: targetType, in: query, schema: { type: string, enum: [USER, ROLE, PERMISSION, CLIENT] } }
+        - { name: q, in: query, description: 'Búsqueda parcial sin distinguir mayúsculas en actor (username o Keycloak id), acción e id del objetivo', schema: { type: string, maxLength: 120 } }
+        - { name: targetType, in: query, description: Tipo de objetivo; repetible para admitir varios, style: form, explode: true, schema: { type: array, items: { type: string, enum: [USER, ROLE, PERMISSION, CLIENT] } } }
         - { name: targetId, in: query, schema: { type: string, maxLength: 255 } }
         - { name: outcome, in: query, schema: { type: string, enum: [PENDING, SUCCESS, FAILURE] } }
         - { name: from, in: query, description: Desde (incluido), ISO-8601, schema: { type: string, format: date-time } }
         - { name: to, in: query, description: Hasta (excluido), ISO-8601, schema: { type: string, format: date-time } }
         - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
         - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Un campo o dirección no permitidos responden 400. Campos: occurredAt, actor, action, outcome.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(occurredAt|actor|action|outcome)(,(asc|desc))?$' } } }
       responses:
         '200':
           description: Página de registros de auditoría.
@@ -176,6 +235,48 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/iam/audit/export:
+    get:
+      tags: [Auditoría administrativa]
+      operationId: exportAdminAudit
+      summary: Exporta la auditoría administrativa a CSV
+      x-required-permission: iam:audit:export
+      x-audit-action: AUDIT_EXPORTED
+      description: >-
+        Mismos filtros, búsqueda y orden que `GET /admin/iam/audit`, sin paginación: devuelve todas las filas
+        coincidentes en un CSV (UTF-8 con BOM, separador `,`, saltos CRLF, celdas con apóstrofo inicial si parecen
+        fórmulas) por streaming. Si superan el máximo configurado (`app.export.max-rows`, 10000 por defecto)
+        responde 422 sin enviar datos; nunca trunca. Columnas: Fecha (ISO-8601 UTC), Actor, Acción, Tipo de
+        objetivo, Objetivo, Resultado; no incluye los estados antes/después. El permiso de lectura no basta: se
+        exige `iam:audit:export`. Cada exportación deja una entrada `AUDIT_EXPORTED` (objetivo `USER`, por
+        convención, sin id; filtros en `before.filters`, filas en `after.rows`, o el motivo del fallo). Responde
+        con `Cache-Control: no-store`.
+      parameters:
+        - { name: actor, in: query, description: Keycloak id o username exacto del actor, schema: { type: string, maxLength: 255 } }
+        - { name: action, in: query, description: 'Acción exacta, por ejemplo USER_ACADEMIC_CONTEXTS_REPLACED', schema: { type: string, maxLength: 100 } }
+        - { name: q, in: query, description: 'Búsqueda parcial sin distinguir mayúsculas en actor (username o Keycloak id), acción e id del objetivo', schema: { type: string, maxLength: 120 } }
+        - { name: targetType, in: query, description: Tipo de objetivo; repetible para admitir varios, style: form, explode: true, schema: { type: array, items: { type: string, enum: [USER, ROLE, PERMISSION, CLIENT] } } }
+        - { name: targetId, in: query, schema: { type: string, maxLength: 255 } }
+        - { name: outcome, in: query, schema: { type: string, enum: [PENDING, SUCCESS, FAILURE] } }
+        - { name: from, in: query, description: Desde (incluido), ISO-8601, schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Hasta (excluido), ISO-8601, schema: { type: string, format: date-time } }
+        - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Campos: occurredAt, actor, action, outcome.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(occurredAt|actor|action|outcome)(,(asc|desc))?$' } } }
+      responses:
+        '200':
+          description: Archivo CSV.
+          headers:
+            Content-Disposition:
+              description: 'Adjunto `auditoria-AAAAMMDD-HHmm.csv` (hora de La Paz).'
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ExportLimitExceeded' }
   /admin/iam/users:
     post:
       tags: [Administración de identidad]
@@ -693,16 +794,21 @@ paths:
       operationId: listIamClients
       summary: Lista las aplicaciones registradas
       x-required-permission: iam:clients:read
+      description: >-
+        Respuesta paginada. Keycloak no cuenta clientes: se leen hasta 1000 y se ordenan y paginan en memoria.
+        Orden por defecto: `clientId` ascendente; `clientId` siempre desempata.
       parameters:
-        - { name: search, in: query, description: Filtra por clientId (contiene), schema: { type: string, maxLength: 64 } }
+        - { name: search, in: query, description: Filtra por clientId (contiene, sin distinguir mayúsculas), schema: { type: string, maxLength: 64 } }
         - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
         - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Un campo o dirección no permitidos responden 400. Campos: clientId, name, type, enabled.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(clientId|name|type|enabled)(,(asc|desc))?$' } } }
       responses:
         '200':
-          description: Aplicaciones.
+          description: Página de aplicaciones.
           content:
             application/json:
-              schema: { type: array, items: { $ref: '#/components/schemas/IamClient' } }
+              schema: { $ref: '#/components/schemas/IamClientPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
@@ -827,6 +933,11 @@ components:
       description: Token ausente, inválido o vencido.
     Forbidden:
       description: El token no incluye el permiso requerido (`x-required-permission`) en `resource_access.dss-permissions.roles`.
+    ExportLimitExceeded:
+      description: La exportación supera el máximo de filas configurado (`app.export.max-rows`); no se envió ningún dato.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     NotFound:
       description: Usuario inexistente (o, en `/admin/iam/**`, rol o permiso inexistente en Keycloak).
       content:
@@ -1105,6 +1216,17 @@ components:
           description: PENDING solo en operaciones ejecutadas en Keycloak cuyo resultado aún no se confirmó.
         failureReason: { type: [string, 'null'] }
         completedAt: { type: [string, 'null'], format: date-time }
+    IamClientPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/IamClient' }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
     AdminAuditPage:
       type: object
       required: [content, page, size, totalElements, totalPages]

@@ -1,11 +1,19 @@
 import React, { act } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@dss-monorepo/design-system', () => ({ AccessDenied: () => null }));
+const auth = vi.hoisted(() => ({ permissions: new Set<string>() }));
+
+vi.mock('@dss-monorepo/design-system', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@dss-monorepo/design-system')>()),
+  AccessDenied: () => null,
+}));
 vi.mock('@dss-monorepo/auth', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useAuth: () => ({ hasPermission: (permission: string) => auth.permissions.has(permission) }),
 }));
+// The table state lives in the URL; this stands in for the Next router.
+vi.mock('next/navigation', async () => (await import('../src/app/lib/navigation-mock')).navigationMock('/predictions'));
 vi.mock('@dss-monorepo/rbac', () => ({
   RoleGuard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -42,6 +50,15 @@ async function fillScope() {
 
 describe('Rector prediction publication states', () => {
   beforeEach(() => {
+    auth.permissions.clear();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() { /* noop */ }
+        unobserve() { /* noop */ }
+        disconnect() { /* noop */ }
+      },
+    );
     vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://localhost:3006');
     vi.stubGlobal('fetch', vi.fn());
     vi.stubGlobal('crypto', { randomUUID: () => 'test-idempotency-key' });
@@ -77,7 +94,8 @@ describe('Rector prediction publication states', () => {
 
     expect(await screen.findByText('No disponible')).toBeTruthy();
     // PRED-108: results are worded for the selected objective (dropout by default).
-    expect(screen.getByText('Sin riesgo previsto')).toBeTruthy();
+    // The class filter also lists 'Sin riesgo previsto' as an option; assert on the result row itself.
+    expect(within(document.querySelector('tbody') as HTMLElement).getByText('Sin riesgo previsto')).toBeTruthy();
   });
 
   it('reads and renders the publication of the selected objective (PRED-108)', async () => {
@@ -132,5 +150,156 @@ describe('Rector prediction publication states', () => {
     expect(screen.getByText('FAILED')).toBeTruthy();
     expect(screen.getByText(/El lote falló y no se considera una publicación completa/)).toBeTruthy();
     expect(screen.getByText('No se publicó un lote parcial.')).toBeTruthy();
+  });
+});
+
+describe('Rector prediction results table (server mode)', () => {
+  const OPTIONS = {
+    programs: [{ program_ref: 'P01', name: 'Programa de prueba', faculty_id: 1 }],
+    cuts: [{ program_ref: 'P01', cut_id: '42', academic_year: 2026, academic_period: 1, cadence: 'SEMESTRAL' }],
+  };
+  /** The batch has 120 rows; the search and filters leave 37. */
+  const publicationFor = (variables: { limit: number; offset: number }) => ({
+    batch_id: 'batch-9', status: 'PUBLISHED', program_ref: 'P01', closure_id: 42,
+    model_id: 'm', model_version: 'v1', result_count: 120, filtered_count: 37, result_offset: variables.offset,
+    results: Array.from({ length: Math.min(variables.limit, 37 - variables.offset) }, (_, i) => ({
+      subject_ref: `S${String(variables.offset + i).padStart(3, '0')}`, program_ref: 'P01', closure_id: 42,
+      predicted_class: 'POSITIVE_EVENT', event_probability: 0.5, model_id: 'm', model_version: 'v1',
+      generated_at: '2026-11-03T00:00:00Z',
+    })),
+  });
+
+  function mockServer(exportResponse?: unknown) {
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/v1/academic-options')) return jsonResponse(OPTIONS) as Response;
+      if (url.includes('/prediction-publications/export')) return exportResponse as Response;
+      const body = JSON.parse(String((init as RequestInit).body));
+      return jsonResponse({ data: { predictionPublication: { publication: publicationFor(body.variables) } } }) as Response;
+    });
+  }
+  const graphqlVariables = () =>
+    vi.mocked(fetch).mock.calls
+      .filter(([input]) => String(input).endsWith('/api/graphql'))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)).variables);
+  const lastVariables = () => graphqlVariables().at(-1);
+
+  async function openResults() {
+    render(<PredictionsPage />);
+    await fillScope();
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
+    await screen.findByText('S000');
+  }
+
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://localhost:3006');
+    vi.stubGlobal('fetch', vi.fn());
+    vi.stubGlobal('ResizeObserver', class {
+      observe() { /* noop */ }
+      unobserve() { /* noop */ }
+      disconnect() { /* noop */ }
+    });
+    auth.permissions.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('reads the first page with the table defaults and takes the total from filtered_count', async () => {
+    mockServer();
+    await openResults();
+
+    expect(lastVariables()).toMatchObject({ programRef: 'P01', cutId: '42', limit: 20, offset: 0, sort: [] });
+    expect(lastVariables().q).toBeUndefined();
+    expect(lastVariables().predictedClass).toBeUndefined();
+    expect(screen.getByText(/Mostrando 1–20 de 37/)).toBeTruthy();
+  });
+
+  it('sends the sort, search, filter and page of the table to the query', async () => {
+    mockServer();
+    await openResults();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Probabilidad' }));
+    await waitFor(() =>
+      expect(lastVariables().sort).toEqual([{ field: 'event_probability', direction: 'ASC' }]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Probabilidad' }));
+    await waitFor(() =>
+      expect(lastVariables().sort).toEqual([{ field: 'event_probability', direction: 'DESC' }]),
+    );
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar estudiante' }), { target: { value: 'S01' } });
+    await waitFor(() => expect(lastVariables().q).toBe('S01'));
+    expect(lastVariables().offset).toBe(0);
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filtrar por Resultado' }), {
+      target: { value: 'POSITIVE_EVENT' },
+    });
+    await waitFor(() => expect(lastVariables().predictedClass).toEqual(['POSITIVE_EVENT']));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Página 2' }));
+    await waitFor(() => expect(lastVariables().offset).toBe(20));
+    expect(lastVariables()).toMatchObject({
+      limit: 20,
+      q: 'S01',
+      predictedClass: ['POSITIVE_EVENT'],
+      sort: [{ field: 'event_probability', direction: 'DESC' }],
+    });
+    expect(await screen.findByText('S020')).toBeTruthy();
+  });
+
+  it('hides the export without prediction:export', async () => {
+    mockServer();
+    await openResults();
+    expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+  });
+
+  it('downloads the CSV of the current query with the filename the server sends', async () => {
+    auth.permissions.add('prediction:export');
+    mockServer({
+      ok: true,
+      status: 200,
+      blob: async () => new Blob(['a,b']),
+      headers: new Headers({ 'Content-Disposition': 'attachment; filename="predicciones-P01-42.csv"' }),
+    });
+    const downloads: string[] = [];
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(this.download);
+      });
+    await openResults();
+    fireEvent.click(screen.getByRole('button', { name: 'Probabilidad' }));
+    await waitFor(() => expect(lastVariables().sort).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+
+    await waitFor(() => expect(downloads).toEqual(['predicciones-P01-42.csv']));
+    const exportCall = vi.mocked(fetch).mock.calls.find(([input]) => String(input).includes('/prediction-publications/export'));
+    const url = new URL(String(exportCall?.[0]));
+    expect(url.pathname).toBe('/api/prediction/v1/prediction-publications/export');
+    expect(url.searchParams.get('program_ref')).toBe('P01');
+    expect(url.searchParams.get('cut_id')).toBe('42');
+    expect(url.searchParams.get('event_type')).toBe('program_dropout');
+    expect(url.searchParams.getAll('sort')).toEqual(['event_probability,asc']);
+    expect(url.searchParams.has('limit')).toBe(false);
+    expect(url.searchParams.has('offset')).toBe(false);
+    click.mockRestore();
+  });
+
+  it.each([
+    [403, 'No tienes la autorización para exportar.'],
+    [422, 'La exportación supera el máximo de filas.'],
+  ])('shows the server message when the export answers %s', async (status, detail) => {
+    auth.permissions.add('prediction:export');
+    mockServer({ ok: false, status, json: async () => ({ error: 'Export rejected', detail }), headers: new Headers() });
+    await openResults();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(detail);
   });
 });

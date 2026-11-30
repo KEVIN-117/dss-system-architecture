@@ -304,7 +304,7 @@ export function ForecastPanel({ scope = 'global' }: { scope?: AcademicScopeKind 
       ) : null}
 
       {job && job.status === 'SUCCEEDED' ? (
-        <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-200">
+        <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-800 dark:text-emerald-200">
           Pronóstico actualizado para {seriesInfo.label.toLowerCase()} ({cadence.toLowerCase()}, horizonte {horizon}).
         </p>
       ) : null}

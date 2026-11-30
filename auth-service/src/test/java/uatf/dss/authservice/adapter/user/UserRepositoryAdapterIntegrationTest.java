@@ -9,6 +9,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import uatf.dss.authservice.TestcontainersConfiguration;
+import uatf.dss.authservice.application.port.in.AdminUserSortField;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.out.UserRepository;
 import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
 import uatf.dss.authservice.domain.model.User;
@@ -140,12 +142,45 @@ public class UserRepositoryAdapterIntegrationTest {
         jdbcTemplate.update("INSERT INTO user_academic_contexts (user_id, faculty_id, career_id) VALUES (?, 4, 'INF'), (?, 5, 'MED')",
                 matching.id(), wrongContext.id());
 
-        var page = userRepository.searchDirectory("DIRECTORY", true, "directory_test_role", 4, "INF", 0, 1);
+        var page = userRepository.searchDirectory("DIRECTORY", true, "directory_test_role", 4, "INF", List.of(), 0, 1);
 
         assertEquals(1, page.users().size());
         assertEquals(matching.id(), page.users().getFirst().id());
         assertEquals(1, page.totalElements());
         assertEquals(1, page.totalPages());
+    }
+
+    @Test
+    @DisplayName("Orders the admin directory by each allowed field, defaults to username and breaks ties by id")
+    void shouldOrderAdminDirectoryByAllowedFields() {
+        userRepository.save(User.create(null, UUID.randomUUID(), "sort.carla", "zeta@uatf.edu.bo", "Carla", "Mamani", true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "sort.beto", "alfa@uatf.edu.bo", "Beto", "Zurita", false));
+        userRepository.save(User.create(null, UUID.randomUUID(), "sort.abel", "medio@uatf.edu.bo", "Abel", "Mamani", true));
+
+        assertEquals(List.of("sort.abel", "sort.beto", "sort.carla"), usernames(List.of()),
+                "default is username ascending");
+        assertEquals(List.of("sort.carla", "sort.beto", "sort.abel"),
+                usernames(List.of(new SortOrder<>(AdminUserSortField.USERNAME, false))));
+        assertEquals(List.of("sort.beto", "sort.abel", "sort.carla"),
+                usernames(List.of(new SortOrder<>(AdminUserSortField.EMAIL, true))));
+        // name = last name, then first name: Mamani Abel, Mamani Carla, Zurita Beto
+        assertEquals(List.of("sort.abel", "sort.carla", "sort.beto"),
+                usernames(List.of(new SortOrder<>(AdminUserSortField.NAME, true))));
+        List<String> byActive = usernames(List.of(new SortOrder<>(AdminUserSortField.ACTIVE, true)));
+        assertEquals("sort.beto", byActive.getFirst(), "inactive first");
+        assertEquals(Set.of("sort.abel", "sort.carla"), Set.copyOf(byActive.subList(1, 3)));
+        assertEquals(byActive, usernames(List.of(new SortOrder<>(AdminUserSortField.ACTIVE, true))),
+                "ties fall back to id, so repeated reads agree");
+        var secondPage = userRepository.searchDirectory("sort.", null, null, null, null,
+                List.of(new SortOrder<>(AdminUserSortField.NAME, true)), 1, 2);
+        assertEquals(3, secondPage.totalElements());
+        assertEquals(2, secondPage.totalPages());
+        assertEquals(List.of("sort.beto"), secondPage.users().stream().map(User::username).toList());
+    }
+
+    private List<String> usernames(List<SortOrder<AdminUserSortField>> sort) {
+        return userRepository.searchDirectory("sort.", null, null, null, null, sort, 0, 50).users().stream()
+                .map(User::username).toList();
     }
 
     @Test

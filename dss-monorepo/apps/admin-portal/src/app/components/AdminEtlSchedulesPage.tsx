@@ -4,6 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import {
   Button,
+  DataTable,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -17,12 +18,6 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
 } from '@dss-monorepo/design-system';
 import {
   CircleAlert,
@@ -52,11 +47,18 @@ import {
   type LoadManagerCapabilities,
   type SchedulePreview,
 } from '../data-access/load-manager';
+import type { TableColumn } from '../lib/table-types';
+import { useTableUrlState } from '../lib/use-table-url-state';
 import { dateLabel, relativeLabel } from './etl/etl-format';
 import { StatusPill } from './etl/EtlUi';
 import { CRON_PRESETS, LAUNCH_STATUS_META, processLabel } from './etl/load-manager-format';
 
 const DEFAULT_TIMEZONE = 'America/La_Paz';
+
+const SCHEDULE_STATUS_OPTIONS = ['Disparando', 'Activa', 'Pausada'].map((label) => ({ value: label, label }));
+const scheduleStatus = (schedule: EtlSchedule) =>
+  schedule.firing ? 'Disparando' : schedule.enabled ? 'Activa' : 'Pausada';
+const getScheduleId = (schedule: EtlSchedule) => String(schedule.id);
 
 function message(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback;
@@ -135,6 +137,154 @@ export function AdminEtlSchedulesPage() {
     }
   }
 
+  const tableUrlState = useTableUrlState();
+  const columns = React.useMemo<TableColumn<EtlSchedule>[]>(
+    () => [
+      {
+        id: 'name',
+        accessorFn: (schedule) => schedule.name,
+        meta: { label: 'Nombre', mobile: 'title', filter: { type: 'text', placeholder: 'Filtrar nombre' } },
+        cell: ({ row }) => <span className="font-sans font-medium">{row.original.name}</span>,
+      },
+      {
+        id: 'process',
+        accessorFn: (schedule) => processLabel(schedule.processCode, processes),
+        meta: { label: 'Proceso', mobile: 'meta', filter: { type: 'text', placeholder: 'Filtrar proceso' } },
+        cell: ({ row }) => (
+          <span className="font-sans text-sm">{processLabel(row.original.processCode, processes)}</span>
+        ),
+      },
+      {
+        id: 'cron',
+        accessorFn: (schedule) => schedule.cronExpression,
+        meta: {
+          label: 'Cron',
+          mobile: 'meta',
+          searchText: (schedule) => `${schedule.cronExpression} ${schedule.timezone}`,
+          csv: (schedule) => `${schedule.cronExpression} (${schedule.timezone})`,
+        },
+        cell: ({ row }) => (
+          <>
+            <code className="whitespace-nowrap text-xs">{row.original.cronExpression}</code>
+            <p className="text-xs text-muted-foreground">{row.original.timezone}</p>
+          </>
+        ),
+      },
+      {
+        id: 'status',
+        accessorFn: scheduleStatus,
+        meta: {
+          label: 'Estado',
+          mobile: 'badge',
+          filter: { type: 'select', options: SCHEDULE_STATUS_OPTIONS },
+        },
+        cell: ({ row }) => {
+          const schedule = row.original;
+          return schedule.firing ? (
+            <StatusPill size="sm" tone="running" label="Disparando" />
+          ) : schedule.enabled ? (
+            <StatusPill size="sm" tone="success" label="Activa" />
+          ) : (
+            <StatusPill size="sm" tone="neutral" label="Pausada" />
+          );
+        },
+      },
+      {
+        id: 'nextFireAt',
+        accessorFn: (schedule) => schedule.nextFireAt ?? '',
+        meta: {
+          label: 'Próxima ejecución',
+          mobile: 'meta',
+          filter: { type: 'date-range' },
+          searchText: (schedule) => dateLabel(schedule.nextFireAt),
+          csv: (schedule) => schedule.nextFireAt ?? '',
+        },
+        cell: ({ row }) =>
+          row.original.nextFireAt ? (
+            <span className="whitespace-nowrap text-sm" title={relativeLabel(row.original.nextFireAt)}>
+              {dateLabel(row.original.nextFireAt)}
+            </span>
+          ) : (
+            '—'
+          ),
+      },
+      {
+        id: 'lastFiredAt',
+        accessorFn: (schedule) => schedule.lastFiredAt ?? '',
+        meta: {
+          label: 'Último disparo',
+          mobile: 'meta',
+          searchText: (schedule) => dateLabel(schedule.lastFiredAt),
+          csv: (schedule) => schedule.lastFiredAt ?? '',
+        },
+        cell: ({ row }) =>
+          row.original.lastLaunchId ? (
+            <Link
+              href={`/etl/launches/${row.original.lastLaunchId}`}
+              className="whitespace-nowrap text-sm text-primary hover:underline"
+            >
+              {dateLabel(row.original.lastFiredAt)}
+            </Link>
+          ) : (
+            '—'
+          ),
+      },
+      {
+        id: 'actions',
+        header: () => <span className="sr-only">Acciones</span>,
+        meta: { label: 'Acciones', hideable: false, csv: false, align: 'right', mobile: 'action' },
+        cell: ({ row }) => {
+          const schedule = row.original;
+          return (
+            <div className="flex justify-end gap-1">
+              <Button size="sm" variant="ghost" onClick={() => setHistoryOf(schedule)} aria-label={`Historial de ${schedule.name}`}>
+                <History aria-hidden="true" className="size-4" />
+              </Button>
+              {canManage ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={schedule.firing}
+                    onClick={() => setEditor({ schedule })}
+                    aria-label={`Editar ${schedule.name}`}
+                  >
+                    <Pencil aria-hidden="true" className="size-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={busyId === schedule.id}
+                    disabled={schedule.firing}
+                    onClick={() => void toggle(schedule)}
+                    aria-label={`${schedule.enabled ? 'Pausar' : 'Activar'} ${schedule.name}`}
+                  >
+                    {schedule.enabled ? (
+                      <Pause aria-hidden="true" className="size-4" />
+                    ) : (
+                      <Play aria-hidden="true" className="size-4" />
+                    )}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={schedule.firing}
+                    onClick={() => setToDelete(schedule)}
+                    aria-label={`Eliminar ${schedule.name}`}
+                  >
+                    <Trash2 aria-hidden="true" className="size-4 text-destructive" />
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          );
+        },
+      },
+    ],
+    // `toggle` only uses state setters and the stable `load`.
+    [processes, canManage, busyId],
+  );
+
   if (capabilities && !canRead)
     return (
       <section className="m-6 rounded-md border border-border bg-card p-6">
@@ -176,109 +326,18 @@ export function AdminEtlSchedulesPage() {
         </p>
       ) : null}
 
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Nombre</TableHead>
-              <TableHead>Proceso</TableHead>
-              <TableHead>Cron</TableHead>
-              <TableHead>Estado</TableHead>
-              <TableHead>Próxima ejecución</TableHead>
-              <TableHead>Último disparo</TableHead>
-              <TableHead className="text-right">Acciones</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {schedules.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
-                  {loading ? 'Cargando…' : 'No hay programaciones. Crea una para actualizar el DW por la noche o el fin de semana.'}
-                </TableCell>
-              </TableRow>
-            ) : (
-              schedules.map((schedule) => (
-                <TableRow key={schedule.id}>
-                  <TableCell className="font-sans font-medium">{schedule.name}</TableCell>
-                  <TableCell className="font-sans text-sm">{processLabel(schedule.processCode, processes)}</TableCell>
-                  <TableCell className="font-sans">
-                    <code className="whitespace-nowrap text-xs">{schedule.cronExpression}</code>
-                    <p className="text-xs text-muted-foreground">{schedule.timezone}</p>
-                  </TableCell>
-                  <TableCell className="font-sans">
-                    {schedule.firing ? (
-                      <StatusPill size="sm" tone="running" label="Disparando" />
-                    ) : schedule.enabled ? (
-                      <StatusPill size="sm" tone="success" label="Activa" />
-                    ) : (
-                      <StatusPill size="sm" tone="neutral" label="Pausada" />
-                    )}
-                  </TableCell>
-                  <TableCell className="font-sans whitespace-nowrap text-sm">
-                    {schedule.nextFireAt ? (
-                      <span title={relativeLabel(schedule.nextFireAt)}>{dateLabel(schedule.nextFireAt)}</span>
-                    ) : (
-                      '—'
-                    )}
-                  </TableCell>
-                  <TableCell className="font-sans whitespace-nowrap text-sm">
-                    {schedule.lastLaunchId ? (
-                      <Link href={`/etl/launches/${schedule.lastLaunchId}`} className="text-primary hover:underline">
-                        {dateLabel(schedule.lastFiredAt)}
-                      </Link>
-                    ) : (
-                      '—'
-                    )}
-                  </TableCell>
-                  <TableCell className="font-sans">
-                    <div className="flex justify-end gap-1">
-                      <Button size="sm" variant="ghost" onClick={() => setHistoryOf(schedule)} aria-label={`Historial de ${schedule.name}`}>
-                        <History aria-hidden="true" className="size-4" />
-                      </Button>
-                      {canManage ? (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={schedule.firing}
-                            onClick={() => setEditor({ schedule })}
-                            aria-label={`Editar ${schedule.name}`}
-                          >
-                            <Pencil aria-hidden="true" className="size-4" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            loading={busyId === schedule.id}
-                            disabled={schedule.firing}
-                            onClick={() => void toggle(schedule)}
-                            aria-label={`${schedule.enabled ? 'Pausar' : 'Activar'} ${schedule.name}`}
-                          >
-                            {schedule.enabled ? (
-                              <Pause aria-hidden="true" className="size-4" />
-                            ) : (
-                              <Play aria-hidden="true" className="size-4" />
-                            )}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={schedule.firing}
-                            onClick={() => setToDelete(schedule)}
-                            aria-label={`Eliminar ${schedule.name}`}
-                          >
-                            <Trash2 aria-hidden="true" className="size-4 text-destructive" />
-                          </Button>
-                        </>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      <DataTable<EtlSchedule>
+        {...tableUrlState}
+        caption="Programaciones ETL"
+        columns={columns}
+        data={schedules}
+        getRowId={getScheduleId}
+        loading={loading && schedules.length === 0}
+        search={{ placeholder: 'Buscar por nombre, proceso o cron' }}
+        quickFilters={[{ columnId: 'status', label: 'Estado', options: SCHEDULE_STATUS_OPTIONS }]}
+        exportCsv={{ filename: 'programaciones-etl' }}
+        emptyMessage="No hay programaciones. Crea una para actualizar el DW por la noche o el fin de semana."
+      />
       {!canManage && capabilities ? (
         <p className="text-xs text-muted-foreground">
           Para crear o modificar programaciones se requiere el permiso dw:etl-schedule:manage.

@@ -25,6 +25,8 @@ import { BffConfigurationError } from '../../../../../lib/bff-config';
 import { IAM_OPERATIONS, type IamOperation } from '../../../_lib/iam-operations';
 import { DELETE, GET, PATCH, POST, PUT } from './route';
 
+/** auth-service paged envelope. */
+const EMPTY_PAGE = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 };
 const HANDLERS = { GET, POST, PUT, PATCH, DELETE } as const;
 const USER = '6acb7476-663d-4c94-b3bd-9e5ac6db7f31';
 const PARAMS = { userId: USER, roleName: 'VICERRECTOR', permissionName: 'reports:export', clientId: 'portal-becas' };
@@ -91,12 +93,15 @@ describe('/api/admin/iam/** (IAM-015)', () => {
 
     it('forwards to auth-service with the user token when the permission is granted', async () => {
       authenticateRequest.mockResolvedValue(signedIn([operation.permission]));
-      callAuthServiceIam.mockResolvedValue({ status: operation.method === 'POST' ? 201 : 200, body: { ok: true } });
+      const upstream = operation.list ? EMPTY_PAGE : { ok: true };
+      callAuthServiceIam.mockResolvedValue({ status: operation.method === 'POST' ? 201 : 200, body: upstream });
 
       const response = await invoke(operation, { body });
 
       expect(response.status).toBe(operation.method === 'POST' ? 201 : 200);
-      expect(await response.json()).toEqual({ ok: true });
+      expect(await response.json()).toEqual(
+        operation.list ? { items: [], page: 0, size: 20, totalElements: 0, totalPages: 0, sort: operation.list.defaultSort } : upstream,
+      );
       expect(response.headers.get('cache-control')).toBe('no-store');
       const [url, token, call] = callAuthServiceIam.mock.calls[0];
       expect(url).toBe('http://auth-service:8000');
@@ -149,7 +154,7 @@ describe('/api/admin/iam/** (IAM-015)', () => {
   });
 
   it('rejects unknown routes, invalid identifiers, queries and bodies before calling auth-service', async () => {
-    authenticateRequest.mockResolvedValue(signedIn(['iam:users:read', 'iam:users:write', 'iam:roles:write', 'iam:audit:read']));
+    authenticateRequest.mockResolvedValue(signedIn(['iam:users:read', 'iam:users:write', 'iam:roles:write', 'iam:audit:read', 'iam:clients:read']));
     const patchUser = IAM_OPERATIONS.find((operation) => key(operation) === 'PATCH users/{userId}') as IamOperation;
     const deleteRole = IAM_OPERATIONS.find((operation) => key(operation) === 'DELETE roles/{roleName}') as IamOperation;
     const audit = IAM_OPERATIONS.find((operation) => key(operation) === 'GET audit') as IamOperation;
@@ -161,6 +166,22 @@ describe('/api/admin/iam/** (IAM-015)', () => {
     expect(await badId.json()).toMatchObject({ code: 'INVALID_PARAMETER' });
     expect((await invoke(deleteRole, { query: '?force=maybe' })).status).toBe(400);
     expect((await invoke(audit, { query: '?unknown=1' })).status).toBe(400);
+    const badSort = await invoke(audit, { query: '?sort=ipAddress,asc' });
+    expect(badSort.status).toBe(400);
+    expect(await badSort.json()).toMatchObject({ error: expect.stringMatching(/^Parámetros de consulta no válidos/), code: 'INVALID_QUERY', details: expect.any(Array) });
+    expect((await invoke(audit, { query: '?size=101' })).status).toBe(400);
+    expect((await invoke(audit, { query: '?targetType=GROUP' })).status).toBe(400);
+    expect((await invoke(audit, { query: '?from=yesterday' })).status).toBe(400);
+    expect((await invoke(audit, { query: '?page=0&page=1' })).status).toBe(400);
+    expect((await invoke(audit, { query: '?sort=actor,sideways' })).status).toBe(400);
+    expect((await invoke(audit, { query: `?q=${'a'.repeat(121)}` })).status).toBe(400);
+    expect((await invoke(audit, { query: '?targetType=USER&targetType=GROUP' })).status).toBe(400);
+    const clients = IAM_OPERATIONS.find((operation) => key(operation) === 'GET clients') as IamOperation;
+    expect((await invoke(clients, { query: '?sort=secret,asc' })).status).toBe(400);
+    expect((await invoke(clients, { query: '?sort=clientId,sideways' })).status).toBe(400);
+    expect((await invoke(clients, { query: '?size=201' })).status).toBe(400);
+    expect((await invoke(clients, { query: '?search=portal' })).status).toBe(400);
+    expect((await invoke(clients, { query: `?q=${'a'.repeat(65)}` })).status).toBe(400);
     const badJson = await invoke(patchUser, { rawBody: '{not json' });
     expect(await badJson.json()).toMatchObject({ code: 'INVALID_JSON' });
     const badBody = await invoke(patchUser, { body: { username: 'renamed' } });
@@ -181,8 +202,36 @@ describe('/api/admin/iam/** (IAM-015)', () => {
     expect(deleted.status).toBe(204);
     expect(callAuthServiceIam.mock.calls[0][2].query.toString()).toBe('force=true');
 
-    await invoke(audit, { query: '?targetType=CLIENT&size=10' });
-    expect(callAuthServiceIam.mock.calls[1][2].query.toString()).toBe('targetType=CLIENT&size=10');
+    callAuthServiceIam.mockResolvedValueOnce({ status: 200, body: { ...EMPTY_PAGE, content: [{ id: '1' }], size: 10, totalElements: 1, totalPages: 1 } });
+    const audited = await invoke(audit, { query: '?targetType=CLIENT&size=10&sort=occurredAt,desc' });
+    expect(callAuthServiceIam.mock.calls[1][2].query.toString())
+      .toBe('page=0&size=10&sort=occurredAt%2Cdesc&targetType=CLIENT');
+    expect(await audited.json()).toEqual({
+      items: [{ id: '1' }], page: 0, size: 10, totalElements: 1, totalPages: 1,
+      sort: [{ field: 'occurredAt', direction: 'desc' }],
+    });
+
+    callAuthServiceIam.mockResolvedValueOnce({ status: 200, body: EMPTY_PAGE });
+    await invoke(audit, { query: '?q=ana&targetType=USER&targetType=CLIENT&sort=actor,asc&sort=outcome,desc' });
+    expect(callAuthServiceIam.mock.calls[2][2].query.getAll('sort')).toEqual(['actor,asc', 'outcome,desc']);
+    expect(callAuthServiceIam.mock.calls[2][2].query.get('q')).toBe('ana');
+    expect(callAuthServiceIam.mock.calls[2][2].query.getAll('targetType')).toEqual(['USER', 'CLIENT']);
+
+    // IAM clients: a paged list now; `q` goes upstream as `search`, `sort` is forwarded, the answer is a Page<T>.
+    const clients = IAM_OPERATIONS.find((operation) => key(operation) === 'GET clients') as IamOperation;
+    authenticateRequest.mockResolvedValue(signedIn(['iam:clients:read']));
+    callAuthServiceIam.mockResolvedValueOnce({
+      status: 200,
+      body: { content: [{ clientId: 'portal-becas' }], page: 0, size: 200, totalElements: 1, totalPages: 1 },
+    });
+    const listed = await invoke(clients, { query: '?q=portal&size=200&sort=name,desc' });
+    expect(listed.status).toBe(200);
+    expect(callAuthServiceIam.mock.calls[3][2].query.toString()).toBe('page=0&size=200&sort=name%2Cdesc&search=portal');
+    expect(await listed.json()).toEqual({
+      items: [{ clientId: 'portal-becas' }], page: 0, size: 200, totalElements: 1, totalPages: 1,
+      sort: [{ field: 'name', direction: 'desc' }],
+    });
+    authenticateRequest.mockResolvedValue(signedIn(['iam:roles:write', 'iam:clients:write', 'iam:audit:read', 'iam:users:credentials']));
 
     callAuthServiceIam.mockResolvedValueOnce({ status: 200, body: { clientId: 'portal-becas', secret: 'shown-once' } });
     const rotated = await invoke(rotate);

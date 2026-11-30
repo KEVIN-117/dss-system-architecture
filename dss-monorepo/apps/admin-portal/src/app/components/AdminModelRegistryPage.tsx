@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Badge, Button } from '@dss-monorepo/design-system';
+import { Badge, Button, DataTable } from '@dss-monorepo/design-system';
 import { History, Power, RefreshCw, RotateCcw, ServerCog } from 'lucide-react';
 
 import {
@@ -11,6 +11,7 @@ import {
   type ModelRegistrySnapshot,
   type ModelSummary,
 } from '../data-access/ml-operations';
+import type { TableColumn } from '../lib/table-types';
 import { DeactivateModelDialog, RollbackModelDialog, scopeLabel } from './ml/model-actions';
 import { dateTime, headlineMetrics, modelLabel } from './ml/model-charts';
 
@@ -32,6 +33,86 @@ function actionVariant(action: ModelRegistryEvent['action']): React.ComponentPro
   if (action === 'DEACTIVATE') return 'destructive';
   if (action === 'ROLLBACK') return 'outline';
   return 'secondary';
+}
+
+interface HistoryRow {
+  id: string;
+  action: ModelRegistryEvent['action'];
+  at: string;
+  scope: string;
+  model: string;
+  operator: string;
+  reason: string;
+}
+
+const ACTION_OPTIONS = Object.values(ACTION_LABELS).map((label) => ({ value: label, label }));
+const getHistoryId = (row: HistoryRow) => row.id;
+
+/** Changes of the active model, newest first as the registry returns them. */
+function HistoryTable({ rows }: { rows: HistoryRow[] }) {
+  const columns = React.useMemo<TableColumn<HistoryRow>[]>(() => {
+    const scopeOptions = Array.from(new Set(rows.map((row) => row.scope))).sort().map((label) => ({ value: label, label }));
+    return [
+      {
+        id: 'at',
+        accessorFn: (row) => row.at,
+        meta: {
+          label: 'Fecha',
+          mobile: 'meta',
+          filter: { type: 'date-range' },
+          searchText: (row) => dateTime(row.at),
+          csv: (row) => row.at,
+        },
+        cell: ({ row }) => <span className="whitespace-nowrap">{dateTime(row.original.at)}</span>,
+      },
+      {
+        id: 'action',
+        accessorFn: (row) => ACTION_LABELS[row.action] ?? row.action,
+        meta: { label: 'Acción', mobile: 'badge', filter: { type: 'select', options: ACTION_OPTIONS } },
+        cell: ({ row }) => (
+          <Badge variant={actionVariant(row.original.action)}>{ACTION_LABELS[row.original.action] ?? row.original.action}</Badge>
+        ),
+      },
+      {
+        id: 'scope',
+        accessorFn: (row) => row.scope,
+        meta: { label: 'Tipo de modelo', mobile: 'title', filter: { type: 'select', options: scopeOptions } },
+      },
+      {
+        id: 'model',
+        accessorFn: (row) => row.model,
+        meta: { label: 'Modelo', mobile: 'meta', filter: { type: 'text', placeholder: 'Filtrar modelo' } },
+      },
+      {
+        id: 'operator',
+        accessorFn: (row) => row.operator,
+        meta: { label: 'Operador', mobile: 'meta', filter: { type: 'text', placeholder: 'Filtrar operador' } },
+        cell: ({ row }) => (
+          <span className="block max-w-40 truncate font-mono text-xs" title={row.original.operator}>
+            {row.original.operator}
+          </span>
+        ),
+      },
+      {
+        id: 'reason',
+        accessorFn: (row) => row.reason,
+        meta: { label: 'Motivo', mobile: 'meta' },
+        cell: ({ row }) => <span className="text-muted-foreground">{row.original.reason}</span>,
+      },
+    ];
+  }, [rows]);
+
+  return (
+    <DataTable<HistoryRow>
+      className="rounded-none border-0 shadow-none"
+      caption="Historial de cambios de modelo"
+      columns={columns}
+      data={rows}
+      getRowId={getHistoryId}
+      search={{ placeholder: 'Buscar por modelo, operador o motivo' }}
+      emptyMessage="Sin cambios registrados."
+    />
+  );
 }
 
 export function AdminModelRegistryPage() {
@@ -60,7 +141,22 @@ export function AdminModelRegistryPage() {
   const scopes = Array.from(
     new Set([...KNOWN_SCOPES, ...Object.keys(snapshot?.active_by_scope ?? {})]),
   ).filter((key) => snapshot?.active_by_scope[key] || models.some((m) => m.scope_key === key));
-  const events = [...(snapshot?.events ?? [])].reverse();
+  const historyRows = React.useMemo<HistoryRow[]>(() => {
+    const all = snapshot?.models ?? [];
+    return [...(snapshot?.events ?? [])].reverse().map((event, index) => {
+      const pointer = event.active ?? event.previous;
+      const model = all.find((m) => m.model_id === pointer?.model_id && m.version === pointer?.version);
+      return {
+        id: String(index),
+        action: event.action,
+        at: event.at ?? event.active?.activated_at ?? '',
+        scope: scopeLabel(event.scope_key),
+        model: model ? modelLabel(model) : pointer?.version ?? '—',
+        operator: event.approved_by ?? pointer?.approved_by ?? '—',
+        reason: event.reason ?? '—',
+      };
+    });
+  }, [snapshot]);
   const deactivatingModel = deactivating
     ? findModel(snapshot?.active_by_scope[deactivating]?.model_id, snapshot?.active_by_scope[deactivating]?.version)
     : null;
@@ -163,41 +259,10 @@ export function AdminModelRegistryPage() {
             <p className="mt-1 text-sm text-muted-foreground">Cada cambio de modelo activo, del más reciente al más antiguo.</p>
           </div>
         </div>
-        {events.length === 0 ? (
+        {historyRows.length === 0 ? (
           <p className="p-6 text-sm text-muted-foreground">Sin cambios registrados.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[52rem] text-left text-sm">
-              <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3">Fecha</th>
-                  <th className="px-4 py-3">Acción</th>
-                  <th className="px-4 py-3">Tipo de modelo</th>
-                  <th className="px-4 py-3">Modelo</th>
-                  <th className="px-4 py-3">Operador</th>
-                  <th className="px-4 py-3">Motivo</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {events.map((event, index) => {
-                  const pointer = event.active ?? event.previous;
-                  const model = findModel(pointer?.model_id, pointer?.version);
-                  return (
-                    <tr key={`${event.action}-${event.at ?? pointer?.activated_at ?? index}-${index}`}>
-                      <td className="whitespace-nowrap px-4 py-3">{dateTime(event.at ?? event.active?.activated_at)}</td>
-                      <td className="px-4 py-3"><Badge variant={actionVariant(event.action)}>{ACTION_LABELS[event.action] ?? event.action}</Badge></td>
-                      <td className="px-4 py-3">{scopeLabel(event.scope_key)}</td>
-                      <td className="px-4 py-3">{model ? modelLabel(model) : pointer?.version ?? '—'}</td>
-                      <td className="max-w-40 truncate px-4 py-3 font-mono text-xs" title={event.approved_by ?? pointer?.approved_by}>
-                        {event.approved_by ?? pointer?.approved_by ?? '—'}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">{event.reason ?? '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <HistoryTable rows={historyRows} />
         )}
       </section>
 

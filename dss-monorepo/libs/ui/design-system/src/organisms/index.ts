@@ -10,3 +10,4 @@ export * from './app-builder';
 export * from './admin';
 export * from './cube-designer';
 export * from './insufficient-permissions';
+export * from './data-table';

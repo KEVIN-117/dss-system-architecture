@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@dss-monorepo/charts', () => ({
@@ -87,7 +93,7 @@ type GraphqlRequest = {
 const ok = (data: unknown) =>
   new Response(JSON.stringify({ data }), { status: 200 });
 
-function analyticRows(input: AnalyticInput) {
+function analyticRows(input: AnalyticInput, extraFaculties = false) {
   if (input.cubeId === retentionCubeId)
     return [{ Permanecen: { value: 800 }, 'Estudiantes evaluados': 1000 }];
   const level = input.rows?.[0]?.level;
@@ -105,6 +111,25 @@ function analyticRows(input: AnalyticInput) {
         Admitidos: 290,
         'Postulaciones con resultado': 400,
       },
+      ...(extraFaculties
+        ? [
+            // `Admitidos: null` is how the BFF delivers a cell masked by k-anonymity.
+            {
+              Facultad: 'Minas',
+              Postulaciones: { value: 90 },
+              Admitidos: null,
+              'Postulaciones con resultado': 80,
+            },
+            ...['Derecho', 'Economía', 'Humanidades', 'Salud'].map(
+              (name, index) => ({
+                Facultad: name,
+                Postulaciones: { value: 300 - index * 10 },
+                Admitidos: 100 + index,
+                'Postulaciones con resultado': 200,
+              }),
+            ),
+          ]
+        : []),
     ];
   if (level === 'Gestión')
     return [
@@ -120,7 +145,11 @@ function analyticRows(input: AnalyticInput) {
   ];
 }
 
-function setupFetch(options?: { failCubes?: boolean; emptyCubes?: boolean }) {
+function setupFetch(options?: {
+  failCubes?: boolean;
+  emptyCubes?: boolean;
+  extraFaculties?: boolean;
+}) {
   const requests: GraphqlRequest[] = [];
   const fetchMock = vi.fn(
     async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -159,7 +188,10 @@ function setupFetch(options?: { failCubes?: boolean; emptyCubes?: boolean }) {
 
       const input = body.variables?.input as AnalyticInput;
       return ok({
-        analyticQuery: { data: analyticRows(input), totalRows: 1 },
+        analyticQuery: {
+          data: analyticRows(input, options?.extraFaculties),
+          totalRows: 1,
+        },
       });
     },
   );
@@ -281,8 +313,65 @@ describe('RectorAnalyticsDashboard', () => {
   it('explains when the admission cube is not available to the account', async () => {
     setupFetch({ emptyCubes: true });
     renderInPortal();
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'no está publicado',
+    // The table pagination is a status too ("Mostrando …"); look for the page's own notice among them.
+    await waitFor(() =>
+      expect(screen.getAllByRole('status').some((el) => el.textContent?.includes('no está publicado'))).toBe(true),
     );
+  });
+
+  describe('faculty table', () => {
+    const TABLE = 'Resumen de admisión por facultad';
+    const bodyRows = () =>
+      within(screen.getByRole('table', { name: TABLE }))
+        .getAllByRole('row')
+        .slice(1);
+    const column = (index: number) =>
+      bodyRows().map(
+        (row) => within(row).getAllByRole('cell')[index].textContent,
+      );
+    const sortButton = (label: string) =>
+      within(screen.getByRole('columnheader', { name: label })).getByRole(
+        'button',
+        { name: label },
+      );
+
+    async function ready() {
+      setupFetch({ extraFaculties: true });
+      renderInPortal();
+      await screen.findByText('1.280');
+      await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    }
+
+    it('pages five faculties at a time', async () => {
+      await ready();
+      expect(bodyRows()).toHaveLength(5);
+      fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+      expect(bodyRows()).toHaveLength(2);
+    });
+
+    it('searches the faculty name', async () => {
+      await ready();
+      fireEvent.change(
+        screen.getByRole('searchbox', { name: `Buscar en ${TABLE}` }),
+        { target: { value: 'ingenieria' } },
+      );
+      await waitFor(() => expect(bodyRows()).toHaveLength(1));
+      expect(column(0)).toEqual(['Ingeniería']);
+    });
+
+    it('sorts a measure and keeps the masked cell last in both directions', async () => {
+      await ready();
+      fireEvent.change(screen.getByLabelText('Filas por página'), {
+        target: { value: '10' },
+      });
+      await waitFor(() => expect(bodyRows()).toHaveLength(7));
+      fireEvent.click(sortButton('Personas admitidas'));
+      expect(column(2).at(-1)).toBe('—');
+      expect(column(0).at(-1)).toBe('Minas');
+      fireEvent.click(sortButton('Personas admitidas'));
+      expect(column(2).at(-1)).toBe('—');
+      expect(column(0).at(-1)).toBe('Minas');
+      expect(column(0)[0]).toBe('Ingeniería');
+    });
   });
 });
