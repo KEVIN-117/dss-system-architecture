@@ -3,7 +3,7 @@
 #
 #   Variables (Dokploy > Environment):
 #     OLTP_HOST      nombre del servicio Swarm del OLTP de prueba en la red dokploy-network
-#                    (p. ej. chronos-dss-dsa-uatf-oltptest-lr3tyv)  <- PLACEHOLDER, confirme el nombre real
+#                    (VPS UATF verificado 2026-11-30: chronos-dss-dsa-uatf-oltptest-lr3tyv)
 #     OLTP_PASSWORD  contraseña del usuario postgres del OLTP de prueba
 #     DATASET_ID     uatf-seed-decline-growth-s20260101-medium  (debe coincidir con el tag de la imagen)
 #
@@ -17,7 +17,7 @@ services:
       PGUSER: postgres
       PGPASSWORD: ${OLTP_PASSWORD}
       PGDATABASE: jachasun
-      SEED_LOADER_ALLOWED_DBS: jachasun_test,jachasun
+      SEED_LOADER_ALLOWED_DBS: jachasun
       SEED_LOADER_CONFIRM: ${DATASET_ID}
       DRY_RUN: "0"          # "1" = solo informar (recomendado como primer paso)
       FORCE_RELOAD: "0"     # "1" = recargar aunque el manifest ya esté cargado
