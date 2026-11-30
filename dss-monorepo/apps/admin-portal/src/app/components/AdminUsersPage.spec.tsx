@@ -18,6 +18,7 @@ const iam = vi.hoisted(() => ({
   setIamUserEnabled: vi.fn(),
 }));
 const { useHasPermission } = vi.hoisted(() => ({ useHasPermission: vi.fn() }));
+const { downloadCsvExport } = vi.hoisted(() => ({ downloadCsvExport: vi.fn() }));
 
 vi.mock('../data-access/auth-admin', () => auth);
 vi.mock('../data-access/iam-users', async (importOriginal) => ({
@@ -25,6 +26,10 @@ vi.mock('../data-access/iam-users', async (importOriginal) => ({
   ...iam,
 }));
 vi.mock('@dss-monorepo/rbac', () => ({ useHasPermission }));
+vi.mock('../data-access/csv-export', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data-access/csv-export')>()),
+  downloadCsvExport,
+}));
 
 import { AdminUsersPage } from './AdminUsersPage';
 import type { AcademicCatalog, AdminUserDirectoryEntry } from '../data-access/auth-admin';
@@ -86,6 +91,7 @@ function pageResult(
 beforeEach(() => {
   vi.clearAllMocks();
   useHasPermission.mockReturnValue(true);
+  downloadCsvExport.mockResolvedValue(undefined);
   auth.listAdminUsers.mockResolvedValue(pageResult());
   auth.getAcademicCatalog.mockResolvedValue(catalog);
   iam.listIamRoles.mockResolvedValue([
@@ -239,5 +245,49 @@ describe('AdminUsersPage', () => {
     auth.listAdminUsers.mockRejectedValueOnce(new Error('Auth Service no disponible'));
     render(<AdminUsersPage />);
     expect((await screen.findByRole('alert')).textContent).toContain('Auth Service no disponible');
+  });
+
+  describe('CSV export (TBL-103.4)', () => {
+    it('is hidden without iam:users:export, even with the other permissions', async () => {
+      useHasPermission.mockImplementation((permission: string) => permission !== 'iam:users:export');
+      render(<AdminUsersPage />);
+      await screen.findByText('Ana García');
+
+      expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+      expect(useHasPermission).toHaveBeenCalledWith('iam:users:export');
+    });
+
+    it('is shown with iam:users:export and downloads with the current filters, not the page', async () => {
+      render(<AdminUsersPage />);
+      await screen.findByText('Ana García');
+      fireEvent.change(screen.getByLabelText('Buscar usuarios'), { target: { value: 'luis' } });
+      fireEvent.change(screen.getByLabelText('Rol'), { target: { value: 'DECANO' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
+      await waitFor(() => expect(auth.listAdminUsers).toHaveBeenLastCalledWith(
+        { q: 'luis', role: 'DECANO', active: undefined, page: 0, size: 20 }, expect.any(AbortSignal)));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+
+      await waitFor(() => expect(downloadCsvExport).toHaveBeenCalledTimes(1));
+      const [url, filename] = downloadCsvExport.mock.calls[0] as [string, string];
+      const params = new URL(url, 'http://portal').searchParams;
+      expect(new URL(url, 'http://portal').pathname).toBe('/api/admin/users/export');
+      expect(params.get('q')).toBe('luis');
+      expect(params.get('role')).toBe('DECANO');
+      expect(params.has('page')).toBe(false);
+      expect(params.has('size')).toBe(false);
+      expect(filename).toBe('usuarios.csv');
+    });
+
+    it('shows the server message when the export is refused (422 over the cap)', async () => {
+      downloadCsvExport.mockRejectedValue(new Error('La exportación supera el máximo de 10000 filas; aplica más filtros.'));
+      render(<AdminUsersPage />);
+      await screen.findByText('Ana García');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('La exportación supera el máximo de 10000 filas; aplica más filtros.');
+    });
   });
 });

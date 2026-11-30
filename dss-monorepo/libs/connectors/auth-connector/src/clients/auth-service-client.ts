@@ -521,6 +521,39 @@ export async function callAuthServiceIam(
   }
 }
 
+/**
+ * Opens one CSV export of auth-service (`/api/v1/admin/.../export`, TBL-103.4) with the user's own bearer token and
+ * returns the upstream response with its body unread, so the caller can stream it through unchanged. A rejection
+ * (403 without the export permission, 422 over the row cap, 400...) keeps its status and domain message like
+ * {@link callAuthServiceIam}; 5xx bodies are never exposed.
+ */
+export async function openAuthServiceCsvExport(
+  authServiceUrl: string,
+  bearerToken: string,
+  path: string,
+  query: URLSearchParams,
+  signal?: AbortSignal,
+): Promise<Response> {
+  if (!/^\/admin\/[a-z/-]+\/export$/.test(path) || path.includes('..')) {
+    throw new AuthServiceClientError(400, 'Invalid export path');
+  }
+  const suffix = [...query.keys()].length ? `?${query.toString()}` : '';
+  const response = await fetchAuthService(
+    `${authServiceUrl.replace(/\/$/, '')}/api/v1${path}${suffix}`,
+    {
+      method: 'GET',
+      headers: { Accept: 'text/csv', Authorization: `Bearer ${bearerToken}` },
+      redirect: 'manual',
+    },
+    signal,
+  );
+  if (!response.ok) {
+    const problem = response.status < 500 ? await readProblem(response) : null;
+    throw new AuthServiceIamError(response.status, problem?.title ?? null, problem?.detail ?? null);
+  }
+  return response;
+}
+
 async function readProblem(response: Response): Promise<{ title: string | null; detail: string | null } | null> {
   try {
     const payload: unknown = await response.json();

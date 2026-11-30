@@ -66,6 +66,9 @@ app:
     context-reader:
       # Keycloak clients (token azp) allowed to call /internal/users/{id}/academic-contexts.
       allowed-clients: ${AUTH_CONTEXT_READER_CLIENTS:olap-service}
+  export:
+    # Maximum rows of a CSV export (users, audit); above it the export answers 422 instead of truncating. TBL-103.4.
+    max-rows: ${APP_EXPORT_MAX_ROWS:10000}
   iam:
     # Validity of the invitation / required-actions e-mail links sent from the admin portal. IAM-006.
     invitation-lifespan: ${IAM_INVITATION_LIFESPAN:72h}

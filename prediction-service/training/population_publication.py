@@ -1,16 +1,51 @@
 """Authorized population scoring submission and publication reads."""
 from __future__ import annotations
 
+import logging
 import os
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Sequence
+from typing import Any, Callable, Iterator, Sequence
 from uuid import uuid4
 
 import access_policy
+from csv_export import BOM, ExportTooLarge, csv_line  # noqa: F401  (ExportTooLarge re-exported)
 from inference import InferenceFailure
 from inference_adapters import ConfiguredAcademicPolicy, DwPredictionDataProvider, KeycloakIdentityProvider
 from training.model_registry import InvalidModelArtifact, ModelRegistry, NoActiveModel
 from training.prediction_publication_store import PredictionPublicationStore, PublicationConflict
+
+logger = logging.getLogger(__name__)
+
+#: TBL-103.4: CSV of the published results; (header, field of the result row).
+EXPORT_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("Estudiante", "subject_ref"),
+    ("Programa", "program_ref"),
+    ("Clase predicha", "predicted_class"),
+    ("Probabilidad del evento", "event_probability"),
+    ("Versión del modelo", "model_version"),
+    ("Generada", "generated_at"),
+)
+DEFAULT_EXPORT_MAX_ROWS = 10_000
+EXPORT_PAGE_SIZE = 500
+
+
+def export_max_rows() -> int:
+    """Row cap of a CSV export (``PREDICTION_EXPORT_MAX_ROWS``, default 10000)."""
+    raw = os.getenv("PREDICTION_EXPORT_MAX_ROWS", "").strip()
+    try:
+        value = int(raw) if raw else DEFAULT_EXPORT_MAX_ROWS
+    except ValueError:
+        return DEFAULT_EXPORT_MAX_ROWS
+    return value if value > 0 else DEFAULT_EXPORT_MAX_ROWS
+
+
+@dataclass(frozen=True)
+class PublicationExport:
+    """An authorized, size-checked export; ``stream()`` yields the CSV and writes the audit row when it ends."""
+
+    total: int
+    stream: Callable[[], Iterator[bytes]]
 
 
 class PopulationPublicationService:
@@ -108,6 +143,75 @@ class PopulationPublicationService:
         publication = self.store.get(batch["batch_id"], include_results=True, limit=limit, offset=offset,
                                      sort=sort, q=q, predicted_classes=predicted_classes, program_refs=program_refs)
         return {"publication": _public_batch(publication)}
+
+    def export(self, access_token: str, program_ref: str, closure_id: str, event_type: str = "program_dropout", *,
+               sort: Sequence[tuple[str, str]] | None = None, q: str | None = None,
+               predicted_classes: Sequence[str] | None = None, program_refs: Sequence[str] | None = None,
+               filters: str = "", max_rows: int | None = None) -> PublicationExport:
+        """Authorize an export of the current publication's rows and check its size before anything is streamed.
+
+        Same authorization (the requested program's academic scope) and the same ``store.get`` WHERE/ORDER BY
+        builder as ``current``; additionally needs ``prediction:export``. Every attempt after authentication leaves
+        a ``prediction_export_audit`` row: SUCCESS (with the row count), FAILURE (over the cap or stream error) or
+        DENIED (missing permission or out of scope). Raises ``ExportTooLarge`` over the cap.
+        """
+        limit = max_rows if max_rows is not None else export_max_rows()
+        principal = self.identity.authenticate(access_token)
+        event_code = _population_event_code(event_type)
+
+        def audit(outcome: str, row_count: int = 0, reason: str | None = None) -> None:
+            entry = {"export_id": str(uuid4()), "occurred_at": datetime.now(timezone.utc).isoformat(),
+                     "actor_subject": principal.subject, "actor_username": principal.username,
+                     "program_ref": program_ref, "closure_id": closure_id, "event_code": event_code,
+                     "filters": filters, "row_count": row_count, "outcome": outcome, "failure_reason": reason}
+            try:
+                self.store.record_export_audit(entry)
+            except Exception:
+                logger.exception("Prediction export audit could not be stored export_id=%s", entry["export_id"])
+            logger.info("Prediction export outcome=%s actor=%s program=%s cut=%s event=%s rows=%s filters=%s",
+                        outcome, principal.subject, program_ref, closure_id, event_code, row_count, filters)
+
+        try:
+            if not access_policy.has_permission(principal, access_policy.PREDICTION_EXPORT):
+                raise InferenceFailure("INSUFFICIENT_SCOPE", 403, "The account cannot export predictions.")
+            # Authorization is always on the requested program; the filters only narrow its rows.
+            context = self.data.resolve_context(program_ref, closure_id)
+            self.policy.authorize(principal, context)
+        except InferenceFailure as exc:
+            if exc.status_code == 403:
+                audit("DENIED", reason=exc.detail)
+            raise
+        batch = self.store.current(program_ref, context.cut_id, event_code)
+        query = {"sort": sort, "q": q, "predicted_classes": predicted_classes, "program_refs": program_refs}
+        total = 0
+        if batch:
+            probe = self.store.get(batch["batch_id"], include_results=True, limit=1, offset=0, **query)
+            total = int((probe or {}).get("filtered_count") or 0)
+        if total > limit:
+            audit("FAILURE", reason=f"Over the export cap of {limit} rows ({total} matched).")
+            raise ExportTooLarge(limit)
+
+        def stream() -> Iterator[bytes]:
+            written = 0
+            try:
+                yield (BOM + csv_line(header for header, _ in EXPORT_COLUMNS)).encode("utf-8")
+                offset = 0
+                while batch and offset < total:
+                    page = self.store.get(batch["batch_id"], include_results=True, limit=EXPORT_PAGE_SIZE,
+                                          offset=offset, **query) or {}
+                    rows = page.get("results") or []
+                    if not rows:
+                        break
+                    for row in rows:
+                        yield csv_line(row.get(field) for _, field in EXPORT_COLUMNS).encode("utf-8")
+                        written += 1
+                    offset += len(rows)
+            except BaseException as exc:  # includes GeneratorExit when the client disconnects
+                audit("FAILURE", written, f"{type(exc).__name__}: {exc}"[:500])
+                raise
+            audit("SUCCESS", written)
+
+        return PublicationExport(total=total, stream=stream)
 
     def get_batch(self, access_token: str, batch_id: str, limit: int = 100, offset: int = 0,
                   sort: Sequence[tuple[str, str]] | None = None, q: str | None = None,

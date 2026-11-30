@@ -3,7 +3,9 @@ package uatf.dss.authservice.adapter.in.web;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import uatf.dss.authservice.application.service.AdminAuditRecorder;
 import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.AdminAuditSortField;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
@@ -20,23 +22,32 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = AdminAuditController.class)
+@TestPropertySource(properties = "app.export.max-rows=3")
 class AdminAuditControllerTest extends BaseWebMvcTest {
 
     private static final String PATH = "/admin/iam/audit";
 
     @MockitoBean
     private ListAdminAuditUseCase useCase;
+
+    @MockitoBean
+    private AdminAuditRecorder auditRecorder;
 
     private static SimpleGrantedAuthority auditRead() {
         return new SimpleGrantedAuthority("iam:audit:read");
@@ -148,5 +159,88 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead()))
                         .param("from", "2026-12-01T00:00:00Z").param("to", "2026-11-01T00:00:00Z"))
                 .andExpect(status().isBadRequest());
+    }
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor exporter() {
+        return jwt().jwt(token -> token.subject("kc-ana").claim("preferred_username", "ana.admin"))
+                .authorities(new SimpleGrantedAuthority("iam:audit:export"));
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void recorderRunsTheChange() {
+        when(auditRecorder.recordLocal(any(), any(), any())).thenAnswer(invocation -> {
+            Object result = ((java.util.function.Supplier) invocation.getArgument(1)).get();
+            ((java.util.function.Function) invocation.getArgument(2)).apply(result);
+            return result;
+        });
+    }
+
+    @Test
+    void exportRequiresTheExportPermissionEvenWithReadPermission() throws Exception {
+        mockMvc.perform(get(PATH + "/export").with(jwt().authorities(auditRead()))).andExpect(status().isForbidden());
+        mockMvc.perform(get(PATH + "/export")).andExpect(status().isUnauthorized());
+        verify(useCase, never()).execute(any());
+    }
+
+    @Test
+    void exportStreamsTheFilteredRowsAsCsvWithBomAndHeaders() throws Exception {
+        recorderRunsTheChange();
+        AdminAuditEntry entry = new AdminAuditEntry(UUID.fromString("0f6c1a2e-0000-4000-8000-000000000001"),
+                Instant.parse("2026-11-20T10:00:00Z"), new AuditActor("kc-1", "ana.admin", "203.0.113.9"),
+                "USER_CREATED", AuditTargetType.USER, "u-1", null, Map.of("password", "x"), AuditOutcome.SUCCESS, null,
+                Instant.parse("2026-11-20T10:00:00Z"));
+        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(entry), 0, 1, 1, 1));
+        var sort = List.of(new SortOrder<>(AdminAuditSortField.ACTOR, true));
+
+        var started = mockMvc.perform(get(PATH + "/export").with(exporter())
+                        .param("actor", "ana.admin").param("q", "ana").param("targetType", "USER")
+                        .param("outcome", "SUCCESS").param("from", "2026-11-01T00:00:00Z")
+                        .param("sort", "actor,asc").param("page", "9").param("size", "50"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        mockMvc.perform(asyncDispatch(started))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "text/csv;charset=UTF-8"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Content-Disposition",
+                        org.hamcrest.Matchers.matchesPattern("attachment; filename=\"auditoria-\\d{8}-\\d{4}\\.csv\"")))
+                .andExpect(content().string("\uFEFFFecha,Actor,Acción,Tipo de objetivo,Objetivo,Resultado\r\n"
+                        + "2026-11-20T10:00:00Z,ana.admin,USER_CREATED,USER,u-1,SUCCESS\r\n"));
+
+        Instant from = Instant.parse("2026-11-01T00:00:00Z");
+        verify(useCase).execute(new ListAdminAuditQuery("ana.admin", null, "ana", List.of(AuditTargetType.USER), null,
+                AuditOutcome.SUCCESS, from, null, sort, 0, 1));
+        verify(useCase).execute(new ListAdminAuditQuery("ana.admin", null, "ana", List.of(AuditTargetType.USER), null,
+                AuditOutcome.SUCCESS, from, null, sort, 0, 100));
+        var operation = forClass(AdminAuditRecorder.Operation.class);
+        verify(auditRecorder).recordLocal(operation.capture(), any(), any());
+        assertThat(operation.getValue().action()).isEqualTo("AUDIT_EXPORTED");
+        assertThat(operation.getValue().before().get().get("filters").toString())
+                .contains("actor=ana.admin", "q=ana", "targetType=[USER]", "outcome=SUCCESS", "sort=actor,asc");
+    }
+
+    @Test
+    void exportOverTheCapIs422BeforeStreamingAndIsAudited() throws Exception {
+        when(auditRecorder.recordLocal(any(), any(), any())).thenAnswer(invocation ->
+                ((java.util.function.Supplier<?>) invocation.getArgument(1)).get());
+        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 1, 4, 4));
+
+        mockMvc.perform(get(PATH + "/export").with(exporter()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value("La exportación supera el máximo de 3 filas; aplica más filtros."));
+
+        verify(useCase).execute(any());
+        verify(auditRecorder).recordLocal(any(), any(), any());
+    }
+
+    @Test
+    void exportRejectsInvalidSortAndDateRange() throws Exception {
+        mockMvc.perform(get(PATH + "/export").with(exporter()).param("sort", "beforeState,asc"))
+                .andExpect(status().isBadRequest());
+        when(useCase.execute(any())).thenThrow(new ValidationException("El inicio del rango de fechas debe ser anterior al final."));
+        mockMvc.perform(get(PATH + "/export").with(exporter())
+                        .param("from", "2026-12-01T00:00:00Z").param("to", "2026-11-01T00:00:00Z"))
+                .andExpect(status().isBadRequest());
+        verify(auditRecorder, never()).recordLocal(any(), any(), any());
     }
 }

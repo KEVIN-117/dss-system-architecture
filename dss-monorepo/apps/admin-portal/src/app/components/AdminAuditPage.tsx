@@ -20,12 +20,15 @@ import {
   TableHeader,
   TableRow,
 } from '@dss-monorepo/design-system';
-import { ChevronLeft, ChevronRight, FileSearch, RefreshCw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, FileSearch, RefreshCw } from 'lucide-react';
+import { useHasPermission } from '@dss-monorepo/rbac';
+import { downloadCsvExport } from '../data-access/csv-export';
 import {
   AUDIT_ACTIONS,
   OUTCOMES,
   TARGET_TYPES,
   auditDiff,
+  auditExportUrl,
   listAudit,
   type AuditEntry,
   type AuditFilters,
@@ -62,6 +65,9 @@ export function AdminAuditPage() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [selected, setSelected] = React.useState<AuditEntry | null>(null);
+  const canExport = useHasPermission('iam:audit:export');
+  const [exporting, setExporting] = React.useState(false);
+  const [exportError, setExportError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -85,6 +91,19 @@ export function AdminAuditPage() {
     return () => controller.abort();
   }, [load]);
 
+  // TBL-103.4: the server exports every row matching the applied filters, not just this page.
+  const exportCsv = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      await downloadCsvExport(auditExportUrl(filters), 'auditoria.csv');
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : 'No se pudo exportar el CSV.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const field = (key: keyof AuditFilters) => ({
     value: draft[key] ?? '',
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -105,11 +124,26 @@ export function AdminAuditPage() {
             Cambios administrativos sobre usuarios, roles, permisos y aplicaciones, del más reciente al más antiguo.
           </p>
         </div>
-        <Button variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw aria-hidden="true" className="size-4" />
-          Actualizar
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {canExport && (
+            <Button variant="outline" onClick={() => void exportCsv()} disabled={exporting}>
+              <Download aria-hidden="true" className="size-4" />
+              Exportar CSV
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+            <RefreshCw aria-hidden="true" className="size-4" />
+            Actualizar
+          </Button>
+        </div>
       </header>
+
+      {exportError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <p>{exportError}</p>
+          <Button variant="ghost" size="sm" onClick={() => setExportError(null)}>Cerrar aviso</Button>
+        </div>
+      )}
 
       <form
         aria-label="Filtros de auditoría"
