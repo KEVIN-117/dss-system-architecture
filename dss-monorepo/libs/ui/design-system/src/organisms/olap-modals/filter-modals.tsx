@@ -237,9 +237,13 @@ export interface TopBottomCountModalProps extends BaseProps {
   initialCount: number;
   initialMeasure: string;
   onSave: (expression: string) => void;
+  /** Hides the MDX tab (free text) for users who may only use the structured form. Default true. */
+  allowMdx?: boolean;
+  /** When provided, shows a Top/Bottom selector and reports the change. */
+  onVariantChange?: (variant: TopBottomVariant) => void;
 }
 
-export function TopBottomCountModal({ axis, variant, measures, initialCount, initialMeasure, open, onSave, onCancel }: TopBottomCountModalProps) {
+export function TopBottomCountModal({ axis, variant, measures, initialCount, initialMeasure, open, onSave, onCancel, allowMdx = true, onVariantChange }: TopBottomCountModalProps) {
   const initial = initialCount || 10;
   const seedMeasure = initialMeasure || measures[0]?.uniqueName || '';
   const [mode, setMode] = React.useState<Mode>('simple');
@@ -256,9 +260,17 @@ export function TopBottomCountModal({ axis, variant, measures, initialCount, ini
 
   return (
     <OlapModal open={open} onOpenChange={closeOnRequest(onCancel)} title={`${title} — ${axis}`} size={mode === 'mdx' ? 'lg' : 'md'} footer={<OlapModalActions onCancel={onCancel} onApply={commit} disabled={!valid} />}>
-      <OlapModalModeSwitch mode={mode} onChange={changeMode} />
-      {mode === 'simple' ? (
+      {allowMdx ? <OlapModalModeSwitch mode={mode} onChange={changeMode} /> : null}
+      {mode === 'simple' || !allowMdx ? (
         <div className="space-y-4">
+          {onVariantChange ? (
+            <OlapModalField id="top-bottom-variant" label="Tipo">
+              <Select id="top-bottom-variant" value={variant} onChange={(event) => onVariantChange(event.target.value as TopBottomVariant)}>
+                <option value="top">Top N (mayores)</option>
+                <option value="bottom">Bottom N (menores)</option>
+              </Select>
+            </OlapModalField>
+          ) : null}
           <OlapModalField id="top-bottom-count" label="Cantidad">
             <Input id="top-bottom-count" type="number" min={1} step={1} value={count} onChange={(event) => setCount(Number(event.target.value))} />
           </OlapModalField>

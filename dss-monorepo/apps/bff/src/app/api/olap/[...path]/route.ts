@@ -176,6 +176,7 @@ async function proxy(
       try {
         rejectPrivacyMeasure(query);
         rejectCalculatedDefinitions(query);
+        translateAxisFilters(query);
         const scoped = scope.kind === 'global'
           ? query
           : applyScopeToQueryModel(query, buildAcademicScopeFilter(scope));
@@ -599,10 +600,14 @@ function hasEntries(value: unknown): boolean {
  * repeated over n is an oracle that reconstructs the exact value of any masked cell. Saiku splices
  * it as a set expression (Fat.java:456).
  *
- * `axis.filters` use a strict allowlist (AXIS_FILTER_FORBIDDEN): only `{filterType, count}` with
- * filterType TopCount/BottomCount and an integer count in 1..1000, the exact shape the UI sends
- * (olap-query-workspace.tsx:1064-1069). Accepted limitation: TopCount/BottomCount reveal the
- * ordering among members, not their values.
+ * `axis.filters` use a strict allowlist (AXIS_FILTER_FORBIDDEN): only `{filterType, count}` or
+ * `{filterType, count, measure}` with filterType TopCount (BottomCount is hidden: NON EMPTY drops the
+ * empty members it ranks lowest, so it returned fewer rows than asked), an integer count in 1..1000
+ * and `measure` a plain `[Measures].[Name]` reference (never the privacy measure, never MDX); the
+ * shape TopBottomCountModal produces. Saiku's own filter shape (`flavour`, `expressions`) stays
+ * forbidden: translateAxisFilters() builds it server-side. `axis.sortOrder` and
+ * `axis.sortEvaluationLiteral` are validated the same way (AXIS_SORT_FORBIDDEN). Accepted
+ * limitation: Top/Bottom and sorting reveal the ordering among members, not their values.
  */
 function rejectCalculatedDefinitions(value: unknown): void {
   const forbidden = () =>
@@ -628,10 +633,16 @@ function rejectCalculatedDefinitions(value: unknown): void {
     if (axis.filters !== undefined && axis.filters !== null) {
       if (!Array.isArray(axis.filters) || !axis.filters.every(isAllowedAxisFilter)) {
         throw new ScopeQueryError(
-          'Only TopCount/BottomCount axis limits are available for this role',
+          'Only TopCount axis limits are available for this role',
           'AXIS_FILTER_FORBIDDEN',
         );
       }
+    }
+    if (!isAllowedAxisSort(axis)) {
+      throw new ScopeQueryError(
+        'Only ordering by a cube measure is available for this role',
+        'AXIS_SORT_FORBIDDEN',
+      );
     }
     if (!Array.isArray(axis.hierarchies)) continue;
     for (const hierarchy of axis.hierarchies) {
@@ -648,14 +659,76 @@ function rejectCalculatedDefinitions(value: unknown): void {
   }
 }
 
+/** `[Measures].[Name]` with no nested brackets: a measure reference, never an MDX expression. */
+const MEASURE_REFERENCE = /^\[Measures\]\.\[[^[\]]+\]$/;
+
+function isMeasureReference(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    MEASURE_REFERENCE.test(value) &&
+    !value.toLocaleLowerCase().includes(PRIVACY_COUNT_MEASURE)
+  );
+}
+
+function isAllowedAxisSort(axis: Record<string, unknown>): boolean {
+  const { sortOrder, sortEvaluationLiteral } = axis;
+  const orderOk =
+    sortOrder === undefined ||
+    sortOrder === null ||
+    (typeof sortOrder === 'string' && ['ASC', 'BASC', 'DESC', 'BDESC'].includes(sortOrder));
+  const literalOk =
+    sortEvaluationLiteral === undefined ||
+    sortEvaluationLiteral === null ||
+    isMeasureReference(sortEvaluationLiteral);
+  return orderOk && literalOk;
+}
+
+/**
+ * Rewrites the validated client filters `{filterType, count, measure?}` into the filter olap-service
+ * executes: `{flavour: 'N', operator: null, function, expressions: [count, measure]}` (live-verified
+ * to produce TopCount/BottomCount). Without `measure` the first requested measure ranks.
+ */
+function translateAxisFilters(value: unknown): void {
+  if (!isRecord(value) || !isRecord(value.queryModel)) return;
+  const model = value.queryModel;
+  if (!isRecord(model.axes)) return;
+  const details = isRecord(model.details) ? model.details : {};
+  const firstMeasure = (Array.isArray(details.measures) ? details.measures : []).find(
+    (measure): measure is Record<string, unknown> =>
+      isRecord(measure) && isMeasureReference(measure.uniqueName),
+  )?.uniqueName as string | undefined;
+  for (const axis of Object.values(model.axes)) {
+    if (!isRecord(axis) || !Array.isArray(axis.filters) || axis.filters.length === 0) continue;
+    axis.filters = axis.filters.map((filter) => {
+      const { filterType, count, measure } = filter as Record<string, unknown>;
+      const ranking = measure ?? firstMeasure;
+      if (!isMeasureReference(ranking)) {
+        throw new ScopeQueryError(
+          'Top/Bottom needs a measure to rank by',
+          'AXIS_FILTER_FORBIDDEN',
+        );
+      }
+      return {
+        flavour: 'N',
+        operator: null,
+        function: filterType,
+        expressions: [String(count), ranking],
+      };
+    });
+  }
+}
+
 function isAllowedAxisFilter(filter: unknown): boolean {
   if (!isRecord(filter)) return false;
   const keys = Object.keys(filter);
   return (
-    keys.length === 2 &&
+    keys.length >= 2 &&
+    keys.length <= 3 &&
+    keys.every((key) => ['filterType', 'count', 'measure'].includes(key)) &&
+    (!keys.includes('measure') || isMeasureReference(filter.measure)) &&
     keys.includes('filterType') &&
     keys.includes('count') &&
-    (filter.filterType === 'TopCount' || filter.filterType === 'BottomCount') &&
+    filter.filterType === 'TopCount' &&
     typeof filter.count === 'number' &&
     Number.isInteger(filter.count) &&
     filter.count >= 1 &&

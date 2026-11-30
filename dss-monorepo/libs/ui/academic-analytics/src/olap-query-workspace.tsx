@@ -11,6 +11,7 @@ import {
 import {
   AlertCircle,
   Code2,
+  LayoutTemplate,
   Download,
   Play,
   RefreshCw,
@@ -19,24 +20,31 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@dss-monorepo/auth';
 import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
   Button,
   CellsetTable,
   CubePicker,
   DimensionList,
   DrillthroughResultModal,
   FilterModal,
-  LimitModal,
   MDXModal,
   MemberSelectionModal,
   OrderModal,
   QueryCanvas,
   Select,
+  TopBottomCountModal,
   type DrillthroughResult,
   type MemberOption,
   type OlapMeasureOption,
   type OlapQueryAxes,
   type OlapQueryItem,
   type SortFunction,
+  type TopBottomVariant,
 } from '@dss-monorepo/design-system';
 import {
   drillthrough,
@@ -69,12 +77,46 @@ import {
 } from './academic-labels';
 import {
   applyMemberSelection,
+  applyTimeSelection,
+  buildTopBottomFilter,
+  clearTimeSelection,
+  drillAcross,
+  drillDownMember,
+  drillUp,
+  findLevelName,
+  getDrillAction,
   getLevelSelection,
+  hasTimeHierarchy,
+  parseTopBottomExpression,
   resolveLevel,
+  TIME_HIERARCHY,
+  type DrillAction,
+  type DrillCell,
+  type SelectedMember,
+  type TimeSelection,
 } from './olap-query-model';
+import { EMPTY_TIME_BAR, OlapTimeBar, type TimeBarValue } from './olap-time-bar';
+import {
+  DEFAULT_MIN_INSCRIPCIONES,
+  applyMinFilter,
+  buildPreset,
+  listPresets,
+  type OlapPresetId,
+  type OlapPresetRole,
+} from './olap-presets';
 
-export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExplorer, onOpenExplorerFilter }: {
+/** One step of the drill breadcrumbs: the query as it was once the step was taken. */
+interface DrillStep {
+  label: string;
+  query: ThinQuery;
+  hierarchy?: string;
+  level?: string;
+}
+
+export function OlapQueryWorkspace({ embedded = false, role, renderExplorer, onOpenExplorer, onOpenExplorerFilter }: {
   embedded?: boolean;
+  /** Portal role; the standalone workspace shows the presets without one. */
+  role?: OlapPresetRole;
   renderExplorer?: (explorer: ReactNode) => ReactNode;
   onOpenExplorer?: () => void;
   onOpenExplorerFilter?: () => void;
@@ -101,6 +143,7 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
   const [resultView, setResultView] = useState<'table' | 'chart'>('table');
   const [chartType, setChartType] = useState('bar');
   const [nonEmpty, setNonEmpty] = useState(true);
+  const runRequestId = useRef(0);
 
   // MDX Modal state
   const [mdxModalOpen, setMdxModalOpen] = useState(false);
@@ -118,10 +161,30 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
     null,
   );
 
-  // Limit modal state
-  const [limitModalAxis, setLimitModalAxis] = useState<AxisLocation | null>(
-    null,
-  );
+  // Top/Bottom N modal state
+  const [topBottom, setTopBottom] = useState<{
+    axis: AxisLocation;
+    variant: TopBottomVariant;
+  } | null>(null);
+
+  // Drill breadcrumbs (reset only when the cube changes or a preset replaces the query)
+  const [trail, setTrail] = useState<DrillStep[]>([]);
+  const [pendingAcross, setPendingAcross] = useState<{
+    cell: DrillCell;
+    levelName: string;
+    action: Extract<DrillAction, { kind: 'across' }>;
+  } | null>(null);
+
+  // Time bar: kept per cube unique name, outside the query reset path
+  const [timeByCube, setTimeByCube] = useState<Record<string, TimeBarValue>>({});
+  const timeRef = useRef(timeByCube);
+  timeRef.current = timeByCube;
+  const nonEmptyRef = useRef(true);
+  nonEmptyRef.current = nonEmpty;
+
+  // Presets: client-side min inscripciones filter and "pick a member, then run" flow
+  const [minFilter, setMinFilter] = useState<{ measure: string; min: number } | null>(null);
+  const runAfterMemberApply = useRef(false);
 
   // Filter modal state
   const [filterModalAxis, setFilterModalAxis] = useState<AxisLocation | null>(
@@ -234,6 +297,11 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
   ]);
 
   useEffect(() => {
+    runRequestId.current++;
+    setRunning(false);
+    setTrail([]);
+    setPendingAcross(null);
+    setMinFilter(null);
     if (!cube || !user?.username) {
       setMetadata({ dimensions: [], measures: [] });
       setQuery(null);
@@ -261,10 +329,14 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
           } else {
             const initialQ = newQuery(cube);
             if (initialQ.queryModel) {
-              initialQ.queryModel.axes.COLUMNS.nonEmpty = nonEmpty;
-              initialQ.queryModel.axes.ROWS.nonEmpty = nonEmpty;
+              initialQ.queryModel.axes.COLUMNS.nonEmpty = nonEmptyRef.current;
+              initialQ.queryModel.axes.ROWS.nonEmpty = nonEmptyRef.current;
             }
-            setQuery(initialQ);
+            // The time bar survives query replacement within the same cube.
+            const time = timeRef.current[cube.uniqueName];
+            setQuery(
+              time ? applyTimeSelection(initialQ, value, time.selection) : initialQ,
+            );
           }
           setUrlStateReady(true);
         }
@@ -283,7 +355,7 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
     return () => {
       active = false;
     };
-  }, [cube, metadataAttempt, nonEmpty, pendingRestore, user?.username]);
+  }, [cube, metadataAttempt, pendingRestore, user?.username]);
 
   useEffect(() => {
     if (!urlStateReady || !query) return;
@@ -342,11 +414,17 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
     };
   }, [cube, metadata]);
 
+  const visibleResult = useMemo(
+    () =>
+      minFilter ? applyMinFilter(result, minFilter.measure, minFilter.min) : result,
+    [minFilter, result],
+  );
+
   const displayResult = useMemo(() => {
-    if (!result || !isUatfCube(cube)) return result;
+    if (!visibleResult || !isUatfCube(cube)) return visibleResult;
     return {
-      ...result,
-      cellset: result.cellset.map((row) =>
+      ...visibleResult,
+      cellset: visibleResult.cellset.map((row) =>
         row.map((cell) => {
           const value = cell.value;
           if (
@@ -366,7 +444,7 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
         }),
       ),
     };
-  }, [cube, result]);
+  }, [cube, visibleResult]);
 
   const addItem = useCallback(
     (item: OlapQueryItem, axis: 'COLUMNS' | 'ROWS' | 'FILTER') => {
@@ -503,15 +581,19 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
     [query],
   );
 
-  const runQuery = async () => {
-    if (!query) return;
+  // Only the latest execution may update result/running/error (stale guard).
+  const runQuery = async (target: ThinQuery | null = query) => {
+    if (!target) return;
+    const requestId = ++runRequestId.current;
     setRunning(true);
     setError(null);
     try {
-      const response = await executeQuery(query);
+      const response = await executeQuery(target);
+      if (requestId !== runRequestId.current) return;
       if (response.error) throw new Error(response.error);
       setResult(response);
     } catch (cause) {
+      if (requestId !== runRequestId.current) return;
       setError(
         cause instanceof Error
           ? cause.message
@@ -519,7 +601,7 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
       );
       setResult(null);
     } finally {
-      setRunning(false);
+      if (requestId === runRequestId.current) setRunning(false);
     }
   };
 
@@ -665,8 +747,248 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
       }),
       selectionType,
     );
-    if (next) setQuery(next);
+    if (next) {
+      setQuery(next);
+      if (runAfterMemberApply.current) void runQuery(next);
+    }
+    runAfterMemberApply.current = false;
     setMemberModalOpen(false);
+  };
+
+  // --- Time bar -----------------------------------------------------------
+  const timeBarValue =
+    (cube && timeByCube[cube.uniqueName]) || EMPTY_TIME_BAR;
+
+  const loadTimeMembers = useCallback(
+    async (levelName: string): Promise<SelectedMember[]> => {
+      if (!cube || !user?.username) return [];
+      const dimension = metadata.dimensions.find((d) =>
+        d.hierarchies.some((h) => h.uniqueName === TIME_HIERARCHY),
+      );
+      const hierarchy = dimension?.hierarchies.find(
+        (h) => h.uniqueName === TIME_HIERARCHY,
+      );
+      if (!dimension || !hierarchy) return [];
+      const fetched = await getLevelMembers(
+        user.username,
+        cube,
+        dimension.name,
+        hierarchy.name,
+        levelName,
+        { limit: MEMBER_LIST_LIMIT },
+      );
+      return fetched.map((member) => ({
+        name: member.name,
+        uniqueName: member.uniqueName,
+        caption: member.caption || member.name,
+      }));
+    },
+    [cube, metadata, user?.username],
+  );
+
+  const withTime = useCallback(
+    (target: ThinQuery, time: TimeSelection, replace = false) =>
+      applyTimeSelection(
+        replace ? clearTimeSelection(target) : target,
+        metadata,
+        time,
+      ),
+    [metadata],
+  );
+
+  const handleTimeChange = (value: TimeBarValue) => {
+    if (!cube) return;
+    setTimeByCube((current) => ({ ...current, [cube.uniqueName]: value }));
+    if (!query) return;
+    const next = withTime(query, value.selection, true);
+    setQuery(next);
+    if (result && next.queryModel?.details.measures.length) void runQuery(next);
+  };
+
+  // --- Drill by clicking --------------------------------------------------
+  const toDrillCell = (cell: CellEntry): DrillCell | null => {
+    const properties = cell.properties;
+    if (!properties?.uniquename || !properties.hierarchy || !properties.level)
+      return null;
+    return {
+      uniqueName: properties.uniquename,
+      hierarchy: properties.hierarchy,
+      level: properties.level,
+      caption: cell.value,
+    };
+  };
+
+  const getMemberState = (cell: CellEntry) => {
+    const drillCell = toDrillCell(cell);
+    if (!drillCell) return 'none' as const;
+    const action = getDrillAction(query, metadata, drillCell);
+    if (action.kind === 'collapse') return 'collapse' as const;
+    return action.kind === 'none' ? ('none' as const) : ('expand' as const);
+  };
+
+  const pushStep = (next: ThinQuery, step: DrillStep) => {
+    setTrail((current) => [
+      ...(current.length ? current : [{ label: 'Inicio', query: query as ThinQuery }]),
+      { ...step, query: next },
+    ]);
+  };
+
+  const handleMemberClick = (cell: CellEntry) => {
+    const drillCell = toDrillCell(cell);
+    if (!query || !drillCell || running) return;
+    const levelName = findLevelName(metadata, drillCell.hierarchy, drillCell.level);
+    if (!levelName) return;
+    const action = getDrillAction(query, metadata, drillCell);
+    const member: SelectedMember = {
+      uniqueName: drillCell.uniqueName,
+      name: drillCell.caption,
+      caption: drillCell.caption,
+    };
+    setPendingAcross(null);
+    if (action.kind === 'expand') {
+      const next = drillDownMember(query, metadata, drillCell.hierarchy, member, levelName);
+      if (!next) return;
+      pushStep(next, {
+        label: drillCell.caption ?? drillCell.uniqueName,
+        query: next,
+        hierarchy: drillCell.hierarchy,
+        level: levelName,
+      });
+      setQuery(next);
+      void runQuery(next);
+    } else if (action.kind === 'collapse') {
+      const next = drillUp(query, metadata, drillCell.hierarchy, levelName);
+      if (!next) return;
+      setTrail((current) => {
+        const index = current.findIndex(
+          (step) => step.hierarchy === drillCell.hierarchy && step.level === levelName,
+        );
+        const kept = index < 0 ? current : current.slice(0, index);
+        return kept.length > 1 ? kept : [];
+      });
+      setQuery(next);
+      void runQuery(next);
+    } else if (action.kind === 'across') {
+      setPendingAcross({ cell: drillCell, levelName, action });
+    }
+  };
+
+  const confirmDrillAcross = () => {
+    if (!query || !pendingAcross) return;
+    const { cell, levelName, action } = pendingAcross;
+    const next = drillAcross(
+      query,
+      metadata,
+      {
+        hierarchyUniqueName: cell.hierarchy,
+        levelName,
+        member: { uniqueName: cell.uniqueName, name: cell.caption, caption: cell.caption },
+      },
+      action.hierarchyUniqueName,
+    );
+    setPendingAcross(null);
+    if (!next) return;
+    pushStep(next, {
+      label: action.caption + ' de ' + (cell.caption ?? cell.uniqueName),
+      query: next,
+    });
+    setQuery(next);
+    void runQuery(next);
+  };
+
+  const goToStep = (index: number) => {
+    const step = trail[index];
+    if (!step || !cube) return;
+    const time = timeByCube[cube.uniqueName];
+    let next = structuredClone(step.query);
+    if (next.queryModel) {
+      next.queryModel.axes.COLUMNS.nonEmpty = nonEmpty;
+      next.queryModel.axes.ROWS.nonEmpty = nonEmpty;
+    }
+    if (time) next = withTime(next, time.selection, true);
+    setTrail(index === 0 ? [] : trail.slice(0, index + 1));
+    setPendingAcross(null);
+    setQuery(next);
+    void runQuery(next);
+  };
+
+  // --- Presets ------------------------------------------------------------
+  const presets = useMemo(
+    () => (cube ? listPresets(metadata, role) : []),
+    [cube, metadata, role],
+  );
+
+  const applyPreset = (id: OlapPresetId) => {
+    if (!cube) return;
+    const built = buildPreset(id, cube, metadata, role, {
+      minInscripciones: minFilter?.min ?? DEFAULT_MIN_INSCRIPCIONES,
+    });
+    if (!built.ok) {
+      setError(built.reason);
+      return;
+    }
+    let next = built.query;
+    if (next.queryModel) {
+      next.queryModel.axes.COLUMNS.nonEmpty = nonEmpty;
+      next.queryModel.axes.ROWS.nonEmpty = nonEmpty;
+    }
+    const time = timeByCube[cube.uniqueName];
+    if (time) next = withTime(next, time.selection);
+    setTrail([]);
+    setPendingAcross(null);
+    setMinFilter(built.minFilter ?? null);
+    setResult(null);
+    setError(null);
+    setQuery(next);
+    if (built.pickMember) {
+      runAfterMemberApply.current = true;
+      onOpenExplorerFilter?.();
+      void handleOpenMemberFilter(
+        built.pickMember.dimensionUniqueName,
+        built.pickMember.hierarchyUniqueName,
+        built.pickMember.levelUniqueName,
+        built.pickMember.caption,
+      );
+    } else {
+      void runQuery(next);
+    }
+  };
+
+  // --- Top / Bottom N -----------------------------------------------------
+  const saveTopBottom = (expression: string) => {
+    if (!topBottom || !query?.queryModel) return;
+    const parsed = parseTopBottomExpression(expression);
+    if (!parsed) return;
+    const next = structuredClone(query);
+    const model = next.queryModel;
+    if (!model) return;
+    const measure = metadata.measures.find(
+      (candidate) => candidate.uniqueName === parsed.measure,
+    );
+    // Portal users may only rank by a real measure of the cube; the BFF validates it again.
+    if (!measure && !isOlapAdmin) return;
+    if (
+      measure &&
+      !model.details.measures.some((m) => m.uniqueName === measure.uniqueName)
+    ) {
+      model.details.measures.push({
+        name: measure.name,
+        uniqueName: measure.uniqueName,
+        caption: measure.caption || measure.name,
+        type: 'EXACT',
+      });
+    }
+    model.axes[topBottom.axis].filters = [
+      buildTopBottomFilter(
+        topBottom.variant === 'top' ? 'TopCount' : 'BottomCount',
+        parsed.count,
+        parsed.measure,
+        isOlapAdmin,
+      ),
+    ] as typeof model.axes.ROWS.filters;
+    setQuery(next);
+    setTopBottom(null);
+    void runQuery(next);
   };
 
   const currentMemberSelection = memberModalConfig
@@ -753,6 +1075,16 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
             error={connectionError ?? undefined}
             selectedCubeUniqueName={cube?.uniqueName}
           />
+          {cube && hasTimeHierarchy(metadata) && (
+            <div className="mt-4">
+              <OlapTimeBar
+                key={cube.uniqueName}
+                value={timeBarValue}
+                onChange={handleTimeChange}
+                loadMembers={loadTimeMembers}
+              />
+            </div>
+          )}
           {cube ? (
             <div className="mt-5 border-t border-border pt-5">
               <DimensionList
@@ -821,6 +1153,35 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
                 <Play aria-hidden="true" className="size-4 fill-current" />
                 {running ? 'Ejecutando…' : 'Ejecutar consulta'}
               </Button>
+              {cube && presets.length > 0 && (
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <LayoutTemplate aria-hidden="true" className="size-4" />
+                  <Select
+                    aria-label="Plantillas"
+                    value=""
+                    onChange={(event) => {
+                      if (event.target.value)
+                        applyPreset(event.target.value as OlapPresetId);
+                    }}
+                    disabled={loadingMetadata}
+                    className="h-9 w-64 py-0 pl-2 text-xs"
+                  >
+                    <option value="">Plantillas…</option>
+                    {presets.map((preset) => (
+                      <option
+                        key={preset.id}
+                        value={preset.id}
+                        disabled={Boolean(preset.disabledReason)}
+                        title={preset.disabledReason ?? preset.description}
+                      >
+                        {preset.disabledReason
+                          ? preset.title + ' (no disponible: ' + preset.disabledReason + ')'
+                          : preset.title}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              )}
               {query && isOlapAdmin && (
                 <Button
                   variant="ghost"
@@ -892,7 +1253,7 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
                 nonEmpty={nonEmpty}
                 onToggleNonEmpty={toggleNonEmpty}
                 onOpenOrderModal={(axis) => setOrderModalAxis(axis)}
-                onOpenLimitModal={(axis) => setLimitModalAxis(axis)}
+                onOpenLimitModal={(axis) => setTopBottom({ axis, variant: 'top' })}
                 onOpenFilterModal={
                   isOlapAdmin ? (axis) => setFilterModalAxis(axis) : undefined
                 }
@@ -995,6 +1356,62 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
                 )}
               </div>
 
+              {minFilter && (
+                <label className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
+                  Mínimo de inscripciones
+                  <input
+                    type="number"
+                    min={0}
+                    aria-label="Mínimo de inscripciones"
+                    value={minFilter.min}
+                    onChange={(event) =>
+                      setMinFilter({
+                        measure: minFilter.measure,
+                        min: Math.max(0, Number(event.target.value) || 0),
+                      })
+                    }
+                    className="h-8 w-24 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                  />
+                </label>
+              )}
+              {trail.length > 0 && (
+                <Breadcrumb className="mb-3">
+                  <BreadcrumbList>
+                    {trail.map((step, index) => (
+                      <BreadcrumbItem key={index + step.label}>
+                        {index === trail.length - 1 ? (
+                          <BreadcrumbPage>{step.label}</BreadcrumbPage>
+                        ) : (
+                          <BreadcrumbLink asChild>
+                            <button type="button" onClick={() => goToStep(index)}>
+                              {step.label}
+                            </button>
+                          </BreadcrumbLink>
+                        )}
+                        {index < trail.length - 1 && <BreadcrumbSeparator />}
+                      </BreadcrumbItem>
+                    ))}
+                  </BreadcrumbList>
+                </Breadcrumb>
+              )}
+              {pendingAcross && (
+                <div
+                  role="status"
+                  className="mb-3 flex flex-wrap items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm"
+                >
+                  <span>{pendingAcross.cell.caption}</span>
+                  <Button size="sm" onClick={confirmDrillAcross}>
+                    Ver por {pendingAcross.action.caption}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setPendingAcross(null)}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              )}
               {resultView === 'chart' && projection ? (
                 <>
                   {['pie', 'donut'].includes(chartType) &&
@@ -1022,6 +1439,8 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
                   result={displayResult}
                   loading={running}
                   onDrillthrough={isOlapAdmin ? handleDrillthrough : undefined}
+                  onMemberClick={handleMemberClick}
+                  getMemberState={getMemberState}
                 />
               )}
             </div>
@@ -1051,7 +1470,7 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
             next.type = 'MDX';
             next.mdx = newMdx;
             setQuery(next);
-            void executeQuery(next).then(setResult);
+            void runQuery(next);
           }
         }}
       />
@@ -1081,35 +1500,25 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
             model.axes[orderModalAxis].sortEvaluationLiteral = expression;
             setQuery(next);
             setOrderModalAxis(null);
-            void executeQuery(next).then(setResult);
+            void runQuery(next);
           }}
         />
       )}
 
-      {/* Limit Modal */}
-      {limitModalAxis && query?.queryModel && (
-        <LimitModal
-          open={Boolean(limitModalAxis)}
-          axis={limitModalAxis}
+      {/* Top / Bottom N Modal */}
+      {topBottom && query?.queryModel && (
+        <TopBottomCountModal
+          open
+          axis={topBottom.axis}
+          // Bottom N oculto (decisión OLAP-106): Mondrian ordena los miembros vacíos al final y
+          // NON EMPTY los elimina, así que "Bottom N" devolvía menos filas de las pedidas.
+          variant={topBottom.variant}
+          measures={measureOptions}
           initialCount={10}
-          onCancel={() => setLimitModalAxis(null)}
-          onSave={(countOrExpr) => {
-            if (!query.queryModel) return;
-            const model = structuredClone(query.queryModel);
-            const next = {
-              ...structuredClone(query),
-              queryModel: model,
-            };
-            model.axes[limitModalAxis].filters = [
-              {
-                filterType: 'TopCount',
-                count: parseInt(countOrExpr, 10) || 10,
-              },
-            ];
-            setQuery(next);
-            setLimitModalAxis(null);
-            void executeQuery(next).then(setResult);
-          }}
+          initialMeasure={query.queryModel.details.measures[0]?.uniqueName ?? ''}
+          allowMdx={isOlapAdmin}
+          onCancel={() => setTopBottom(null)}
+          onSave={saveTopBottom}
         />
       )}
 
@@ -1130,7 +1539,7 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
             model.axes[filterModalAxis].mdx = expr;
             setQuery(next);
             setFilterModalAxis(null);
-            void executeQuery(next).then(setResult);
+            void runQuery(next);
           }}
         />
       )}
@@ -1139,7 +1548,10 @@ export function OlapQueryWorkspace({ embedded = false, renderExplorer, onOpenExp
       {memberModalConfig && (
         <MemberSelectionModal
           open={memberModalOpen}
-          onCancel={() => setMemberModalOpen(false)}
+          onCancel={() => {
+            runAfterMemberApply.current = false;
+            setMemberModalOpen(false);
+          }}
           dimensionCaption={memberModalConfig.caption}
           hierarchyCaption={
             selectedHierarchy?.caption ?? memberModalConfig.hierarchyUniqueName
