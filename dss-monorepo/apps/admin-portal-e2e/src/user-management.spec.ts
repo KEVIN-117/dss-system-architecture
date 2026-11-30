@@ -63,11 +63,12 @@ async function mockBff(page: Page, origin: string, permissions: string[]): Promi
     answer(route, origin, 200, { faculties: [], careers: [] }));
   await page.route('**/api/admin/users?*', (route) =>
     answer(route, origin, 200, {
-      content: state.users,
+      items: state.users,
       page: 0,
       size: 20,
       totalElements: state.users.length,
       totalPages: state.users.length ? 1 : 0,
+      sort: [{ field: 'username', direction: 'asc' }],
     }));
   await page.route('**/api/admin/iam/roles', (route) =>
     answer(route, origin, 200, [

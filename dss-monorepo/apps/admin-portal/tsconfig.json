@@ -75,6 +75,9 @@
     },
     {
       "path": "../../libs/shared/auth-models"
+    },
+    {
+      "path": "../../libs/shared/list-query"
     }
   ]
 }

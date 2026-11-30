@@ -63,7 +63,14 @@ describe('admin user directory BFF route', () => {
     const response = await GET(new Request('http://bff/api/admin/users?q=ana&active=true&role=DECANO&facultyId=4&careerId=INF&page=1&size=10'));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(page);
+    expect(await response.json()).toEqual({
+      items: [],
+      page: 1,
+      size: 10,
+      totalElements: 12,
+      totalPages: 2,
+      sort: [{ field: 'username', direction: 'asc' }],
+    });
     expect(listAdminUsers).toHaveBeenCalledWith(
       'http://auth-service:8000',
       'verified-token',
@@ -80,6 +87,32 @@ describe('admin user directory BFF route', () => {
     const response = await GET(new Request('http://bff/api/admin/users?page=-2&size=200'));
 
     expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: expect.stringMatching(/^Parámetros de consulta no válidos/), code: 'INVALID_QUERY', details: expect.any(Array) });
     expect(listAdminUsers).not.toHaveBeenCalled();
+  });
+
+  it('accepts the directory order and rejects any other until auth-service sorts', async () => {
+    configureBff();
+    authenticateRequest.mockResolvedValue(superadmin);
+    requirePermissions.mockReturnValue(null);
+    listAdminUsers.mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+
+    expect((await GET(new Request('http://bff/api/admin/users?sort=username,asc'))).status).toBe(200);
+    expect((await GET(new Request('http://bff/api/admin/users?sort=username,desc'))).status).toBe(400);
+    const other = await GET(new Request('http://bff/api/admin/users?sort=email,asc'));
+    expect(other.status).toBe(400);
+    expect(listAdminUsers).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps ignoring unknown query parameters and defaults page and size', async () => {
+    configureBff();
+    authenticateRequest.mockResolvedValue(superadmin);
+    requirePermissions.mockReturnValue(null);
+    listAdminUsers.mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+
+    const response = await GET(new Request('http://bff/api/admin/users?utm=1'));
+
+    expect(response.status).toBe(200);
+    expect(listAdminUsers.mock.calls[0][2]).toEqual({ page: 0, size: 20 });
   });
 });

@@ -67,6 +67,7 @@ describe('GET /api/admin/dw/etl/executions BFF-service contract', () => {
       size: 20,
       totalElements: 0,
       totalPages: 0,
+      sort: [{ field: 'requestedAt', direction: 'desc' }],
     });
     expect(requirePermissions).toHaveBeenCalledWith(
       authenticatedRequest.value,

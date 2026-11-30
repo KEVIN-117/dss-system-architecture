@@ -111,7 +111,7 @@ export function AdminUsersPage() {
           },
           signal,
         );
-        setUsers(result.content);
+        setUsers(result.items);
         setTotalElements(result.totalElements);
         setTotalPages(result.totalPages);
       } catch (cause) {

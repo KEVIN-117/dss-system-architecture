@@ -52,6 +52,9 @@
       "path": "./libs/shared/auth-models"
     },
     {
+      "path": "./libs/shared/list-query"
+    },
+    {
       "path": "./libs/shared/olap-models"
     },
     {
