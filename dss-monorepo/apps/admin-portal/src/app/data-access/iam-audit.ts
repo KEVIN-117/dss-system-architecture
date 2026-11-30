@@ -4,6 +4,7 @@
  */
 import { serializeListQuery, type Page } from '@dss-monorepo/list-query';
 
+import { auditExportUrlFrom } from './csv-export';
 import { iamRequest } from './iam-users';
 
 export type AuditTargetType = 'USER' | 'ROLE' | 'PERMISSION' | 'CLIENT';
@@ -57,6 +58,8 @@ export const AUDIT_ACTIONS: Readonly<Record<string, string>> = {
   CLIENT_CREATED: 'Aplicación registrada',
   CLIENT_UPDATED: 'Aplicación actualizada',
   CLIENT_SECRET_ROTATED: 'Secreto rotado',
+  USERS_EXPORTED: 'Usuarios exportados',
+  AUDIT_EXPORTED: 'Auditoría exportada',
 };
 
 export const TARGET_TYPES: Readonly<Record<AuditTargetType, string>> = {
@@ -78,7 +81,7 @@ function dayStart(day: string, shift = 0): string {
   return new Date(year, month - 1, date + shift).toISOString();
 }
 
-export function auditQuery(filters: AuditFilters, page: number, size: number): URLSearchParams {
+function auditFilterParams(filters: AuditFilters): Record<string, string> {
   const query: Record<string, string> = {};
   for (const key of ['actor', 'action', 'targetId'] as const) {
     const value = filters[key]?.trim();
@@ -88,7 +91,16 @@ export function auditQuery(filters: AuditFilters, page: number, size: number): U
   if (filters.outcome) query['outcome'] = filters.outcome;
   if (filters.from) query['from'] = dayStart(filters.from);
   if (filters.to) query['to'] = dayStart(filters.to, 1);
-  return serializeListQuery({ page, size, filters: query });
+  return query;
+}
+
+export function auditQuery(filters: AuditFilters, page: number, size: number): URLSearchParams {
+  return serializeListQuery({ page, size, filters: auditFilterParams(filters) });
+}
+
+/** Same filters as the table, without page or size: the export is not paged (TBL-103.4). */
+export function auditExportUrl(filters: AuditFilters): string {
+  return auditExportUrlFrom(serializeListQuery({ filters: auditFilterParams(filters) }));
 }
 
 export function listAudit(filters: AuditFilters, page: number, size: number, signal?: AbortSignal): Promise<AuditPage> {

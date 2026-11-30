@@ -10,8 +10,10 @@ import { NextResponse } from 'next/server';
 import { BffConfigurationError, getBffAuthConfig } from '../../../../../lib/bff-config';
 import { withCors } from '../../../../../lib/cors';
 import { authenticateRequest, requirePermissions } from '../../../_lib/auth-guard';
+import { proxyCsvExport } from '../../../_lib/csv-export';
 import { matchIamOperation, validateIamQuery } from '../../../_lib/iam-operations';
 import { isRawPage, readListQuery, upstreamListParams } from '../../../_lib/list-query';
+import { AUDIT_LIST_POLICY } from '../../../_lib/list-policies';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,6 +31,17 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
  * once and are never logged.
  */
 async function handle(request: Request, context: RouteContext, method: IamHttpMethod): Promise<Response> {
+  // TBL-103.4: the audit CSV is streamed through, not parsed as JSON like the rest of this API. It lives here
+  // because a route directory named `audit/` is ignored by the repository's .gitignore.
+  const { path: requested } = await context.params;
+  if (method === 'GET' && requested.length === 2 && requested[0] === 'audit' && requested[1] === 'export') {
+    return proxyCsvExport(request, {
+      permission: 'iam:audit:export',
+      policy: AUDIT_LIST_POLICY,
+      upstreamPath: '/admin/iam/audit/export',
+    });
+  }
+
   const authentication = await authenticateRequest(request);
   if (!authentication.authenticated) return withCors(request, authentication.response);
 

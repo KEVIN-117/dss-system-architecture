@@ -199,19 +199,21 @@ class RealmPermissionCatalogTest {
 
     @Test
     void migrationScriptDeclaresTheSameCatalogAsTheExport() throws Exception {
-        Path script = Path.of("..", "infra", "keycloak", "migrations", "iam-002-permission-catalog.sh");
+        // iam-002 creates the base catalog; iam-021 (TBL-103.4) adds the CSV export permissions, assigned to no role.
         Map<String, String> scripted = new java.util.TreeMap<>();
         Pattern entry = Pattern.compile("^\\s*\"([^|\"]+)\\|([^\"]+)\"\\s*$");
-        for (String line : Files.readAllLines(script)) {
-            var matcher = entry.matcher(line);
-            if (matcher.matches()) {
-                scripted.put(matcher.group(1), matcher.group(2));
+        for (String name : List.of("iam-002-permission-catalog.sh", "iam-021-export-permissions.sh")) {
+            for (String line : Files.readAllLines(Path.of("..", "infra", "keycloak", "migrations", name))) {
+                var matcher = entry.matcher(line);
+                if (matcher.matches()) {
+                    scripted.put(matcher.group(1), matcher.group(2));
+                }
             }
         }
         Map<String, String> exported = new java.util.TreeMap<>();
         realm().path("roles").path("client").path(CATALOG)
                 .forEach(p -> exported.put(p.path("name").asText(), p.path("description").asText()));
-        assertEquals(exported, scripted, "iam-002-permission-catalog.sh must match the realm export");
+        assertEquals(exported, scripted, "iam-002 and iam-021 migrations must match the realm export");
     }
 
     /**
@@ -310,5 +312,21 @@ class RealmPermissionCatalogTest {
             }
         }
         assertEquals(10, mapped, "every retired role (5 uatf-auth-service, 2 OLAP_*, 3 DW_*) needs a target");
+    }
+
+    /** TBL-103.4: exporting is a permission of its own and no role gets it automatically. */
+    @Test
+    void exportPermissionsExistAndNoRoleGroupsThem() throws Exception {
+        JsonNode realm = realm();
+        Set<String> exports = Set.of("iam:users:export", "iam:audit:export", "prediction:export");
+        assertTrue(catalogPermissions(realm).containsAll(exports), "export permissions must be in the catalog");
+        for (JsonNode role : realm.path("roles").path("realm")) {
+            Set<String> held = names(role.path("composites").path("client").path(CATALOG));
+            assertTrue(held.stream().noneMatch(exports::contains), role.path("name").asText() + " must not group export permissions");
+        }
+        for (JsonNode user : realm.path("users")) {
+            Set<String> held = names(user.path("clientRoles").path(CATALOG));
+            assertTrue(held.stream().noneMatch(exports::contains), user.path("username").asText() + " must not hold export permissions");
+        }
     }
 }

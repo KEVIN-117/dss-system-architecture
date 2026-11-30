@@ -6,7 +6,7 @@ import logging
 import os
 import asyncio
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -19,7 +19,7 @@ import re
 import shutil
 import zipfile
 from fastapi import FastAPI, File, Header, HTTPException, Query, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from config import (
@@ -29,6 +29,7 @@ from config import (
     extracted_dataset_root,
     settings,
 )
+from csv_export import ExportTooLarge
 from dataset_contract import DatasetValidationReport, validate_prepared_dataset
 from ml_tasks import get_task, list_tasks, task_for_event_type
 from ml_tasks.catalog import event_code_pattern, event_type_pattern
@@ -634,6 +635,70 @@ def get_current_prediction_publication(
         return _publication_error(exc, request_id)
     except Exception:
         logger.exception("Prediction publication query failed request_id=%s", request_id)
+        return _make_problem(503, "Publication unavailable", "PREDICTION_PUBLICATION_UNAVAILABLE", request_id)
+
+
+@app.get(
+    "/v1/prediction-publications/export",
+    summary="Exportar a CSV los resultados de la publicación vigente",
+    description=(
+        "Mismos parámetros, autorización académica, filtros y orden que la consulta de la publicación vigente, "
+        "sin paginación: devuelve en CSV (UTF-8 con BOM) por streaming todas las filas coincidentes. Requiere el "
+        "permiso prediction:export además del alcance académico del programa. Si superan el máximo "
+        "(PREDICTION_EXPORT_MAX_ROWS, 10000 por defecto) responde 422 sin enviar datos. Cada intento queda en "
+        "ml_workspace.prediction_export_audit."
+    ),
+    responses={
+        200: {"content": {"text/csv": {}}, "description": "Archivo CSV."},
+        400: COMMON_ERROR_RESPONSES[400],
+        401: COMMON_ERROR_RESPONSES[401],
+        403: COMMON_ERROR_RESPONSES[403],
+        422: {"description": "Más filas que el máximo permitido (EXPORT_LIMIT_EXCEEDED) o consulta inválida."},
+        503: COMMON_ERROR_RESPONSES[503],
+    },
+)
+def export_current_prediction_publication(
+    program_ref: str = Query(min_length=1, max_length=64),
+    cut_id: str = Query(min_length=1, max_length=128),
+    event_type: str = Query(default="program_dropout", pattern=r"^(program_dropout|student_backlog|student_gpa)$"),
+    sort: list[str] = Query(default=[], description=RESULT_SORT_DESCRIPTION),
+    q: str | None = Query(default=None, max_length=64, description=RESULT_SEARCH_DESCRIPTION),
+    predicted_class: list[str] = Query(default=[], description=RESULT_CLASS_DESCRIPTION),
+    result_program_ref: list[str] = Query(default=[], description=RESULT_PROGRAM_DESCRIPTION),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
+) -> Any:
+    """CSV of the current publication's rows; the size check and the authorization run before streaming."""
+    request_id = x_request_id or str(uuid4())
+    if not authorization or not authorization.startswith("Bearer "):
+        return _make_problem(401, "Unauthorized", "INVALID_TOKEN", request_id)
+    try:
+        parsed_sort = parse_result_sort(sort)
+        filters = "; ".join(part for part in (
+            f"q={q}" if q else "",
+            f"predicted_class={','.join(predicted_class)}" if predicted_class else "",
+            f"result_program_ref={','.join(result_program_ref)}" if result_program_ref else "",
+            f"sort={'|'.join(sort)}" if sort else "",
+        ) if part)
+        export = _publication_service().export(
+            authorization[7:].strip(), program_ref, cut_id, event_type,
+            sort=parsed_sort, q=q, predicted_classes=predicted_class, program_refs=result_program_ref,
+            filters=filters)
+        stamp = datetime.now(timezone(timedelta(hours=-4))).strftime("%Y%m%d-%H%M")  # Bolivia: UTC-4, no DST
+        return StreamingResponse(
+            export.stream(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="predicciones-{stamp}.csv"',
+                     "Cache-Control": "no-store"},
+        )
+    except ExportTooLarge as exc:
+        return _make_problem(422, "Export too large", "EXPORT_LIMIT_EXCEEDED", request_id, detail=str(exc))
+    except InvalidResultsQuery as exc:
+        return _make_problem(422, "Invalid results query", "INVALID_RESULTS_QUERY", request_id, detail=str(exc))
+    except InferenceFailure as exc:
+        return _publication_error(exc, request_id)
+    except Exception:
+        logger.exception("Prediction publication export failed request_id=%s", request_id)
         return _make_problem(503, "Publication unavailable", "PREDICTION_PUBLICATION_UNAVAILABLE", request_id)
 
 

@@ -15,6 +15,8 @@ export const DSS_PERMISSIONS = [
   'dw:closure:read', 'dw:closure:manage', 'dw:etl-monitor:read', 'dw:etl:execute', 'dw:etl-schedule:manage',
   'iam:users:read', 'iam:users:write', 'iam:users:credentials', 'iam:roles:read', 'iam:roles:write',
   'iam:clients:read', 'iam:clients:write', 'iam:audit:read',
+  // TBL-103.4: CSV exports, distinct from reading; granted to no role by default.
+  'iam:users:export', 'iam:audit:export', 'prediction:export',
   // IAM-020: access to each application; a role opens exactly one.
   'portal:admin', 'portal:rector', 'portal:decano', 'portal:director',
 ] as const;

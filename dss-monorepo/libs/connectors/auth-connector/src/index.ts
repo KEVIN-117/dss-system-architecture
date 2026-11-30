@@ -7,6 +7,7 @@ export {
   getAdminUser,
   isAcademicContextAssignmentRequest,
   listAdminUsers,
+  openAuthServiceCsvExport,
   replaceUserAcademicContexts,
 } from './clients/auth-service-client.js';
 export type {

@@ -15,6 +15,7 @@ import {
 } from '../../../../lib/bff-config';
 import { withCors } from '../../../../lib/cors';
 import { authenticateRequest, requirePermissions } from '../../_lib/auth-guard';
+import { readPredictionExportQuery } from '../../_lib/prediction-export';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,6 +53,9 @@ async function handle(
     /^[0-9a-f-]{36}$/i.test(segments[2]);
   const isPublicationQuery =
     segments.length === 2 && segments[0] === 'v1' && segments[1] === 'prediction-publications';
+  // TBL-103.4: CSV of the current publication; streamed through, gated by prediction:export.
+  const isPublicationExport =
+    segments.length === 3 && segments[0] === 'v1' && segments[1] === 'prediction-publications' && segments[2] === 'export';
   const isAcademicOptions =
     segments.length === 2 && segments[0] === 'v1' && segments[1] === 'academic-options';
   // PRED-108: program forecasts for the academic dashboards (scoped by Prediction Service).
@@ -79,6 +83,7 @@ async function handle(
       (request.method === 'POST' && (isPrediction || isTrainingCollection)) ||
       (request.method === 'POST' && (isBatchCollection || isDatasetUpload || isModelAction || isForecastJobCollection)) ||
       (request.method === 'GET' && isModelCollection) ||
+      (request.method === 'GET' && isPublicationExport) ||
       (request.method === 'GET' && (isTrainingItem || isBatchItem || isPublicationQuery || isAcademicOptions || isDatasetCollection || isForecastQuery || isJobItem))
     )
   ) {
@@ -96,6 +101,12 @@ async function handle(
   // enforces; academic users only read predictions through the separate routes.
   if (isTrainingCollection || isTrainingItem || isDatasetCollection || isDatasetUpload || isModelCollection || isModelAction) {
     const forbidden = requirePermissions(authentication.value, ['prediction:train']);
+    if (forbidden) return withCors(request, forbidden);
+  }
+  // Reading predictions never allows downloading them: the export has its own permission, on top of the
+  // academic scope that Prediction Service checks for the requested program.
+  if (isPublicationExport) {
+    const forbidden = requirePermissions(authentication.value, ['prediction:export']);
     if (forbidden) return withCors(request, forbidden);
   }
   // Forecasts are program aggregates; Prediction Service narrows them to the caller's academic scope.
@@ -132,6 +143,10 @@ async function handle(
     signal: request.signal,
     requestId: request.headers.get('x-request-id') ?? undefined,
   };
+
+  if (isPublicationExport) {
+    return withCors(request, await streamPublicationExport(request, serviceUrl, authentication.value.token));
+  }
 
   if (isBatchCollection || isBatchItem || isPublicationQuery || isAcademicOptions || isDatasetCollection || isDatasetUpload || isModelCollection || isModelAction || isForecastQuery || isForecastJobCollection || isJobItem) {
     try {
@@ -273,6 +288,68 @@ async function handle(
         { status: 502 },
       ),
     );
+  }
+}
+
+/**
+ * Opens the CSV export of Prediction Service and returns its body unread, with `Content-Type` and
+ * `Content-Disposition`. Its 403 (no `prediction:export` or out of scope) and 422 (over the row cap, invalid
+ * query) become the usual error JSON `{ error, code, detail }`; other failures are a 502.
+ */
+async function streamPublicationExport(request: Request, serviceUrl: string, token: string): Promise<Response> {
+  const parsed = readPredictionExportQuery(request);
+  if (!parsed.ok) return parsed.response;
+  try {
+    const upstream = new URL('v1/prediction-publications/export', `${serviceUrl.replace(/\/+$/, '')}/`);
+    upstream.search = parsed.params.toString();
+    const response = await fetch(upstream, {
+      method: 'GET',
+      headers: {
+        Accept: 'text/csv',
+        Authorization: `Bearer ${token}`,
+        'X-Request-ID': request.headers.get('x-request-id') ?? crypto.randomUUID(),
+      },
+      signal: request.signal,
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      if (response.status >= 400 && response.status < 500) {
+        const problem = await readProblem(response);
+        return NextResponse.json(
+          {
+            error: response.status === 403 ? 'Export forbidden' : response.status === 422 ? 'Export rejected' : 'Prediction Service request failed',
+            ...(problem.code ? { code: problem.code } : {}),
+            ...(problem.detail ? { detail: problem.detail } : {}),
+          },
+          { status: response.status, headers: { 'Cache-Control': 'no-store' } },
+        );
+      }
+      return NextResponse.json({ error: 'Prediction Service is unavailable' }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
+    }
+    const headers = new Headers({
+      'Content-Type': response.headers.get('content-type') ?? 'text/csv; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    const disposition = response.headers.get('content-disposition');
+    if (disposition) headers.set('Content-Disposition', disposition);
+    return new Response(response.body, { status: 200, headers });
+  } catch (error) {
+    console.error('[bff-ml] Prediction export failed', error instanceof Error ? error.name : 'unknown');
+    return NextResponse.json({ error: 'Prediction Service is unavailable' }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
+  }
+}
+
+async function readProblem(response: Response): Promise<{ code: string | null; detail: string | null }> {
+  try {
+    const payload: unknown = await response.json();
+    if (typeof payload !== 'object' || payload === null) return { code: null, detail: null };
+    const { code, detail } = payload as Record<string, unknown>;
+    return {
+      code: typeof code === 'string' ? code.slice(0, 100) : null,
+      detail: typeof detail === 'string' ? detail.slice(0, 1000) : null,
+    };
+  } catch {
+    return { code: null, detail: null };
   }
 }
 

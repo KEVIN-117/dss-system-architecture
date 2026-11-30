@@ -17,6 +17,7 @@ import {
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
   RefreshCw,
   Search,
   UserPlus,
@@ -29,6 +30,7 @@ import {
   type AcademicCatalog,
   type AdminUserDirectoryEntry,
 } from '../data-access/auth-admin';
+import { downloadCsvExport, usersExportUrl } from '../data-access/csv-export';
 import type { IamUser } from '../data-access/iam-users';
 import { CreateUserDialog } from './CreateUserDialog';
 import { UserManagementSheet, type UserManagementTab } from './UserManagementSheet';
@@ -90,6 +92,9 @@ export function AdminUsersPage() {
   const [error, setError] = React.useState<string | null>(null);
   const canWrite = useHasPermission('iam:users:write');
   const canCredentials = useHasPermission('iam:users:credentials');
+  const canExport = useHasPermission('iam:users:export');
+  const [exporting, setExporting] = React.useState(false);
+  const [exportError, setExportError] = React.useState<string | null>(null);
   const [managedUser, setManagedUser] = React.useState<AdminUserDirectoryEntry | null>(null);
   const [managedTab, setManagedTab] = React.useState<UserManagementTab>('account');
   const [creating, setCreating] = React.useState(false);
@@ -167,6 +172,22 @@ export function AdminUsersPage() {
     manage(directoryEntry(user), 'roles');
   };
 
+  // TBL-103.4: the server exports the rows matching the filters now applied to the table, not just this page.
+  const exportCsv = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      await downloadCsvExport(
+        usersExportUrl({ q: query, role: role || undefined, active: active === '' ? undefined : active === 'active' }),
+        'usuarios.csv',
+      );
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : 'No se pudo exportar el CSV.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setPage(0);
@@ -203,6 +224,12 @@ export function AdminUsersPage() {
             <RefreshCw aria-hidden="true" className="size-4" />
             Actualizar
           </Button>
+          {canExport && (
+            <Button variant="outline" onClick={() => void exportCsv()} disabled={exporting}>
+              <Download aria-hidden="true" className="size-4" />
+              Exportar CSV
+            </Button>
+          )}
           {canWrite && (
             <Button onClick={() => setCreating(true)}>
               <UserPlus aria-hidden="true" className="size-4" />
@@ -211,6 +238,13 @@ export function AdminUsersPage() {
           )}
         </div>
       </header>
+
+      {exportError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <p>{exportError}</p>
+          <Button variant="ghost" size="sm" onClick={() => setExportError(null)}>Cerrar aviso</Button>
+        </div>
+      )}
 
       {notice && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 p-3 text-sm">

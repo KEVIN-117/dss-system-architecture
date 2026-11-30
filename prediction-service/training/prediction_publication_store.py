@@ -104,7 +104,12 @@ class PredictionPublicationStore:
                     closure_id TEXT NOT NULL, predicted_class TEXT, event_probability REAL,
                     model_id TEXT NOT NULL, model_version TEXT NOT NULL, generated_at TEXT NOT NULL,
                     predicted_value REAL, prediction_interval TEXT,
-                    PRIMARY KEY(batch_id,subject_ref));""")
+                    PRIMARY KEY(batch_id,subject_ref));
+                    CREATE TABLE IF NOT EXISTS prediction_export_audit (
+                    export_id TEXT PRIMARY KEY, occurred_at TEXT NOT NULL, actor_subject TEXT NOT NULL,
+                    actor_username TEXT, program_ref TEXT NOT NULL, closure_id TEXT NOT NULL,
+                    event_code TEXT NOT NULL, filters TEXT NOT NULL DEFAULT '',
+                    row_count INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL, failure_reason TEXT);""")
                 # PRED-103: regression results have no class; upgrade older files.
                 result_columns = {row["name"]: row for row in c.execute("PRAGMA table_info(prediction_results)").fetchall()}
                 if "predicted_value" not in result_columns:
@@ -235,6 +240,19 @@ class PredictionPublicationStore:
                 result["filtered_count"] = filtered_count
                 result["has_more"] = offset + len(rows) < filtered_count
             return result
+
+    def record_export_audit(self, entry: Mapping[str, Any]) -> None:
+        """Append one row to the export audit (TBL-103.4); ``ml_workspace.prediction_export_audit`` in PostgreSQL."""
+        table = "prediction_export_audit" if self._sqlite else "ml_workspace.prediction_export_audit"
+        ph = "?" if self._sqlite else "%s"
+        values = (str(entry["export_id"]), entry["occurred_at"], entry["actor_subject"], entry.get("actor_username"),
+                  entry["program_ref"], str(entry["closure_id"]), entry["event_code"], entry.get("filters") or "",
+                  int(entry.get("row_count") or 0), entry["outcome"], entry.get("failure_reason"))
+        with self._connect() as c:
+            c.execute(f"""INSERT INTO {table}
+                (export_id,occurred_at,actor_subject,actor_username,program_ref,closure_id,event_code,filters,
+                 row_count,outcome,failure_reason)
+                VALUES ({','.join([ph] * len(values))})""", values)
 
     def current(self, program_ref: str, closure_id: str,
                 event_code: str = "PROGRAM_DROPOUT_NEXT_EXPECTED_CLOSURE") -> dict[str, Any] | None:
