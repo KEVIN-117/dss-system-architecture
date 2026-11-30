@@ -55,6 +55,9 @@
       "path": "./libs/shared/list-query"
     },
     {
+      "path": "./libs/ui/next-table-state"
+    },
+    {
       "path": "./libs/shared/olap-models"
     },
     {

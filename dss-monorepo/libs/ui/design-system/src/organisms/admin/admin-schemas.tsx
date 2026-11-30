@@ -1,11 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import { Database, Eye, FileUp, RefreshCw, Search, Trash2 } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
+import { Database, Eye, FileUp, RefreshCw, Trash2 } from 'lucide-react';
 import { Badge } from '../../atoms/badge';
 import { Button } from '../../atoms/button';
 import { Input } from '../../atoms/input';
-import { Skeleton } from '../../atoms/skeleton';
 import { Textarea } from '../../atoms/textarea';
 import {
   Dialog,
@@ -16,14 +16,7 @@ import {
   DialogTitle,
 } from '../../molecules/dialog';
 import { FormField } from '../../molecules/form-field';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../../molecules/table';
+import { DataTable, HighlightText } from '../data-table';
 import type { AdminSchemaRecord } from './types';
 
 export interface AdminSchemasProps {
@@ -35,6 +28,8 @@ export interface AdminSchemasProps {
   onUpload: (name: string, xml: string) => void | Promise<void>;
   onDelete: (schema: AdminSchemaRecord) => void | Promise<void>;
 }
+
+const getSchemaId = (schema: AdminSchemaRecord) => schema.id ?? schema.path ?? schema.name;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -49,7 +44,6 @@ export function AdminSchemas({
   onUpload,
   onDelete,
 }: AdminSchemasProps) {
-  const [query, setQuery] = React.useState('');
   const [uploadOpen, setUploadOpen] = React.useState(false);
   const [name, setName] = React.useState('');
   const [xml, setXml] = React.useState('');
@@ -59,10 +53,91 @@ export function AdminSchemas({
   );
   const [removing, setRemoving] = React.useState(false);
   const [mutationError, setMutationError] = React.useState<string | null>(null);
-  const filteredSchemas = schemas.filter((schema) =>
-    `${schema.name} ${schema.path ?? ''} ${schema.type ?? ''}`
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+  const typeOptions = React.useMemo(
+    () =>
+      [...new Set(schemas.map((schema) => schema.type).filter((t): t is string => Boolean(t)))]
+        .sort()
+        .map((value) => ({ value, label: value })),
+    [schemas],
+  );
+  const columns = React.useMemo<ColumnDef<AdminSchemaRecord>[]>(
+    () => [
+      {
+        id: 'name',
+        accessorFn: (schema) => schema.name,
+        meta: { label: 'Nombre', filter: { type: 'text' }, mobile: 'title' },
+        cell: ({ row }) => (
+          <span className="font-medium">
+            <HighlightText text={row.original.name} columnId="name" />
+          </span>
+        ),
+      },
+      {
+        id: 'path',
+        accessorFn: (schema) => schema.path ?? '',
+        meta: { label: 'Ruta en el repositorio', filter: { type: 'text' }, mobile: 'meta' },
+        cell: ({ row }) =>
+          row.original.path ? (
+            <span
+              className="block max-w-sm truncate font-sans text-muted-foreground"
+              title={row.original.path}
+            >
+              <HighlightText text={row.original.path} columnId="path" />
+            </span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+      },
+      {
+        id: 'type',
+        accessorFn: (schema) => schema.type ?? '',
+        meta: {
+          label: 'Tipo',
+          filter: { type: 'select', options: typeOptions },
+          mobile: 'badge',
+        },
+        cell: ({ row }) =>
+          row.original.type ? (
+            <Badge variant="outline">{row.original.type}</Badge>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+      },
+      {
+        id: 'actions',
+        header: 'Acciones',
+        enableSorting: false,
+        meta: { label: 'Acciones', align: 'right', hideable: false, csv: false, mobile: 'action' },
+        cell: ({ row }) => (
+          <div className="flex justify-end gap-1">
+            {onView && (
+              <Button
+                aria-label={`Ver ${row.original.name}`}
+                title="Ver esquema"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => onView(row.original)}
+              >
+                <Eye className="size-4" aria-hidden="true" />
+              </Button>
+            )}
+            <Button
+              aria-label={`Eliminar ${row.original.name}`}
+              variant="ghost"
+              size="icon-sm"
+              className="text-destructive hover:text-destructive"
+              onClick={() => {
+                setMutationError(null);
+                setDeleting(row.original);
+              }}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [onView, typeOptions],
   );
 
   const closeUpload = () => {
@@ -147,121 +222,18 @@ export function AdminSchemas({
           </Button>
         </div>
       </header>
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
-        >
-          <p className="font-medium">No se pudieron cargar los esquemas</p>
-          <p className="mt-1 whitespace-pre-wrap">{error}</p>
-          <Button
-            className="mt-3"
-            variant="outline"
-            size="sm"
-            onClick={onRefresh}
-          >
-            Reintentar
-          </Button>
-        </div>
-      )}
-      <div className="rounded-xl border border-border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
-          <div>
-            <h2 className="font-medium">Repositorio de esquemas</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {loading
-                ? 'Cargando esquemas…'
-                : `${filteredSchemas.length} ${filteredSchemas.length === 1 ? 'esquema' : 'esquemas'}`}
-            </p>
-          </div>
-          <div className="w-full sm:w-72">
-            <Input
-              aria-label="Buscar esquemas"
-              iconLeft={<Search className="size-4" />}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar nombre o ruta"
-            />
-          </div>
-        </div>
-        {loading ? (
-          <div className="space-y-3 p-4" aria-label="Cargando esquemas">
-            {Array.from({ length: 4 }, (_, i) => (
-              <Skeleton key={i} className="h-12 w-full" />
-            ))}
-          </div>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nombre</TableHead>
-                <TableHead>Ruta en el repositorio</TableHead>
-                <TableHead>Tipo</TableHead>
-                <TableHead className="w-28 text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredSchemas.map((schema) => (
-                <TableRow key={schema.id ?? schema.path ?? schema.name}>
-                  <TableCell className="font-medium">{schema.name}</TableCell>
-                  <TableCell
-                    className="max-w-sm truncate font-sans text-muted-foreground"
-                    title={schema.path}
-                  >
-                    {schema.path || '—'}
-                  </TableCell>
-                  <TableCell>
-                    {schema.type ? (
-                      <Badge variant="outline">{schema.type}</Badge>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1">
-                      {onView && (
-                        <Button
-                          aria-label={`Ver ${schema.name}`}
-                          title="Ver esquema"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => onView(schema)}
-                        >
-                          <Eye className="size-4" aria-hidden="true" />
-                        </Button>
-                      )}
-                      <Button
-                        aria-label={`Eliminar ${schema.name}`}
-                        variant="ghost"
-                        size="icon-sm"
-                        className="text-destructive hover:text-destructive"
-                        onClick={() => {
-                          setMutationError(null);
-                          setDeleting(schema);
-                        }}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {filteredSchemas.length === 0 && (
-                <TableRow>
-                  <TableCell
-                    colSpan={4}
-                    className="h-32 text-center font-sans text-muted-foreground"
-                  >
-                    {schemas.length === 0
-                      ? 'Aún no hay esquemas en el repositorio.'
-                      : 'Ningún esquema coincide con la búsqueda.'}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        )}
-      </div>
+      <DataTable<AdminSchemaRecord>
+        caption="Repositorio de esquemas"
+        columns={columns}
+        data={schemas}
+        getRowId={getSchemaId}
+        loading={loading}
+        error={error}
+        onRetry={onRefresh}
+        search={{ label: 'Buscar esquemas', placeholder: 'Buscar nombre o ruta' }}
+        exportCsv={{ filename: 'esquemas-olap' }}
+        emptyMessage="Aún no hay esquemas en el repositorio."
+      />
 
       <Dialog
         open={uploadOpen}

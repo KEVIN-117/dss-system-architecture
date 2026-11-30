@@ -45,6 +45,8 @@ export function numberColumn<T>(
       label,
       align: 'right',
       mobile: 'meta',
+      // Search covers the dimension columns; a number typed in the box must not hit measure cells.
+      searchable: false,
       csv: (row) => format(get(row)),
     },
     cell: ({ row }) => (
@@ -56,8 +58,8 @@ export function numberColumn<T>(
 }
 
 /**
- * Client-mode DataTable over rows the BFF already returned (and masked): search on the dimension and
- * measure text, column sorting, 10 rows per page and CSV of the filtered + sorted rows.
+ * Client-mode DataTable over rows the BFF already returned (and masked): search on the dimension (label)
+ * columns only, column sorting, 10 rows per page and CSV of the filtered + sorted rows.
  */
 export function ReportTable<T extends { id: string }>({
   caption,
@@ -67,6 +69,7 @@ export function ReportTable<T extends { id: string }>({
   filename,
   search = true,
   pageSize = 10,
+  hidePaginationWhenSinglePage = false,
 }: {
   caption: string;
   columns: ReportColumn<T>[];
@@ -77,6 +80,8 @@ export function ReportTable<T extends { id: string }>({
   /** `false` for short fixed tables. */
   search?: boolean;
   pageSize?: number;
+  /** Short fixed tables: no pagination bar when everything fits in one page. */
+  hidePaginationWhenSinglePage?: boolean;
 }) {
   return (
     <DataTable<T>
@@ -89,6 +94,7 @@ export function ReportTable<T extends { id: string }>({
       showColumnFilters={false}
       exportCsv={{ filename }}
       emptyMessage={empty}
+      hidePaginationWhenSinglePage={hidePaginationWhenSinglePage}
     />
   );
 }

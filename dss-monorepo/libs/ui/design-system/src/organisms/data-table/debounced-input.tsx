@@ -8,6 +8,8 @@ type Props = Omit<InputProps, 'value' | 'defaultValue' | 'onChange'> & {
   value: string;
   onCommit: (value: string) => void;
   delay?: number;
+  /** Cleans what the user types before it is shown and committed. */
+  sanitize?: (value: string) => string;
 };
 
 /**
@@ -18,6 +20,7 @@ export function DebouncedInput({
   value,
   onCommit,
   delay = DATA_TABLE_DEBOUNCE_MS,
+  sanitize,
   ...props
 }: Props) {
   const [draft, setDraft] = React.useState(value);
@@ -44,7 +47,7 @@ export function DebouncedInput({
       {...props}
       value={draft}
       onChange={(event) => {
-        const next = event.target.value;
+        const next = sanitize ? sanitize(event.target.value) : event.target.value;
         setDraft(next);
         clearTimeout(timer.current);
         timer.current = setTimeout(() => {

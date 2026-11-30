@@ -7,6 +7,7 @@
     "@dss-monorepo/rbac": "workspace:*",
     "@dss-monorepo/auth-models": "workspace:*",
     "@dss-monorepo/list-query": "workspace:*",
+    "@dss-monorepo/next-table-state": "workspace:*",
     "@dss-monorepo/auth": "workspace:*",
     "@dss-monorepo/design-system": "workspace:*",
     "lucide-react": "^1.43.0",

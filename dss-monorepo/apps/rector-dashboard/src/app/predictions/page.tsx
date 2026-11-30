@@ -12,7 +12,7 @@ import {
   type DataTableUrlState,
 } from '@dss-monorepo/design-system';
 
-import { useTableUrlState } from '../lib/use-table-url-state';
+import { useTableUrlState } from '@dss-monorepo/next-table-state';
 import { ObjectiveSelector } from './objective-selector';
 import { describeResult, objectiveFor, type PredictionEventType } from './objectives';
 
@@ -632,7 +632,7 @@ function PredictionsContent() {
                       loading={loading}
                       search={{ placeholder: 'Buscar estudiante', label: 'Buscar estudiante' }}
                       exportCsv={
-                        canExport ? { filename: 'predicciones', onServerExport: (next) => void exportCsv(next) } : false
+                        canExport ? { filename: 'predicciones', onServerExport: (next) => exportCsv(next) } : false
                       }
                       emptyMessage="Esta publicación no tiene resultados."
                     />

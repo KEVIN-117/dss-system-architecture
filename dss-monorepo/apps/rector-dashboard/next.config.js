@@ -7,6 +7,7 @@ module.exports = {
     '@dss-monorepo/auth',
     '@dss-monorepo/charts',
     '@dss-monorepo/design-system',
+    '@dss-monorepo/next-table-state',
     '@dss-monorepo/olap-connector',
     '@dss-monorepo/olap-data-access',
     '@dss-monorepo/olap-models',

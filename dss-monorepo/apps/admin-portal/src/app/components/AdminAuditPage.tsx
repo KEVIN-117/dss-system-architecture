@@ -33,7 +33,7 @@ import {
   type AuditOutcome,
 } from '../data-access/iam-audit';
 import type { TableColumn } from '../lib/table-types';
-import { useTableUrlState } from '../lib/use-table-url-state';
+import { useTableUrlState } from '@dss-monorepo/next-table-state';
 import { buildListQuery, dayRangeFilter, useServerTable, type ListQueryOptions } from '../lib/use-server-table';
 
 /** Same as the BFF policy default (`GET /api/admin/iam/audit`: newest first). */
@@ -190,7 +190,7 @@ export function AdminAuditPage() {
         quickFilters={QUICK_FILTERS}
         exportCsv={
           canExport
-            ? { filename: 'auditoria', onServerExport: (state) => void exportAudit(state) }
+            ? { filename: 'auditoria', onServerExport: (state) => exportAudit(state) }
             : false
         }
         emptyMessage="No hay registros que coincidan con estos filtros."

@@ -1,14 +1,3 @@
-export interface AdminUserRecord {
-  id: number;
-  username: string;
-  email?: string | null;
-  roles: string[];
-}
-
-export interface AdminUserDraft extends AdminUserRecord {
-  password?: string;
-}
-
 export interface AdminSchemaRecord {
   id?: string;
   name: string;

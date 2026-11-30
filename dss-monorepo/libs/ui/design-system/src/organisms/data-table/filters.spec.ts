@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesDateRange, nextSorting, normalizeText, setColumnFilter } from './filters';
+import { digitsOnly, matchesDateRange, nextSorting, normalizeText, setColumnFilter } from './filters';
 import { findMatch } from './highlight';
 
 describe('filters', () => {
@@ -33,6 +33,18 @@ describe('filters', () => {
     expect(nextSorting([], 'at', def)).toEqual([{ id: 'at', desc: true }]);
     expect(nextSorting([{ id: 'at', desc: true }], 'at', def)).toEqual([{ id: 'at', desc: false }]);
     expect(nextSorting([{ id: 'at', desc: false }], 'at', def)).toEqual([{ id: 'at', desc: true }]);
+  });
+
+  it('limits sorting to the allowed directions', () => {
+    expect(nextSorting([], 'a', undefined, ['desc'])).toEqual([{ id: 'a', desc: true }]);
+    expect(nextSorting([{ id: 'a', desc: true }], 'a', { id: 'a', desc: true }, ['desc'])).toEqual([
+      { id: 'a', desc: true },
+    ]);
+    expect(nextSorting([], 'a', undefined, ['asc'])).toEqual([{ id: 'a', desc: false }]);
+  });
+
+  it('keeps only digits', () => {
+    expect(digitsOnly('20a2-6 ')).toBe('2026');
   });
 
   it('finds highlight ranges ignoring accents', () => {

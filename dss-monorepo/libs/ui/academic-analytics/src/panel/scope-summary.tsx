@@ -756,19 +756,6 @@ function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
             <div
               className={`border-t border-(--glass-border) transition-opacity duration-(--dur-base) ${detailLoading ? 'opacity-60' : ''}`}
             >
-              <p className="bg-(--glass-track) px-5 py-3 text-xs text-muted-foreground sm:px-6">
-                <span className="font-medium italic">
-                  {detail.referenceLabel}
-                </span>
-                {detail.columns.map((key) => (
-                  <span key={key} className="ml-3 whitespace-nowrap">
-                    {measureOf(key).label}:{' '}
-                    <span className="tabular-nums">
-                      {show(key, current[key])}
-                    </span>
-                  </span>
-                ))}
-              </p>
               <DataTable<DetailRow>
                 caption={`${detail.title(year)}. ${detail.caption}`}
                 columns={detailColumns}
@@ -781,6 +768,27 @@ function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
                   filename: `${detail.header.toLocaleLowerCase('es')}s-gestion-${year}`,
                 }}
                 emptyMessage={detail.empty}
+                footer={
+                  <tr>
+                    {/* One wide cell: stays valid when the user hides columns. */}
+                    <td
+                      colSpan={99}
+                      className="bg-(--glass-track) px-5 py-3 text-xs font-normal text-muted-foreground sm:px-6"
+                    >
+                      <span className="font-medium italic">
+                        {detail.referenceLabel}
+                      </span>
+                      {detail.columns.map((key) => (
+                        <span key={key} className="ml-3 whitespace-nowrap">
+                          {measureOf(key).label}:{' '}
+                          <span className="tabular-nums">
+                            {show(key, current[key])}
+                          </span>
+                        </span>
+                      ))}
+                    </td>
+                  </tr>
+                }
                 className="rounded-none border-0 border-t shadow-none"
               />
             </div>

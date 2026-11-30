@@ -22,7 +22,7 @@ import {
   type ExecutionStatus,
 } from '../data-access/dw-control';
 import type { TableColumn } from '../lib/table-types';
-import { useTableUrlState, type TableUrlStateOptions } from '../lib/use-table-url-state';
+import { useTableUrlState, type TableUrlStateOptions } from '@dss-monorepo/next-table-state';
 import { numericFilter, useServerTable } from '../lib/use-server-table';
 import {
   ACTIVE_STATUSES,
@@ -241,13 +241,13 @@ export function AdminEtlExecutionsPage() {
       {
         id: 'gestion',
         accessorFn: (execution) => execution.requestedGestion ?? '',
-        meta: { label: 'Gestión', mobile: 'meta', filter: { type: 'text', placeholder: 'Ej. 2026' } },
+        meta: { label: 'Gestión', mobile: 'meta', filter: { type: 'number', placeholder: 'Ej. 2026' } },
         cell: ({ row }) => <span className="tabular-nums">{row.original.requestedGestion ?? '—'}</span>,
       },
       {
         id: 'periodo',
         accessorFn: (execution) => execution.requestedPeriodo ?? '',
-        meta: { label: 'Periodo', mobile: 'meta', filter: { type: 'text', placeholder: 'Ej. 1' } },
+        meta: { label: 'Periodo', mobile: 'meta', filter: { type: 'number', placeholder: 'Ej. 1' } },
         cell: ({ row }) => (
           <span className="tabular-nums">
             {row.original.requestedPeriodo ? `P${row.original.requestedPeriodo}` : '—'}
@@ -258,7 +258,7 @@ export function AdminEtlExecutionsPage() {
         id: 'closureId',
         accessorFn: (execution) => execution.closureId ?? '',
         enableSorting: false,
-        meta: { label: 'Cierre', mobile: 'meta', filter: { type: 'text', placeholder: 'ID de cierre' } },
+        meta: { label: 'Cierre', mobile: 'meta', filter: { type: 'number', placeholder: 'ID de cierre' } },
         cell: ({ row }) =>
           row.original.closureId ? (
             <span className="text-xs text-muted-foreground">Cierre #{row.original.closureId}</span>
