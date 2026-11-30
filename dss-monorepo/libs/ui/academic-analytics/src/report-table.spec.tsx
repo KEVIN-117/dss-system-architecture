@@ -111,6 +111,22 @@ describe('ReportTable', () => {
     expect(firstColumn()).toEqual(['Geología']);
   });
 
+  it('does not search measure columns', () => {
+    vi.useFakeTimers();
+    setup();
+    fireEvent.change(screen.getByRole('searchbox', { name: /Buscar en/ }), { target: { value: '120' } });
+    act(() => void vi.advanceTimersByTime(300));
+    expect(screen.getByText('Ningún registro coincide con estos filtros')).toBeTruthy();
+  });
+
+  it('hides the pagination bar for a single page when asked', () => {
+    const { unmount } = setup();
+    expect(screen.queryByRole('status')).not.toBeNull();
+    unmount();
+    setup(ROWS, { hidePaginationWhenSinglePage: true });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('pages 10 rows at a time', () => {
     setup(MANY);
     expect(bodyRows()).toHaveLength(10);

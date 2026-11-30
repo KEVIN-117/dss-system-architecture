@@ -48,7 +48,7 @@ import {
   type SchedulePreview,
 } from '../data-access/load-manager';
 import type { TableColumn } from '../lib/table-types';
-import { useTableUrlState } from '../lib/use-table-url-state';
+import { useTableUrlState } from '@dss-monorepo/next-table-state';
 import { dateLabel, relativeLabel } from './etl/etl-format';
 import { StatusPill } from './etl/EtlUi';
 import { CRON_PRESETS, LAUNCH_STATUS_META, processLabel } from './etl/load-manager-format';

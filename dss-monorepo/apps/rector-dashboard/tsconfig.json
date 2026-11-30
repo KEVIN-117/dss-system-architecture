@@ -84,6 +84,9 @@
     },
     {
       "path": "../../libs/auth"
+    },
+    {
+      "path": "../../libs/ui/next-table-state"
     }
   ]
 }

@@ -3,6 +3,7 @@ import type * as React from 'react';
 
 export type DataTableFilter =
   | { type: 'text'; placeholder?: string }
+  | { type: 'number'; placeholder?: string }
   | { type: 'select'; options: { value: string; label: string }[] }
   | { type: 'date-range' };
 
@@ -28,6 +29,13 @@ export interface DataTableColumnMeta<TData = unknown> {
   csv?: false | ((row: TData) => string);
   /** Text used by the global search when the cell value is not a string/number. */
   searchText?: (row: TData) => string;
+  /** `false` keeps the column out of the global search (e.g. measure columns). */
+  searchable?: false;
+  /**
+   * Directions the header button may select. `['desc']` fixes the sort of the
+   * column to descending (the indicator stays, the button no longer cycles).
+   */
+  sortDirections?: ('asc' | 'desc')[];
 }
 
 declare module '@tanstack/react-table' {
@@ -90,8 +98,22 @@ export interface DataTableProps<T> {
    * Client mode downloads the filtered + sorted rows of the visible columns.
    * Server mode calls `onServerExport` (the button is hidden without it).
    */
-  exportCsv?: false | { filename: string; onServerExport?: (state: DataTableState) => void };
+  exportCsv?:
+    | false
+    | {
+        filename: string;
+        /** May return a promise: the button shows a spinner and `aria-busy` while it is pending. */
+        onServerExport?: (state: DataTableState) => void | Promise<unknown>;
+      };
   emptyMessage?: string;
   toolbarActions?: React.ReactNode;
   className?: string;
+  /** Keeps the header visible while the body scrolls (use with `maxHeight`). */
+  stickyHeader?: boolean;
+  /** Max height of the scroll container (CSS length). Default `32rem` when `stickyHeader`. */
+  maxHeight?: string;
+  /** Rendered inside `<tfoot>`: pass `<tr>` rows (e.g. a reference row). */
+  footer?: React.ReactNode;
+  /** Hides the pagination bar when everything fits in one page. */
+  hidePaginationWhenSinglePage?: boolean;
 }

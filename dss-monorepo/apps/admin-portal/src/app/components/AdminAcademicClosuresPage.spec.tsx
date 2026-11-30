@@ -160,15 +160,14 @@ describe('AdminAcademicClosuresPage', () => {
     expect(closuresQuery().get('page')).toBe('0');
   });
 
-  it('does not send a gestion that is not a number', async () => {
+  it('keeps only digits in the gestion filter', async () => {
     render(<AdminAcademicClosuresPage />);
     await screen.findByText('Periodo 2');
 
-    fireEvent.change(screen.getByLabelText('Filtrar por Gestión'), { target: { value: '20x6' } });
-    fireEvent.click(within(screen.getByRole('group', { name: 'Estado' })).getByRole('button', { name: 'CERRADO' }));
-
-    await waitFor(() => expect(closuresQuery().get('status')).toBe('CERRADO'));
-    expect(closuresQuery().has('gestion')).toBe(false);
+    const input = screen.getByLabelText('Filtrar por Gestión') as HTMLInputElement;
+    expect(input.getAttribute('inputmode')).toBe('numeric');
+    fireEvent.change(input, { target: { value: '20x6' } });
+    expect(input.value).toBe('206');
   });
 
   it('sorts on the server and pages through the closures', async () => {

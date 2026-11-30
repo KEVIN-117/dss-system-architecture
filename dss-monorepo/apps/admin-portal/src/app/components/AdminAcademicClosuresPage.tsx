@@ -45,7 +45,7 @@ import {
   type DwClosureCapabilities,
 } from '../data-access/dw-control';
 import type { TableColumn } from '../lib/table-types';
-import { useTableUrlState, type TableUrlStateOptions } from '../lib/use-table-url-state';
+import { useTableUrlState, type TableUrlStateOptions } from '@dss-monorepo/next-table-state';
 import { numericFilter, useServerTable } from '../lib/use-server-table';
 
 const STATUSES: ClosureStatus[] = [
@@ -330,7 +330,7 @@ export function AdminAcademicClosuresPage() {
       {
         id: 'gestion',
         accessorFn: (closure) => closure.gestion,
-        meta: { label: 'Gestión', mobile: 'title', filter: { type: 'text', placeholder: 'Ej. 2026' } },
+        meta: { label: 'Gestión', mobile: 'title', filter: { type: 'number', placeholder: 'Ej. 2026' } },
         cell: ({ row }) => (
           <>
             <span className="block font-medium">{row.original.gestion}</span>
@@ -341,7 +341,7 @@ export function AdminAcademicClosuresPage() {
       {
         id: 'periodo',
         accessorFn: (closure) => closure.periodo,
-        meta: { label: 'Periodo', mobile: 'meta', filter: { type: 'text', placeholder: 'Ej. 1' } },
+        meta: { label: 'Periodo', mobile: 'meta', filter: { type: 'number', placeholder: 'Ej. 1' } },
         cell: ({ row }) => periodLabel(row.original.periodo),
       },
       {
