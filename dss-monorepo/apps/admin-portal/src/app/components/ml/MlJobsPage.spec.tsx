@@ -65,12 +65,14 @@ describe('MlJobsPage', () => {
     expect(lastQuery().has('q')).toBe(false);
   });
 
-  it('has no sort buttons, search box or export: the order is fixed and the endpoint has no search', async () => {
+  it('shows the fixed newest-first order on Creado and has no search box or export', async () => {
     render(<MlJobsPage />);
     await screen.findByText('COURSE_FAILURE');
 
     expect(screen.queryByRole('button', { name: /^Trabajo/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Creado/ })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: /^Creado/ }).getAttribute('aria-sort')).toBe('descending');
+    fireEvent.click(screen.getByRole('button', { name: /^Creado/ }));
+    expect(screen.getByRole('columnheader', { name: /^Creado/ }).getAttribute('aria-sort')).toBe('descending');
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
     expect(screen.queryByLabelText('Tipo de job')).toBeNull();

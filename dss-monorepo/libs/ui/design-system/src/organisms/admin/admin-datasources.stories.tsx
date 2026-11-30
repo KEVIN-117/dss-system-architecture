@@ -49,3 +49,16 @@ export const LoadError: Story = {
     error: 'El BFF respondió con un error. Intenta nuevamente.',
   },
 };
+
+/** More than one page: paginated, filterable by column. Endpoints are shown masked. */
+export const ManyConnections: Story = {
+  args: {
+    datasources: Array.from({ length: 32 }, (_, i) => ({
+      id: `ds-${i}`,
+      name: `Conexión ${i + 1}`,
+      connectiontype: i % 3 === 0 ? 'XMLA' : 'MONDRIAN',
+      location: `jdbc:postgresql://postgres-dw:5432/dss_${i}?user=reader&password=secreto`,
+      schemaName: i % 4 === 0 ? null : `esquema-${i}.xml`,
+    })),
+  },
+};

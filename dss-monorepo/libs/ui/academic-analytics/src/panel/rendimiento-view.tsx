@@ -204,6 +204,7 @@ function MeasureTable({
       filename={`${view.slug}-por-${labelHeader.toLocaleLowerCase('es').replace(/\s+/g, '-')}`}
       empty="No hay datos para mostrar."
       search={Boolean(rank)}
+      hidePaginationWhenSinglePage={!rank}
     />
   );
 }

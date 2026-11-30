@@ -49,7 +49,7 @@ import {
   type LoadManagerHealth,
 } from '../data-access/load-manager';
 import type { TableColumn } from '../lib/table-types';
-import { useTableUrlState, type TableUrlStateOptions } from '../lib/use-table-url-state';
+import { useTableUrlState, type TableUrlStateOptions } from '@dss-monorepo/next-table-state';
 import { useServerTable } from '../lib/use-server-table';
 import { STATUS_META, dateLabel, durationLabel, relativeLabel } from './etl/etl-format';
 import { KpiCard, StatusPill, useNow } from './etl/EtlUi';

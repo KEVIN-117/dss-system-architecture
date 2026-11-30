@@ -13,7 +13,7 @@ import {
   type MlJobStatus,
 } from '../../data-access/ml-studio';
 import type { TableColumn } from '../../lib/table-types';
-import { useTableUrlState, type TableUrlStateOptions } from '../../lib/use-table-url-state';
+import { useTableUrlState, type TableUrlStateOptions } from '@dss-monorepo/next-table-state';
 import { useServerTable } from '../../lib/use-server-table';
 import { algorithmName, dateTime } from './model-charts';
 import { ErrorAlert, JOB_KIND_LABELS, JOB_STATUS_LABELS, JobStatusBadge, errorMessage, jobError } from './studio-ui';
@@ -106,8 +106,8 @@ export function MlJobsPage() {
       {
         id: 'createdAt',
         accessorFn: (job) => job.created_at,
-        enableSorting: false,
-        meta: { label: 'Creado', mobile: 'meta' },
+        // The service only answers newest first: the header shows the order but cannot change it.
+        meta: { label: 'Creado', mobile: 'meta', sortDirections: ['desc'] },
         cell: ({ row }) => <span className="text-muted-foreground">{dateTime(row.original.created_at)}</span>,
       },
       {

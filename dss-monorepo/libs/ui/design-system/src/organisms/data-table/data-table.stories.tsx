@@ -303,3 +303,85 @@ export const Mobile: Story = {
   args: { quickFilters },
   globals: { viewport: { value: 'mobile1', isRotated: false } },
 };
+
+interface ClosureRow {
+  id: string;
+  gestion: number;
+  periodo: number;
+  estudiantes: number;
+}
+const CLOSURES: ClosureRow[] = Array.from({ length: 24 }, (_, i) => ({
+  id: `c${i}`,
+  gestion: 2023 + Math.floor(i / 8),
+  periodo: (i % 2) + 1,
+  estudiantes: 800 + ((i * 137) % 400),
+}));
+const closureColumns: ColumnDef<ClosureRow>[] = [
+  {
+    id: 'gestion',
+    accessorKey: 'gestion',
+    meta: { label: 'Gestión', filter: { type: 'number' }, sortDirections: ['desc'] },
+  },
+  { id: 'periodo', accessorKey: 'periodo', meta: { label: 'Periodo', filter: { type: 'number' } } },
+  {
+    id: 'estudiantes',
+    accessorKey: 'estudiantes',
+    meta: { label: 'Estudiantes', align: 'right', searchable: false },
+  },
+];
+
+/** `filter: { type: 'number' }` keeps only digits; `sortDirections: ['desc']` fixes Gestión to descending. */
+export const NumericFilterAndSingleSort: Story = {
+  render: () => (
+    <DataTable<ClosureRow>
+      caption="Cierres académicos"
+      columns={closureColumns}
+      data={CLOSURES}
+      getRowId={(r) => r.id}
+      defaultState={{ sorting: [{ id: 'gestion', desc: true }] }}
+      search={{ placeholder: 'Buscar por gestión o periodo' }}
+    />
+  ),
+};
+
+/** `onServerExport` returns a promise: the button shows a spinner and `aria-busy` until it settles. */
+export const ExportBusyState: Story = {
+  render: () => (
+    <DataTable<ClosureRow>
+      mode="server"
+      caption="Cierres académicos"
+      columns={closureColumns}
+      data={CLOSURES.slice(0, 10)}
+      totalRows={CLOSURES.length}
+      getRowId={(r) => r.id}
+      exportCsv={{
+        filename: 'cierres',
+        onServerExport: () => new Promise((resolve) => setTimeout(resolve, 2000)),
+      }}
+    />
+  ),
+};
+
+/** Sticky header inside a bounded scroll area, a real `<tfoot>` and no pagination for a single page. */
+export const StickyHeaderFooter: Story = {
+  render: () => (
+    <DataTable<ClosureRow>
+      caption="Cierres académicos"
+      columns={closureColumns}
+      data={CLOSURES}
+      getRowId={(r) => r.id}
+      stickyHeader
+      maxHeight="16rem"
+      pageSizeOptions={[50]}
+      defaultState={{ pageSize: 50 }}
+      hidePaginationWhenSinglePage
+      footer={
+        <tr>
+          <td colSpan={3} className="px-3 py-2.5 text-sm">
+            Referencia: {CLOSURES.reduce((sum, r) => sum + r.estudiantes, 0)} estudiantes en total
+          </td>
+        </tr>
+      }
+    />
+  ),
+};

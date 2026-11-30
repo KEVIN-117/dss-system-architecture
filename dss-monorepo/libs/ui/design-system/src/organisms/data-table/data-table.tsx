@@ -19,6 +19,7 @@ import { EmptyState, StatusBanner } from '../../molecules/feedback';
 import {
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -109,6 +110,10 @@ export function DataTable<T>({
   emptyMessage = 'No hay registros para mostrar',
   toolbarActions,
   className,
+  stickyHeader = false,
+  maxHeight,
+  footer,
+  hidePaginationWhenSinglePage = false,
 }: DataTableProps<T>) {
   const server = mode === 'server';
   const { state, update } = useDataTableState({
@@ -119,6 +124,14 @@ export function DataTable<T>({
   });
   const [showFilterRow, setShowFilterRow] = React.useState(showColumnFilters);
   const defaultSort = defaultState?.sorting?.[0];
+  const [exporting, setExporting] = React.useState(false);
+  const mounted = React.useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const tableColumns = React.useMemo(
     () =>
@@ -156,6 +169,7 @@ export function DataTable<T>({
     globalFilterFn: globalFilterFn as FilterFn<T>,
     getColumnCanGlobalFilter: (column) =>
       column.getIsVisible() &&
+      column.columnDef.meta?.searchable !== false &&
       (column.accessorFn != null || column.columnDef.meta?.searchText != null),
     onColumnVisibilityChange: (updater) =>
       update({ columnVisibility: resolveUpdater(updater, state.columnVisibility) }, false),
@@ -259,7 +273,14 @@ export function DataTable<T>({
   const handleExport = () => {
     if (!exportCsv) return;
     if (server) {
-      exportCsv.onServerExport?.(state);
+      const result = exportCsv.onServerExport?.(state);
+      if (result && typeof (result as Promise<unknown>).then === 'function') {
+        setExporting(true);
+        const done = () => {
+          if (mounted.current) setExporting(false);
+        };
+        (result as Promise<unknown>).then(done, done);
+      }
       return;
     }
     const csvColumns: CsvColumn<Row<T>>[] = visibleColumns
@@ -376,17 +397,26 @@ export function DataTable<T>({
           update({ columnVisibility: { ...state.columnVisibility, [columnId]: visible } }, false)
         }
         onExport={canExport ? handleExport : undefined}
+        exporting={exporting}
         actions={toolbarActions}
       />
       <ActiveFilters tags={tags} onClearAll={clearAll} />
       <DataTableHighlightContext.Provider value={highlight}>
-        <div className="overflow-x-auto">
+        <div
+          className={stickyHeader ? 'overflow-auto' : 'overflow-x-auto'}
+          style={stickyHeader ? { maxHeight: maxHeight ?? '32rem' } : undefined}
+        >
           <table
             aria-busy={loading || undefined}
             className="w-full caption-bottom text-sm"
           >
             <caption className="sr-only">{caption}</caption>
-            <TableHeader className="border-border bg-muted/40">
+            <TableHeader
+              className={cn(
+                'border-border bg-muted/40',
+                stickyHeader && 'sticky top-0 z-10 bg-muted shadow-[0_1px_0_0_var(--border)]',
+              )}
+            >
               <TableRow className="border-border max-sm:hidden hover:bg-transparent">
                 {table.getHeaderGroups()[0]?.headers.map((header) => {
                   const column = header.column;
@@ -409,7 +439,14 @@ export function DataTable<T>({
                           direction={direction}
                           align={meta?.align}
                           onToggle={() =>
-                            update({ sorting: nextSorting(state.sorting, column.id, defaultSort) })
+                            update({
+                              sorting: nextSorting(
+                                state.sorting,
+                                column.id,
+                                defaultSort,
+                                meta?.sortDirections,
+                              ),
+                            })
                           }
                         />
                       ) : meta?.label ? (
@@ -432,10 +469,11 @@ export function DataTable<T>({
             >
               {body}
             </TableBody>
+            {footer && !error ? <TableFooter>{footer}</TableFooter> : null}
           </table>
         </div>
       </DataTableHighlightContext.Provider>
-      {error ? null : (
+      {error || (hidePaginationWhenSinglePage && pageCount <= 1) ? null : (
         <DataTablePagination
           pageIndex={pageIndex}
           pageSize={state.pageSize}

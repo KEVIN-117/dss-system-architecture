@@ -10,6 +10,7 @@ module.exports = {
     '@dss-monorepo/charts',
     '@dss-monorepo/design-system',
     '@dss-monorepo/list-query',
+    '@dss-monorepo/next-table-state',
     '@dss-monorepo/rbac',
   ],
   webpack(config) {

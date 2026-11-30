@@ -26,7 +26,7 @@ import {
   type IamPermission,
 } from '../data-access/iam-access';
 import type { TableColumn } from '../lib/table-types';
-import { useTableUrlState } from '../lib/use-table-url-state';
+import { useTableUrlState } from '@dss-monorepo/next-table-state';
 import { DeleteInUseDialog } from './DeleteInUseDialog';
 
 /**
