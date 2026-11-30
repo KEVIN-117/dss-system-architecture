@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.19.0...admin-portal-v1.20.0) (2026-11-30)
+
+
+### Features
+
+* **admin-portal:** Tablas pequeñas de admin-portal (IAM y ML) en modo cliente ([#530](https://github.com/KEVIN-117/dss-system-architecture/issues/530)) ([c30beff](https://github.com/KEVIN-117/dss-system-architecture/commit/c30beffe9aac10fc5d241ac0e5c02af2f4ac6c6f))
+
 ## [1.19.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.18.0...admin-portal-v1.19.0) (2026-11-30)
 
 
