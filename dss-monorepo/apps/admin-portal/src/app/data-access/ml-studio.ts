@@ -260,7 +260,7 @@ export async function listMlJobs(filters: { kind?: MlJobKind; status?: MlJobStat
 }
 
 /**
- * One page of jobs for the server-mode table (TBL-104): `page`, `size` and the `kind` and `status` filters. The
+ * One page of jobs for the server-mode table (TBL-104): `page`, `size`, `q`, and the `kind`, `status`, `submitted_by` and `created_from`/`created_to` filters. The
  * order is fixed (newest first), so `sort` is only ever `createdAt,desc`.
  */
 export function queryMlJobs(query: Partial<ListQuery>, signal?: AbortSignal): Promise<Page<MlJob>> {

@@ -58,6 +58,14 @@ describe('ML Studio connector (PRED-106)', () => {
     await expect(listMlJobs(URL_BASE, TOKEN, { kind: 'EXTRACT_DATASET', status: 'QUEUED', limit: 20, offset: 20 }, { fetcher: jobs }))
       .resolves.toEqual({ items: [job], total: 41, limit: 20, offset: 20 });
     expect(call(jobs)[0].toString()).toBe(`${URL_BASE}/v1/jobs?kind=EXTRACT_DATASET&status=QUEUED&limit=20&offset=20`);
+    const filtered = fetcherReturning({ items: [job], total: 1, limit: 50, offset: 0 });
+    await expect(listMlJobs(URL_BASE, TOKEN, {
+      q: 'dropout', submittedBy: 'ana', createdFrom: '2026-01-01T04:00:00.000Z', createdTo: '2026-01-02T04:00:00.000Z',
+    }, { fetcher: filtered })).resolves.toBeDefined();
+    expect(call(filtered)[0].toString()).toBe(
+      `${URL_BASE}/v1/jobs?q=dropout&submitted_by=ana&created_from=2026-01-01T04%3A00%3A00.000Z&created_to=2026-01-02T04%3A00%3A00.000Z`);
+    await expect(listMlJobs(URL_BASE, TOKEN, { createdFrom: 'nope' }, { fetcher: jobs })).rejects.toBeInstanceOf(MlRequestValidationError);
+    await expect(listMlJobs(URL_BASE, TOKEN, { q: 'x'.repeat(121) }, { fetcher: jobs })).rejects.toBeInstanceOf(MlRequestValidationError);
     await expect(listMlJobs(URL_BASE, TOKEN, { limit: 500 }, { fetcher: jobs })).rejects.toBeInstanceOf(MlRequestValidationError);
     await expect(listMlJobs(URL_BASE, TOKEN, { offset: -1 }, { fetcher: jobs })).rejects.toBeInstanceOf(MlRequestValidationError);
     await expect(listMlJobs(URL_BASE, TOKEN, { offset: 25001 }, { fetcher: jobs })).rejects.toBeInstanceOf(MlRequestValidationError);

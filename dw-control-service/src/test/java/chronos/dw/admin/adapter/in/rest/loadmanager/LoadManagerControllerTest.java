@@ -188,6 +188,46 @@ class LoadManagerControllerTest {
     }
 
     @Test
+    void launchesParseTheRequestedDateRange() throws Exception {
+        mockMvc.perform(get("/api/v1/etl/launches")
+                        .param("requestedFrom", "2026-01-01T04:00:00Z")
+                        .param("requestedTo", "2026-01-02T04:00:00Z"))
+                .andExpect(status().isOk());
+
+        assertThat(launchCriteria.get(0).requestedFrom()).isEqualTo(Instant.parse("2026-01-01T04:00:00Z"));
+        assertThat(launchCriteria.get(0).requestedTo()).isEqualTo(Instant.parse("2026-01-02T04:00:00Z"));
+    }
+
+    @Test
+    void launchesAcceptASingleDateBound() throws Exception {
+        mockMvc.perform(get("/api/v1/etl/launches").param("requestedFrom", "2026-01-01T04:00:00Z"))
+                .andExpect(status().isOk());
+
+        assertThat(launchCriteria.get(0).requestedFrom()).isEqualTo(Instant.parse("2026-01-01T04:00:00Z"));
+        assertThat(launchCriteria.get(0).requestedTo()).isNull();
+    }
+
+    @Test
+    void invalidOrInvertedLaunchDateRangeIsABadRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/etl/launches").param("requestedFrom", "not-a-date"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+        mockMvc.perform(get("/api/v1/etl/launches").param("requestedTo", "2026-13-45T00:00:00Z"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/etl/launches")
+                        .param("requestedFrom", "2026-01-02T04:00:00Z")
+                        .param("requestedTo", "2026-01-01T04:00:00Z"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+        mockMvc.perform(get("/api/v1/etl/launches")
+                        .param("requestedFrom", "2026-01-01T04:00:00Z")
+                        .param("requestedTo", "2026-01-01T04:00:00Z"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(launchCriteria).isEmpty();
+    }
+
+    @Test
     void rejectedLaunchSortIsABadRequestAndNeverReachesTheUseCase() throws Exception {
         for (String invalid : List.of("hopExecutionId,asc", "status,up", "status,asc,desc", "status;--,asc")) {
             mockMvc.perform(get("/api/v1/etl/launches").param("sort", invalid))

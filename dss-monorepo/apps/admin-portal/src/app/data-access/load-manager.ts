@@ -233,7 +233,7 @@ export function listEtlLaunches(
   return request(`${ETL_URL}/launches?${params}`, {}, signal);
 }
 
-/** One page of launches for the server-mode table (TBL-104): `page`, `size`, `sort` and `processCode`, `status`, `trigger`. */
+/** One page of launches for the server-mode table (TBL-104): `page`, `size`, `sort`, `processCode`, `status`, `trigger` and the `requestedFrom`/`requestedTo` range. */
 export function queryEtlLaunches(
   query: Partial<ListQuery>,
   signal?: AbortSignal,

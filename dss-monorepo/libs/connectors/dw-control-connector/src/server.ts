@@ -966,6 +966,10 @@ export interface LaunchListQuery {
   status?: EtlLaunchStatus;
   trigger?: EtlLaunchTrigger;
   scheduleId?: number;
+  /** ISO-8601 instant, inclusive. */
+  requestedFrom?: string;
+  /** ISO-8601 instant, exclusive. */
+  requestedTo?: string;
   sort?: ReadonlyArray<SortCriterion>;
   page?: number;
   size?: number;
@@ -1055,6 +1059,8 @@ export function listEtlLaunches(
     throw invalidRequest('Invalid launch trigger filter');
   if (query.scheduleId !== undefined && !positiveInteger(query.scheduleId))
     throw invalidRequest('Invalid schedule filter');
+  for (const bound of [query.requestedFrom, query.requestedTo])
+    if (bound !== undefined && Number.isNaN(Date.parse(bound))) throw invalidRequest('Invalid launch date filter');
   return getPage(config, '/api/v1/etl/launches', query, parseLaunch, signal);
 }
 

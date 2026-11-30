@@ -95,7 +95,15 @@ export async function listMlJobs(serviceUrl: string, accessToken: string, query:
   if (query.studyId !== undefined && !/^[0-9a-f]{32}$/.test(query.studyId)) invalid('studyId must be 32 hex characters');
   if (query.limit !== undefined && (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > 200)) invalid('limit must be between 1 and 200');
   if (query.offset !== undefined && (!Number.isInteger(query.offset) || query.offset < 0 || query.offset > 25000)) invalid('offset must be between 0 and 25000');
-  const path = `/v1/jobs${queryString({ kind: query.kind, status: query.status, study_id: query.studyId, limit: query.limit, offset: query.offset })}`;
+  if (query.q !== undefined && query.q.length > 120) invalid('q must be at most 120 characters');
+  if (query.submittedBy !== undefined && query.submittedBy.length > 255) invalid('submittedBy must be at most 255 characters');
+  for (const bound of [query.createdFrom, query.createdTo]) {
+    if (bound !== undefined && Number.isNaN(Date.parse(bound))) invalid('createdFrom and createdTo must be ISO-8601 datetimes');
+  }
+  const path = `/v1/jobs${queryString({
+    kind: query.kind, status: query.status, study_id: query.studyId, q: query.q, submitted_by: query.submittedBy,
+    created_from: query.createdFrom, created_to: query.createdTo, limit: query.limit, offset: query.offset,
+  })}`;
   const response = await requestJson(serviceUrl, path, accessToken, { method: 'GET' }, options);
   if (!isRecord(response) || !Array.isArray(response.items)
     || ![response.total, response.limit, response.offset].every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0)) {

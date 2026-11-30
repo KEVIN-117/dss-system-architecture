@@ -284,6 +284,38 @@ describe('AdminLoadManagerPage', () => {
       expect(lastQuery().get('page')).toBe('0');
     });
 
+    it('filters by the request date range as local day boundaries with the last day included', async () => {
+      capabilities(false);
+      api.queryEtlLaunches.mockResolvedValue(launchPage(launches));
+      render(<AdminLoadManagerPage />);
+      await screen.findByText('Hop no responde');
+
+      fireEvent.change(screen.getByLabelText('Filtrar por Solicitado: desde'), { target: { value: '2026-11-01' } });
+      await waitFor(() => expect(lastQuery().get('requestedFrom')).toBe(new Date(2026, 10, 1).toISOString()));
+      fireEvent.change(screen.getByLabelText('Filtrar por Solicitado: hasta'), { target: { value: '2026-11-20' } });
+
+      await waitFor(() => expect(lastQuery().get('requestedTo')).toBe(new Date(2026, 10, 21).toISOString()));
+      expect(lastQuery().get('requestedFrom')).toBe(new Date(2026, 10, 1).toISOString());
+      expect(lastQuery().has('requestedAt')).toBe(false);
+      expect(lastQuery().get('page')).toBe('0');
+    });
+
+    it('keeps the request date range in the URL so a reload asks for the same page', async () => {
+      capabilities(false);
+      api.queryEtlLaunches.mockResolvedValue(launchPage(launches));
+      const first = render(<AdminLoadManagerPage />);
+      await screen.findByText('Hop no responde');
+      fireEvent.change(screen.getByLabelText('Filtrar por Solicitado: desde'), { target: { value: '2026-11-01' } });
+      await waitFor(() => expect(lastQuery().get('requestedFrom')).not.toBeNull());
+      first.unmount();
+      api.queryEtlLaunches.mockClear();
+
+      render(<AdminLoadManagerPage />);
+
+      await waitFor(() => expect(api.queryEtlLaunches).toHaveBeenCalled());
+      expect(lastQuery().get('requestedFrom')).toBe(new Date(2026, 10, 1).toISOString());
+    });
+
     it('sorts and pages on the server, and has no search box or export', async () => {
       capabilities(false);
       api.queryEtlLaunches.mockResolvedValue(launchPage(launches, 25));

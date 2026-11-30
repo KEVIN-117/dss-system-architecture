@@ -21,8 +21,10 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -80,7 +82,10 @@ public class LoadManagerController {
                     + "Parámetro repetible sort=campo,asc|desc (máximo 3, sin repetir campo); campos permitidos: "
                     + "requestedAt, startedAt, finishedAt, status, processCode, trigger. Las fechas nulas van al "
                     + "final en ambos sentidos y el id del lanzamiento desempata siempre. Un campo, dirección o "
-                    + "formato no permitido responde 400 BAD_REQUEST.")
+                    + "formato no permitido responde 400 BAD_REQUEST. Filtro opcional por fecha de solicitud: "
+                    + "requestedFrom (inclusivo) y requestedTo (exclusivo), instantes ISO-8601 como "
+                    + "2026-01-01T04:00:00Z; un valor inválido o requestedFrom >= requestedTo responde 400 "
+                    + "BAD_REQUEST.")
     @Parameter(
             name = "sort",
             in = ParameterIn.QUERY,
@@ -92,11 +97,17 @@ public class LoadManagerController {
             @RequestParam(required = false) EtlLaunchStatus status,
             @RequestParam(required = false) EtlLaunchTrigger trigger,
             @RequestParam(required = false) @Positive Long scheduleId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant requestedFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant requestedTo,
             @RequestParam(defaultValue = "0") @Min(0) Integer page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size,
             HttpServletRequest request) {
+        if (requestedFrom != null && requestedTo != null && !requestedFrom.isBefore(requestedTo)) {
+            throw new IllegalArgumentException("requestedFrom debe ser anterior a requestedTo.");
+        }
         var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), EtlLaunchSortField.class);
-        var criteria = new EtlLaunchSearchCriteria(processCode, status, trigger, scheduleId, sort);
+        var criteria =
+                new EtlLaunchSearchCriteria(processCode, status, trigger, scheduleId, requestedFrom, requestedTo, sort);
         return EtlLaunchPageResponse.from(queries.launches(criteria, page, size));
     }
 

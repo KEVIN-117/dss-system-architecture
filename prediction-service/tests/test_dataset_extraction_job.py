@@ -40,7 +40,7 @@ def record(job_id: str, kind: str = JobKind.TRAIN.value, status: JobStatus = Job
     return TrainingJobRecord(
         job_id=job_id, dataset_ref=extra.pop("dataset_ref", "fixture:pred003_synthetic-v1"),
         algorithm="random_forest" if kind == JobKind.TRAIN.value else "", status=status,
-        created_at=created_at, started_at=None, finished_at=None, submitted_by="operator-1",
+        created_at=created_at, started_at=None, finished_at=None, submitted_by=extra.pop("submitted_by", "operator-1"),
         model_candidate=None, error=None, idempotency_key=f"key-{job_id}", config=extra.pop("config", {}),
         dataset_version="v1", dependency_versions={}, job_kind=kind, **extra,
     )

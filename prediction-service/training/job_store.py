@@ -254,12 +254,42 @@ class JobStore:
             return f"json_extract(config, '$.study_id') = {self._ph}"
         return f"config->>'study_id' = {self._ph}"
 
+    @staticmethod
+    def _like_pattern(text: str) -> str:
+        """Contains-pattern with the LIKE wildcards of user input escaped (escape character: backslash)."""
+        escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return f"%{escaped}%"
+
+    def _like(self, expression: str) -> str:
+        # Postgres ILIKE is case-insensitive; SQLite LIKE only folds ASCII letters (acceptable for these fields).
+        operator = "LIKE" if self._sqlite else "ILIKE"
+        return f"{expression} {operator} {self._ph} ESCAPE '\\'"
+
+    def _subject_clause(self) -> str:
+        """What the UI shows as the job subject: dataset, algorithm and the task/cadence params (not all params)."""
+        if self._sqlite:
+            task, cadence = "json_extract(params, '$.task_code')", "json_extract(params, '$.cadence')"
+        else:
+            task, cadence = "params->>'task_code'", "params->>'cadence'"
+        return "(" + " OR ".join(self._like(column) for column in ("dataset_ref", "algorithm", task, cadence)) + ")"
+
+    def _instant_arg(self, value: datetime) -> Any:
+        """Bound for ``created_at``: a timestamptz on Postgres, the stored UTC ISO text on SQLite."""
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        value = value.astimezone(timezone.utc)
+        return value.isoformat() if self._sqlite else value
+
     def list_page(self, job_kind: str | None = None, status: str | None = None, study_id: str | None = None,
-                  limit: int = 50, offset: int = 0) -> tuple[list[TrainingJobRecord], int]:
+                  limit: int = 50, offset: int = 0, q: str | None = None, submitted_by: str | None = None,
+                  created_from: datetime | None = None, created_to: datetime | None = None,
+                  ) -> tuple[list[TrainingJobRecord], int]:
         """One page of jobs of every operator (newest first) plus the total with the same filters.
 
-        The ``study_id`` filter is applied in SQL so jobs older than any fixed
-        window are never lost. Ties on ``created_at`` break on ``job_id``.
+        The filters are applied in SQL (so jobs older than any fixed window are never lost), combined with AND,
+        and the total uses the same WHERE. ``q`` and ``submitted_by`` are case-insensitive "contains" matches with
+        LIKE wildcards escaped; ``created_from`` is inclusive and ``created_to`` exclusive. SQLite compares the
+        stored UTC ISO text, which the application always writes in UTC. Ties on ``created_at`` break on ``job_id``.
         """
         clauses: list[str] = []
         args: list[Any] = []
@@ -272,6 +302,18 @@ class JobStore:
         if study_id:
             clauses.append(self._study_clause())
             args.append(study_id)
+        if q:
+            clauses.append(self._subject_clause())
+            args.extend([self._like_pattern(q)] * 4)
+        if submitted_by:
+            clauses.append(self._like("submitted_by"))
+            args.append(self._like_pattern(submitted_by))
+        if created_from is not None:
+            clauses.append(f"created_at >= {self._ph}")
+            args.append(self._instant_arg(created_from))
+        if created_to is not None:
+            clauses.append(f"created_at < {self._ph}")
+            args.append(self._instant_arg(created_to))
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         limit = max(1, min(int(limit), 200))
         offset = max(0, int(offset))
@@ -283,9 +325,12 @@ class JobStore:
         return [self._record(r) for r in rows], int(total["n"])
 
     def list_recent(self, job_kind: str | None = None, status: str | None = None, limit: int = 50,
-                    study_id: str | None = None, offset: int = 0) -> list[TrainingJobRecord]:
+                    study_id: str | None = None, offset: int = 0, q: str | None = None,
+                    submitted_by: str | None = None, created_from: datetime | None = None,
+                    created_to: datetime | None = None) -> list[TrainingJobRecord]:
         """Jobs of every operator, newest first (page without the total)."""
-        return self.list_page(job_kind, status, study_id, limit, offset)[0]
+        return self.list_page(job_kind, status, study_id, limit, offset, q, submitted_by,
+                              created_from, created_to)[0]
 
     def pending_outbox(self,limit=100):
         with self._connect() as c:

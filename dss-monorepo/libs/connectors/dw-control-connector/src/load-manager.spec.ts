@@ -117,6 +117,7 @@ describe('dw-control connector: Load Manager', () => {
     expect(() =>
       listEtlLaunches(config, { status: 'DONE' as never }),
     ).toThrow();
+    expect(() => listEtlLaunches(config, { requestedFrom: 'nope' })).toThrow();
     expect(() =>
       createEtlSchedule(config, {
         processCode: 'CATALOG_SYNC',

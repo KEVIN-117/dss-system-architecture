@@ -36,6 +36,14 @@ export interface MlJobListQuery {
   kind?: MlJobKind;
   status?: TrainingJobStatus;
   studyId?: string;
+  /** Subject search (dataset, algorithm, task, cadence), contains, max 120 characters. */
+  q?: string;
+  /** Operator, contains, max 255 characters. */
+  submittedBy?: string;
+  /** ISO-8601 datetime with offset, inclusive. */
+  createdFrom?: string;
+  /** ISO-8601 datetime with offset, exclusive. */
+  createdTo?: string;
   limit?: number;
   /** Rows to skip (0 to 25000), for paging. */
   offset?: number;

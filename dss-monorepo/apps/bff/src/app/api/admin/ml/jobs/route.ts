@@ -18,6 +18,10 @@ export async function GET(request: Request): Promise<Response> {
     kind: filters['kind'] as MlJobListQuery['kind'],
     status: filters['status'] as MlJobListQuery['status'],
     studyId: filters['study_id'],
+    q: query.q,
+    submittedBy: filters['submitted_by'],
+    createdFrom: filters['created_from'],
+    createdTo: filters['created_to'],
     limit: query.size,
     offset: query.page * query.size,
   };

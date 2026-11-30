@@ -388,6 +388,8 @@ paths:
         - { name: status, in: query, schema: { type: string, enum: [QUEUED, SUBMITTED, RUNNING, SUCCEEDED, FAILED, STOPPED, SKIPPED, SUBMIT_FAILED] } }
         - { name: trigger, in: query, schema: { type: string, enum: [MANUAL, SCHEDULED] } }
         - { name: scheduleId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: requestedFrom, in: query, description: 'Instante ISO-8601, inclusivo.', schema: { type: string, format: date-time } }
+        - { name: requestedTo, in: query, description: 'Instante ISO-8601, exclusivo.', schema: { type: string, format: date-time } }
         - { name: page, in: query, schema: { type: integer, minimum: 0 } }
         - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
       responses:

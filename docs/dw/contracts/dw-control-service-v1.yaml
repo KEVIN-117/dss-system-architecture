@@ -327,6 +327,14 @@ paths:
         - name: scheduleId
           in: query
           schema: { type: integer, format: int64, minimum: 1 }
+        - name: requestedFrom
+          in: query
+          description: Instante ISO-8601 (p. ej. 2026-01-01T04:00:00Z). Inclusivo. Un valor inválido, o requestedFrom >= requestedTo, responde 400.
+          schema: { type: string, format: date-time }
+        - name: requestedTo
+          in: query
+          description: Instante ISO-8601. Exclusivo.
+          schema: { type: string, format: date-time }
         - name: sort
           in: query
           style: form
