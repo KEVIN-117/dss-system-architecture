@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Sequence
 from uuid import uuid4
 
 import access_policy
@@ -94,7 +94,10 @@ class PopulationPublicationService:
             raise InferenceFailure("IDEMPOTENCY_CONFLICT", 409, "Idempotency-Key was already used for a different publication request.") from exc
 
     def current(self, access_token: str, program_ref: str, closure_id: str, limit: int = 100, offset: int = 0,
-                event_type: str = "program_dropout") -> dict[str, Any]:
+                event_type: str = "program_dropout", sort: Sequence[tuple[str, str]] | None = None,
+                q: str | None = None, predicted_classes: Sequence[str] | None = None,
+                program_refs: Sequence[str] | None = None) -> dict[str, Any]:
+        # Authorization is always on the requested program; the filters only narrow its rows.
         principal = self.identity.authenticate(access_token)
         event_code = _population_event_code(event_type)
         context = self.data.resolve_context(program_ref, closure_id)
@@ -102,17 +105,22 @@ class PopulationPublicationService:
         batch = self.store.current(program_ref, context.cut_id, event_code)
         if not batch:
             return {"publication": None}
-        publication = self.store.get(batch["batch_id"], include_results=True, limit=limit, offset=offset)
+        publication = self.store.get(batch["batch_id"], include_results=True, limit=limit, offset=offset,
+                                     sort=sort, q=q, predicted_classes=predicted_classes, program_refs=program_refs)
         return {"publication": _public_batch(publication)}
 
-    def get_batch(self, access_token: str, batch_id: str, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    def get_batch(self, access_token: str, batch_id: str, limit: int = 100, offset: int = 0,
+                  sort: Sequence[tuple[str, str]] | None = None, q: str | None = None,
+                  predicted_classes: Sequence[str] | None = None,
+                  program_refs: Sequence[str] | None = None) -> dict[str, Any]:
         principal = self.identity.authenticate(access_token)
         batch = self.store.get(batch_id)
         if not batch:
             raise InferenceFailure("RESOURCE_NOT_FOUND", 404, "Prediction batch was not found.")
         context = self.data.resolve_context(batch["program_ref"], str(batch["closure_id"]))
         self.policy.authorize(principal, context)
-        return _public_batch(self.store.get(batch_id, include_results=True, limit=limit, offset=offset) or batch)
+        return _public_batch(self.store.get(batch_id, include_results=True, limit=limit, offset=offset, sort=sort, q=q,
+                                            predicted_classes=predicted_classes, program_refs=program_refs) or batch)
 
 
 def _population_event_code(event_type: str) -> str:

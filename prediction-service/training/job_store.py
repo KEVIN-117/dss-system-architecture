@@ -248,8 +248,19 @@ class JobStore:
         record = self.get(job_id)
         return record is not None and record.status == JobStatus.CANCELLED
 
-    def list_recent(self, job_kind: str | None = None, status: str | None = None, limit: int = 50) -> list[TrainingJobRecord]:
-        """Jobs of every operator, newest first, for the admin portal job list."""
+    def _study_clause(self) -> str:
+        # `config` is JSONB on Postgres and a JSON TEXT column on SQLite.
+        if self._sqlite:
+            return f"json_extract(config, '$.study_id') = {self._ph}"
+        return f"config->>'study_id' = {self._ph}"
+
+    def list_page(self, job_kind: str | None = None, status: str | None = None, study_id: str | None = None,
+                  limit: int = 50, offset: int = 0) -> tuple[list[TrainingJobRecord], int]:
+        """One page of jobs of every operator (newest first) plus the total with the same filters.
+
+        The ``study_id`` filter is applied in SQL so jobs older than any fixed
+        window are never lost. Ties on ``created_at`` break on ``job_id``.
+        """
         clauses: list[str] = []
         args: list[Any] = []
         if job_kind:
@@ -258,11 +269,23 @@ class JobStore:
         if status:
             clauses.append(f"status={self._ph}")
             args.append(status)
+        if study_id:
+            clauses.append(self._study_clause())
+            args.append(study_id)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
         with self._connect() as c:
-            rows = c.execute(f"SELECT * FROM {self._table}{where} ORDER BY created_at DESC LIMIT {limit}", args).fetchall()
-        return [self._record(r) for r in rows]
+            total = c.execute(f"SELECT COUNT(*) AS n FROM {self._table}{where}", args).fetchone()
+            rows = c.execute(
+                f"SELECT * FROM {self._table}{where} ORDER BY created_at DESC, job_id ASC LIMIT {limit} OFFSET {offset}",
+                args).fetchall()
+        return [self._record(r) for r in rows], int(total["n"])
+
+    def list_recent(self, job_kind: str | None = None, status: str | None = None, limit: int = 50,
+                    study_id: str | None = None, offset: int = 0) -> list[TrainingJobRecord]:
+        """Jobs of every operator, newest first (page without the total)."""
+        return self.list_page(job_kind, status, study_id, limit, offset)[0]
 
     def pending_outbox(self,limit=100):
         with self._connect() as c:

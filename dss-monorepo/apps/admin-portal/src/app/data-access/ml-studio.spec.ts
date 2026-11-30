@@ -27,13 +27,14 @@ function call(fetchMock: ReturnType<typeof vi.fn>, index = 0): [string, RequestI
 
 describe('ML Studio data access (PRED-107)', () => {
   it('lists jobs with filters through the BFF ML routes and the session cookie', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(respond(200, []));
+    const page = { items: [{ job_id: 'j-1', status: 'QUEUED' }], page: 0, size: 20, totalElements: 1, totalPages: 1 };
+    const fetchMock = vi.fn().mockResolvedValue(respond(200, page));
     vi.stubGlobal('fetch', fetchMock);
 
-    await listMlJobs({ kind: 'TRAIN', studyId: 'study-1', limit: 20 });
+    await expect(listMlJobs({ kind: 'TRAIN', studyId: 'study-1', limit: 20 })).resolves.toEqual(page.items);
 
     const [url, init] = call(fetchMock);
-    expect(url).toContain('/api/admin/ml/jobs?kind=TRAIN&study_id=study-1&limit=20');
+    expect(url).toContain('/api/admin/ml/jobs?kind=TRAIN&study_id=study-1&size=20');
     expect(init.credentials).toBe('include');
     expect(init.cache).toBe('no-store');
   });

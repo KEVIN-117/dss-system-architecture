@@ -243,8 +243,19 @@ export function listMlTasks(): Promise<MlTask[]> {
   return request<MlTask[]>('/tasks');
 }
 
-export function listMlJobs(filters: { kind?: MlJobKind; status?: MlJobStatus; studyId?: string; limit?: number } = {}): Promise<MlJob[]> {
-  return request<MlJob[]>(`/jobs${query({ kind: filters.kind, status: filters.status, study_id: filters.studyId, limit: filters.limit })}`);
+/** Page envelope of `GET /api/admin/ml/jobs` (shared list contract). */
+interface MlJobsPage {
+  items: MlJob[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+/** First page of jobs (`limit` is the page size, 1 to 200); callers still receive the plain list. */
+export async function listMlJobs(filters: { kind?: MlJobKind; status?: MlJobStatus; studyId?: string; limit?: number } = {}): Promise<MlJob[]> {
+  const page = await request<MlJobsPage>(`/jobs${query({ kind: filters.kind, status: filters.status, study_id: filters.studyId, size: filters.limit })}`);
+  return page.items;
 }
 
 export function getMlJob(jobId: string): Promise<MlJob> {

@@ -41,7 +41,7 @@ def record(job_id: str, kind: str = JobKind.TRAIN.value, status: JobStatus = Job
         job_id=job_id, dataset_ref=extra.pop("dataset_ref", "fixture:pred003_synthetic-v1"),
         algorithm="random_forest" if kind == JobKind.TRAIN.value else "", status=status,
         created_at=created_at, started_at=None, finished_at=None, submitted_by="operator-1",
-        model_candidate=None, error=None, idempotency_key=f"key-{job_id}", config={},
+        model_candidate=None, error=None, idempotency_key=f"key-{job_id}", config=extra.pop("config", {}),
         dataset_version="v1", dependency_versions={}, job_kind=kind, **extra,
     )
 
@@ -196,6 +196,38 @@ class JobStoreKindTests(unittest.TestCase):
         self.assertEqual([j.job_id for j in self.store.list_recent(status="CANCELLED")], ["a"])
         self.assertEqual(len(self.store.list_recent(limit=1)), 1)
 
+    def test_list_page_filters_study_in_sql_beyond_any_window(self) -> None:
+        # The study's job is older than 250 newer jobs of other studies.
+        self.store.create(record("old-study", config={"study_id": "a" * 32}, created_at="2025-01-01T00:00:00+00:00"))
+        for i in range(250):
+            self.store.create(record(f"n{i:03d}", config={"study_id": "b" * 32},
+                                     created_at=f"2026-01-01T00:{i // 60:02d}:{i % 60:02d}+00:00"))
+        items, total = self.store.list_page(study_id="a" * 32)
+        self.assertEqual(([j.job_id for j in items], total), (["old-study"], 1))
+        items, total = self.store.list_page(study_id="b" * 32, limit=200)
+        self.assertEqual((len(items), total), (200, 250))
+        self.assertEqual(self.store.list_page(study_id="c" * 32), ([], 0))
+
+    def test_list_page_offset_total_and_combined_filters(self) -> None:
+        study = {"study_id": "a" * 32}
+        for i in range(5):
+            self.store.create(record(f"t{i}", config=study, created_at=f"2026-01-0{i + 1}T00:00:00+00:00"))
+        self.store.create(record("x", JobKind.EXTRACT_DATASET.value, config=study, created_at="2026-02-01T00:00:00+00:00"))
+        self.store.create(record("other", created_at="2026-03-01T00:00:00+00:00"))
+        self.store.cancel("t0")
+        items, total = self.store.list_page(limit=2, offset=2)
+        self.assertEqual(([j.job_id for j in items], total), (["t4", "t3"], 7))
+        items, total = self.store.list_page(job_kind="TRAIN", study_id="a" * 32, limit=2, offset=3)
+        self.assertEqual(([j.job_id for j in items], total), (["t1", "t0"], 5))
+        items, total = self.store.list_page(job_kind="TRAIN", status="CANCELLED", study_id="a" * 32)
+        self.assertEqual(([j.job_id for j in items], total), (["t0"], 1))
+        self.assertEqual(self.store.list_page(offset=100), ([], 7))
+
+    def test_list_page_breaks_created_at_ties_by_job_id(self) -> None:
+        for job_id in ("b", "c", "a"):
+            self.store.create(record(job_id))
+        self.assertEqual([j.job_id for j in self.store.list_page()[0]], ["a", "b", "c"])
+
     def test_running_jobs_cancel_only_when_requested(self) -> None:
         self.store.create(record("r"))
         self.store.claim_attempt("r")
@@ -297,10 +329,15 @@ class ExtractionApiTests(unittest.TestCase):
         extraction = self._extract("extract-key-000005").json()
         training = self.operator.post("/v1/training-jobs", headers={"Idempotency-Key": "train-key-0000001"},
                                       json={"dataset_ref": "fixture:pred003_synthetic-v1", "algorithm": "xgboost"}).json()
-        listed = self.operator.get("/v1/jobs").json()
-        self.assertEqual({job["job_id"] for job in listed}, {extraction["job_id"], training["job_id"]})
-        self.assertEqual([j["job_id"] for j in self.operator.get("/v1/jobs?kind=EXTRACT_DATASET").json()],
+        page = self.operator.get("/v1/jobs").json()
+        self.assertEqual({job["job_id"] for job in page["items"]}, {extraction["job_id"], training["job_id"]})
+        self.assertEqual((page["total"], page["limit"], page["offset"]), (2, 50, 0))
+        self.assertEqual([j["job_id"] for j in self.operator.get("/v1/jobs?kind=EXTRACT_DATASET").json()["items"]],
                          [extraction["job_id"]])
+        paged = self.operator.get("/v1/jobs?limit=1&offset=1").json()
+        self.assertEqual((len(paged["items"]), paged["total"], paged["limit"], paged["offset"]), (1, 2, 1, 1))
+        self.assertEqual(self.operator.get("/v1/jobs?offset=-1").status_code, 422)
+        self.assertEqual(self.operator.get("/v1/jobs?offset=25001").status_code, 422)
         self.assertEqual(self.operator.get("/v1/jobs?kind=OTHER").status_code, 422)
         self.assertEqual(self.operator.get(f"/v1/jobs/{training['job_id']}").json()["job_kind"], "TRAIN")
         self.assertEqual(self.operator.get("/v1/jobs/not-a-uuid").status_code, 404)

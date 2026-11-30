@@ -40,6 +40,57 @@ const JSONScalar = new GraphQLScalarType({
 /** Student-level objectives with population publications: dropout, backlog (rezago) and GPA (PPA). */
 const PREDICTION_EVENT_TYPES = new Set(['program_dropout', 'student_backlog', 'student_gpa']);
 
+/** Result columns prediction-service sorts by (same allowlist and limits as its `sort` parameter). */
+const PREDICTION_RESULT_SORT_FIELDS = new Set(['event_probability', 'predicted_class', 'subject_ref', 'program_ref']);
+const PREDICTION_RESULT_MAX_SORTS = 3;
+const PREDICTION_RESULT_MAX_SEARCH = 64;
+const PREDICTION_RESULT_MAX_FILTER_VALUES = 50;
+const PREDICTION_CLASS_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
+const PREDICTION_PROGRAM_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+
+interface PredictionResultQueryArgs {
+  sort?: { field: string; direction?: 'ASC' | 'DESC' | null }[] | null;
+  q?: string | null;
+  predictedClass?: string[] | null;
+  resultProgramRef?: string[] | null;
+}
+
+function badInput(message: string): GraphQLError {
+  return new GraphQLError(message, { extensions: { code: 'BAD_USER_INPUT' } });
+}
+
+/** Validates the optional sort/search/filter arguments and returns the query parameters to forward. */
+function predictionResultParams(args: PredictionResultQueryArgs): [string, string][] {
+  const params: [string, string][] = [];
+  const sort = args.sort ?? [];
+  if (sort.length > PREDICTION_RESULT_MAX_SORTS) throw badInput(`At most ${PREDICTION_RESULT_MAX_SORTS} sort criteria are allowed`);
+  const seen = new Set<string>();
+  for (const item of sort) {
+    if (!PREDICTION_RESULT_SORT_FIELDS.has(item.field)) throw badInput('Unsupported sort field');
+    if (seen.has(item.field)) throw badInput('Sort fields must not repeat');
+    seen.add(item.field);
+    params.push(['sort', `${item.field},${item.direction === 'DESC' ? 'desc' : 'asc'}`]);
+  }
+  const q = args.q?.trim();
+  if (q) {
+    if (q.length > PREDICTION_RESULT_MAX_SEARCH) throw badInput(`Search text must have at most ${PREDICTION_RESULT_MAX_SEARCH} characters`);
+    params.push(['q', q]);
+  }
+  const lists: [string, string[] | null | undefined, RegExp][] = [
+    ['predicted_class', args.predictedClass, PREDICTION_CLASS_PATTERN],
+    ['result_program_ref', args.resultProgramRef, PREDICTION_PROGRAM_PATTERN],
+  ];
+  for (const [name, values, pattern] of lists) {
+    if (!values?.length) continue;
+    if (values.length > PREDICTION_RESULT_MAX_FILTER_VALUES) throw badInput('Too many filter values');
+    for (const value of values) {
+      if (!pattern.test(value)) throw badInput('Invalid filter value');
+      params.push([name, value]);
+    }
+  }
+  return params;
+}
+
 export const analyticsTypeDefs = `#graphql
   scalar JSON
   enum CubeFilterOperator { IN NOT_IN BETWEEN DESCENDANTS_OF RELATIVE }
@@ -80,9 +131,12 @@ export const analyticsTypeDefs = `#graphql
     totalRows: Int
     runtimeMs: Int
   }
+  """Publication JSON; with results it includes result_count (whole batch), filtered_count (after q and filters) and has_more."""
   type PredictionPublicationResult {
     publication: JSON
   }
+  """Sort of the publication results. field: event_probability, predicted_class, subject_ref or program_ref."""
+  input PredictionResultSortInput { field: String!, direction: SortDirection }
   """Latest forecast of a program (PRED-104): history, projection with 80/95 % bands, model and backtest. Null until one is generated."""
   type ProgramForecastResult {
     forecast: JSON
@@ -119,7 +173,17 @@ export const analyticsTypeDefs = `#graphql
     olapCubeSchema(cubeId: ID!): JSON!
     olapCubeMembers(cubeId: ID!, dimension: String!, hierarchy: String!, level: String!, limit: Int): [OlapCubeMember!]!
     analyticQuery(input: AnalyticQueryInput!): AnalyticResult!
-    predictionPublication(programRef: String!, cutId: String!, limit: Int, offset: Int, eventType: String): PredictionPublicationResult!
+    predictionPublication(
+      programRef: String!, cutId: String!, limit: Int, offset: Int, eventType: String
+      """Up to 3 criteria without repeated fields; default subject_ref ASC, ties by subject_ref, nulls last."""
+      sort: [PredictionResultSortInput!]
+      """Contains in subject_ref (max 64 characters), case-insensitive."""
+      q: String
+      """Exact predicted classes (OR)."""
+      predictedClass: [String!]
+      """Exact programs of the results (OR); only narrows the authorized program."""
+      resultProgramRef: [String!]
+    ): PredictionPublicationResult!
     admissionForecast(programRef: String!, cadence: String, admitted: Boolean): ProgramForecastResult!
     enrollmentForecast(programRef: String!, cadence: String): ProgramForecastResult!
   }
@@ -187,7 +251,7 @@ export function createAnalyticsResolvers() {
       },
       predictionPublication: async (
         _: unknown,
-        args: { programRef: string; cutId: string; limit?: number | null; offset?: number | null; eventType?: string | null },
+        args: { programRef: string; cutId: string; limit?: number | null; offset?: number | null; eventType?: string | null } & PredictionResultQueryArgs,
         context: { authentication: AuthenticatedRequest },
       ) => {
         // PRED-108: the dashboard picks the objective; dropout stays the default for older clients.
@@ -204,6 +268,11 @@ export function createAnalyticsResolvers() {
         if (scope.kind === 'career' && !scope.contexts.some((item) => item.careerId === args.programRef)) {
           throw authorizationError('Prediction publication is outside the assigned academic career', 'FORBIDDEN');
         }
+        // Filters can only narrow the authorized program; a career scope may not name another one.
+        const resultParams = predictionResultParams(args);
+        if (scope.kind === 'career' && (args.resultProgramRef ?? []).some((ref) => !scope.contexts.some((item) => item.careerId === ref))) {
+          throw authorizationError('Prediction publication is outside the assigned academic career', 'FORBIDDEN');
+        }
         let baseUrl: string;
         try { baseUrl = getPredictionServiceUrl(); }
         catch { throw new GraphQLError('Prediction Service is unavailable', { extensions: { code: 'PREDICTION_UNAVAILABLE', http: { status: 503 } } }); }
@@ -214,6 +283,7 @@ export function createAnalyticsResolvers() {
           offset: String(Math.min(Math.max(args.offset ?? 0, 0), 25000)),
           event_type: eventType,
         });
+        for (const [name, value] of resultParams) query.append(name, value);
         try {
           const response = await fetch(`${baseUrl.replace(/\/$/, '')}/v1/prediction-publications?${query}`, {
             headers: { Authorization: `Bearer ${context.authentication.token}` },

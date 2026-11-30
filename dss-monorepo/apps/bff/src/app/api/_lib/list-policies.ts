@@ -129,3 +129,19 @@ export const CLOSURE_EVENTS_LIST_POLICY: BffListPolicy = {
   upstreamSort: 'forwarded',
   rejectUnknownParams: true,
 };
+
+/** GET /api/admin/ml/jobs (prediction-service: always newest first, ties by job_id, so only createdAt,desc is accepted; the BFF maps page/size to limit/offset). */
+export const ML_JOBS_LIST_POLICY: BffListPolicy = {
+  defaultSize: 50,
+  maxSize: 200,
+  sortable: ['createdAt'],
+  defaultSort: [{ field: 'createdAt', direction: 'desc' }],
+  search: false,
+  filters: {
+    kind: { kind: 'enum', values: ['TRAIN', 'EXTRACT_DATASET', 'FORECAST'] },
+    status: { kind: 'enum', values: ['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'] },
+    study_id: { kind: 'id', pattern: /^[0-9a-f]{32}$/ },
+  },
+  upstreamSort: 'fixed',
+  rejectUnknownParams: true,
+};

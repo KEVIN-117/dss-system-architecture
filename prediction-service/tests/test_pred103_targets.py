@@ -377,7 +377,7 @@ class TrainingRequestApiTests(unittest.TestCase):
                                     headers={"Idempotency-Key": "study-key-00000001"})
         self.assertEqual(conflict.status_code, 409)
         listed = self.client.get(f"/v1/jobs?study_id={study['study_id']}").json()
-        self.assertEqual(len(listed), 3)
+        self.assertEqual((len(listed["items"]), listed["total"]), (3, 3))
         capacity = self.client.post("/v1/training-studies", json={**body, "search_spaces": None},
                                     headers={"Idempotency-Key": "study-key-00000002"})
         self.assertEqual(capacity.status_code, 429)
