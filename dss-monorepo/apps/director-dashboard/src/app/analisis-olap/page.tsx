@@ -3,5 +3,5 @@ import { EmbeddedOlapWorkspace } from '@dss-monorepo/academic-analytics/olap-por
 export const metadata = { title: 'Análisis OLAP | Portal de Dirección' };
 
 export default function OlapAnalysisPage() {
-  return <EmbeddedOlapWorkspace />;
+  return <EmbeddedOlapWorkspace role="director" />;
 }

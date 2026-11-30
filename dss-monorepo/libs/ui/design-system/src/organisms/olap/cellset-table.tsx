@@ -17,7 +17,13 @@ export interface CellsetTableProps {
     coordinates?: { row: number; col: number },
   ) => void;
   selectedCell?: { row: number; col: number } | null;
+  /** Click on a row-header member that carries `properties.uniquename` (drill by clicking). */
+  onMemberClick?: (cell: CellEntry, coordinates: { row: number; col: number }) => void;
+  /** What a click on a member does; `none` renders it disabled (deepest level). */
+  getMemberState?: (cell: CellEntry) => MemberDrillState;
 }
+
+export type MemberDrillState = 'expand' | 'collapse' | 'none';
 
 /** Accessible, token-styled table for an OLAP cellset, including status, drillthrough and empty states. */
 export function CellsetTable({
@@ -29,6 +35,8 @@ export function CellsetTable({
   className,
   onDrillthrough,
   selectedCell,
+  onMemberClick,
+  getMemberState,
 }: CellsetTableProps) {
   const displayError = error ?? result?.error;
   const rows = result?.cellset ?? [];
@@ -100,6 +108,8 @@ export function CellsetTable({
                   columnIndex,
                   onDrillthrough,
                   selectedCell?.row === rowIndex && selectedCell?.col === columnIndex,
+                  onMemberClick,
+                  getMemberState,
                 ),
               )}
             </tr>
@@ -120,6 +130,8 @@ function renderCell(
     coordinates?: { row: number; col: number },
   ) => void,
   isSelected = false,
+  onMemberClick?: CellsetTableProps['onMemberClick'],
+  getMemberState?: CellsetTableProps['getMemberState'],
 ) {
   const key = `cell-${rowIndex}-${columnIndex}`;
   const content = cell.value || (cell.type === 'EMPTY' ? '—' : '');
@@ -134,6 +146,40 @@ function renderCell(
         className={`${baseClass} bg-muted/70 font-medium text-foreground`}
       >
         {content}
+      </th>
+    );
+  }
+  if (cell.type === 'ROW_HEADER' && onMemberClick && cell.properties?.uniquename) {
+    const state = getMemberState?.(cell) ?? 'expand';
+    const disabled = state === 'none';
+    return (
+      <th
+        key={key}
+        scope="row"
+        className={`${baseClass} bg-muted/30 font-medium text-foreground`}
+      >
+        <button
+          type="button"
+          aria-disabled={disabled}
+          aria-expanded={disabled ? undefined : state === 'collapse'}
+          title={
+            disabled
+              ? content
+              : state === 'collapse'
+                ? `Colapsar ${content}`
+                : `Desglosar ${content}`
+          }
+          className={`w-full text-left font-medium ${
+            disabled
+              ? 'cursor-default'
+              : 'cursor-pointer underline-offset-2 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary'
+          }`}
+          onClick={() => {
+            if (!disabled) onMemberClick(cell, { row: rowIndex, col: columnIndex });
+          }}
+        >
+          {content}
+        </button>
       </th>
     );
   }
