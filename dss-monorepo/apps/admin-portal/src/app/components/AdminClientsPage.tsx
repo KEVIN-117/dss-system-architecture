@@ -11,18 +11,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DataTable,
   Input,
-  Loader,
   Select,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Textarea,
 } from '@dss-monorepo/design-system';
-import { Eye, KeyRound, Pencil, Plus, RefreshCw, Search } from 'lucide-react';
+import { Eye, KeyRound, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { useHasPermission } from '@dss-monorepo/rbac';
 import {
   CLIENT_ID_PATTERN,
@@ -38,6 +32,8 @@ import {
   type IamClient,
   type IamClientType,
 } from '../data-access/iam-clients';
+import type { TableColumn } from '../lib/table-types';
+import { useTableUrlState } from '../lib/use-table-url-state';
 import { SecretRevealDialog } from './SecretRevealDialog';
 
 const TYPE_LABELS: Readonly<Record<IamClientType, string>> = {
@@ -46,14 +42,20 @@ const TYPE_LABELS: Readonly<Record<IamClientType, string>> = {
   BEARER_ONLY: 'Solo validación',
 };
 
+const STATUS_OPTIONS = [
+  { value: 'Activa', label: 'Activa' },
+  { value: 'Inactiva', label: 'Inactiva' },
+];
+const clientStatus = (client: IamClient) => (client.enabled ? 'Activa' : 'Inactiva');
+const CLIENT_DEFAULT_SORT = [{ id: 'clientId', desc: false }];
+const getClientId = (client: IamClient) => client.clientId;
+
 type Revealed = { clientId: string; value: string };
 
 /** Applications registered in Keycloak (IAM-018); platform clients are protected and read-only. */
 export function AdminClientsPage() {
   const canWrite = useHasPermission('iam:clients:write');
   const [clients, setClients] = React.useState<IamClient[]>([]);
-  const [searchInput, setSearchInput] = React.useState('');
-  const [search, setSearch] = React.useState('');
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [editing, setEditing] = React.useState<IamClient | 'new' | null>(null);
@@ -61,17 +63,14 @@ export function AdminClientsPage() {
   const [revealed, setRevealed] = React.useState<Revealed | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
 
+  // The table searches, sorts and filters in memory: this assumes the realm has at most the 200 clients
+  // that `listClients` asks for (size=200), which is far above what the institution registers.
   const load = React.useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
       setError(null);
       try {
-        const result = await listClients(search, signal);
-        setClients(
-          [...result].sort((left, right) =>
-            left.clientId.localeCompare(right.clientId),
-          ),
-        );
+        setClients(await listClients('', signal));
       } catch (cause) {
         if (signal?.aborted) return;
         setError(
@@ -83,7 +82,7 @@ export function AdminClientsPage() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [search],
+    [],
   );
 
   React.useEffect(() => {
@@ -91,6 +90,91 @@ export function AdminClientsPage() {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  const tableUrlState = useTableUrlState({ defaults: { sorting: CLIENT_DEFAULT_SORT } });
+  const columns = React.useMemo<TableColumn<IamClient>[]>(
+    () => [
+      {
+        id: 'clientId',
+        accessorFn: (item) => item.clientId,
+        meta: {
+          label: 'Aplicación',
+          mobile: 'title',
+          filter: { type: 'text', placeholder: 'Filtrar aplicación' },
+          searchText: (item) => `${item.clientId} ${item.name ?? ''}`,
+        },
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <>
+              <span className="flex flex-wrap items-center gap-2 font-mono text-sm">
+                {item.clientId}
+                {item.system && <Badge variant="outline">Protegida</Badge>}
+              </span>
+              {item.name && (
+                <span className="block font-sans text-xs text-muted-foreground">{item.name}</span>
+              )}
+            </>
+          );
+        },
+      },
+      {
+        id: 'type',
+        accessorFn: (item) => TYPE_LABELS[item.type] ?? item.type,
+        meta: {
+          label: 'Tipo',
+          mobile: 'meta',
+          filter: {
+            type: 'select',
+            options: Object.values(TYPE_LABELS).map((label) => ({ value: label, label })),
+          },
+        },
+        cell: ({ row }) => (
+          <span className="font-sans text-sm">{TYPE_LABELS[row.original.type] ?? row.original.type}</span>
+        ),
+      },
+      {
+        id: 'status',
+        accessorFn: clientStatus,
+        meta: { label: 'Estado', mobile: 'badge', filter: { type: 'select', options: STATUS_OPTIONS } },
+        cell: ({ row }) => (
+          <Badge variant={row.original.enabled ? 'secondary' : 'outline'}>{clientStatus(row.original)}</Badge>
+        ),
+      },
+      {
+        id: 'actions',
+        header: () => <span className="sr-only">Acciones</span>,
+        meta: { label: 'Acciones', hideable: false, csv: false, align: 'right', mobile: 'action' },
+        cell: ({ row }) => {
+          const item = row.original;
+          const editable = canWrite && isEditable(item);
+          return (
+            <div className="flex justify-end gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`${editable ? 'Editar' : 'Ver'} ${item.clientId}`}
+                onClick={() => setEditing(item)}
+              >
+                {editable ? <Pencil aria-hidden="true" className="size-4" /> : <Eye aria-hidden="true" className="size-4" />}
+              </Button>
+              {canWrite && canRotateSecret(item) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Rotar secreto de ${item.clientId}`}
+                  onClick={() => setRotating(item)}
+                >
+                  <KeyRound aria-hidden="true" className="size-4" />
+                </Button>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    [canWrite],
+  );
 
   return (
     <section className="space-y-6" aria-labelledby="admin-clients-title">
@@ -129,30 +213,6 @@ export function AdminClientsPage() {
         </div>
       </header>
 
-      <form
-        role="search"
-        className="flex flex-wrap items-end gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setSearch(searchInput.trim());
-        }}
-      >
-        <div className="w-full space-y-1.5 sm:w-72">
-          <label htmlFor="client-search" className="text-sm font-medium">
-            Buscar por identificador
-          </label>
-          <Input
-            id="client-search"
-            maxLength={64}
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="portal-becas"
-            iconLeft={<Search aria-hidden="true" className="size-4" />}
-          />
-        </div>
-        <Button type="submit">Buscar</Button>
-      </form>
-
       {notice && (
         <div
           role="status"
@@ -164,118 +224,20 @@ export function AdminClientsPage() {
           </Button>
         </div>
       )}
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
-        >
-          <p className="font-medium">No se pudieron cargar las aplicaciones</p>
-          <p className="mt-1">{error}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-3"
-            onClick={() => void load()}
-          >
-            Reintentar
-          </Button>
-        </div>
-      )}
-
-      <div
-        className="rounded-xl border border-border bg-card"
-        aria-busy={loading}
-      >
-        <Table aria-label="Aplicaciones registradas">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Aplicación</TableHead>
-              <TableHead>Tipo</TableHead>
-              <TableHead>Estado</TableHead>
-              <TableHead className="text-right">Acciones</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {clients.map((item) => {
-              const editable = canWrite && isEditable(item);
-              return (
-                <TableRow key={item.clientId}>
-                  <TableCell>
-                    <span className="flex flex-wrap items-center gap-2 font-mono text-sm">
-                      {item.clientId}
-                      {item.system && (
-                        <Badge variant="outline">Protegida</Badge>
-                      )}
-                    </span>
-                    {item.name && (
-                      <span className="block font-sans text-xs text-muted-foreground">
-                        {item.name}
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="font-sans text-sm">
-                    {TYPE_LABELS[item.type] ?? item.type}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={item.enabled ? 'secondary' : 'outline'}>
-                      {item.enabled ? 'Activa' : 'Inactiva'}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`${editable ? 'Editar' : 'Ver'} ${item.clientId}`}
-                        onClick={() => setEditing(item)}
-                      >
-                        {editable ? (
-                          <Pencil aria-hidden="true" className="size-4" />
-                        ) : (
-                          <Eye aria-hidden="true" className="size-4" />
-                        )}
-                      </Button>
-                      {canWrite && canRotateSecret(item) && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Rotar secreto de ${item.clientId}`}
-                          onClick={() => setRotating(item)}
-                        >
-                          <KeyRound aria-hidden="true" className="size-4" />
-                        </Button>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-            {!loading && clients.length === 0 && (
-              <TableRow>
-                <TableCell
-                  colSpan={4}
-                  className="h-24 text-center font-sans text-muted-foreground"
-                >
-                  {error
-                    ? 'Verifica la conexión e inténtalo de nuevo.'
-                    : 'No hay aplicaciones que coincidan.'}
-                </TableCell>
-              </TableRow>
-            )}
-            {loading && clients.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={4} role="status">
-                  <Loader
-                    text="Cargando aplicaciones…"
-                    fullScreen={false}
-                    className="min-h-24"
-                  />
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      <DataTable<IamClient>
+        {...tableUrlState}
+        caption="Aplicaciones registradas"
+        columns={columns}
+        data={clients}
+        getRowId={getClientId}
+        loading={loading && clients.length === 0}
+        error={error}
+        onRetry={() => void load()}
+        search={{ placeholder: 'Buscar por identificador o nombre' }}
+        quickFilters={[{ columnId: 'status', label: 'Estado', options: STATUS_OPTIONS }]}
+        exportCsv={{ filename: 'aplicaciones' }}
+        emptyMessage="No hay aplicaciones registradas."
+      />
 
       <ClientFormDialog
         client={editing}

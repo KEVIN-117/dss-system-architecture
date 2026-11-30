@@ -1,0 +1,453 @@
+'use client';
+
+import * as React from 'react';
+import {
+  flexRender,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type ColumnDef,
+  type FilterFn,
+  type Row,
+  type Updater,
+} from '@tanstack/react-table';
+import { cn } from 'cn';
+import { Button } from '../../atoms/button';
+import { Skeleton } from '../../atoms/skeleton';
+import { EmptyState, StatusBanner } from '../../molecules/feedback';
+import {
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../../molecules/table';
+import { ActiveFilters, type ActiveFilterTag } from './active-filters';
+import { ColumnSortButton, toAriaSort } from './column-header';
+import { downloadCsv, toCsv, type CsvColumn } from './csv';
+import { FilterRow } from './filter-row';
+import {
+  activeColumnFilters,
+  isDateRange,
+  matchesDateRange,
+  nextSorting,
+  normalizeText,
+  setColumnFilter,
+} from './filters';
+import { DataTableHighlightContext } from './highlight';
+import { DataTablePagination } from './pagination';
+import { DEFAULT_PAGE_SIZE_OPTIONS, useDataTableState } from './state';
+import { Toolbar } from './toolbar';
+import type {
+  DataTableFilter,
+  DataTableMobileRole,
+  DataTableProps,
+} from './types';
+
+function resolveUpdater<V>(updater: Updater<V>, previous: V): V {
+  return typeof updater === 'function' ? (updater as (old: V) => V)(previous) : updater;
+}
+
+function filterFnFor<T>(filter: DataTableFilter | undefined): FilterFn<T> {
+  if (filter?.type === 'text') {
+    return (row, columnId, value) =>
+      normalizeText(row.getValue(columnId)).includes(normalizeText(value));
+  }
+  if (filter?.type === 'date-range') {
+    return (row, columnId, value) =>
+      isDateRange(value) ? matchesDateRange(row.getValue(columnId), value) : true;
+  }
+  return (row, columnId, value) => String(row.getValue(columnId) ?? '') === String(value);
+}
+
+/** Global search: accent-insensitive, one column at a time (any column may match). */
+const globalFilterFn: FilterFn<unknown> = (row, columnId, query) => {
+  const searchText = row.getAllCells().find((c) => c.column.id === columnId)?.column
+    .columnDef.meta?.searchText;
+  const raw = row.getValue(columnId);
+  const text = searchText
+    ? searchText(row.original)
+    : typeof raw === 'string' || typeof raw === 'number'
+      ? String(raw)
+      : '';
+  return normalizeText(text).includes(normalizeText(String(query).trim()));
+};
+
+const MOBILE_CLASS: Record<DataTableMobileRole, string> = {
+  title: 'max-sm:order-1 max-sm:col-start-1 max-sm:font-medium',
+  meta: 'max-sm:order-3 max-sm:col-start-1 max-sm:text-[13px] max-sm:text-muted-foreground',
+  badge: 'max-sm:order-0 max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-self-end',
+  action: 'max-sm:order-4 max-sm:col-start-2 max-sm:row-span-3 max-sm:self-end',
+  hidden: 'max-sm:hidden',
+};
+
+function cellToCsv(value: unknown): string {
+  if (value == null) return '';
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
+export function DataTable<T>({
+  columns,
+  data,
+  getRowId,
+  caption,
+  mode = 'client',
+  state: controlledState,
+  defaultState,
+  onStateChange,
+  totalRows,
+  loading = false,
+  error = null,
+  onRetry,
+  search = {},
+  quickFilters = [],
+  pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
+  showColumnFilters = true,
+  exportCsv,
+  emptyMessage = 'No hay registros para mostrar',
+  toolbarActions,
+  className,
+}: DataTableProps<T>) {
+  const server = mode === 'server';
+  const { state, update } = useDataTableState({
+    state: controlledState,
+    defaultState,
+    onStateChange,
+    pageSizeOptions,
+  });
+  const [showFilterRow, setShowFilterRow] = React.useState(showColumnFilters);
+  const defaultSort = defaultState?.sorting?.[0];
+
+  const tableColumns = React.useMemo(
+    () =>
+      columns.map((column) =>
+        column.filterFn
+          ? column
+          : ({ ...column, filterFn: filterFnFor<T>(column.meta?.filter) } as ColumnDef<
+              T,
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              any
+            >),
+      ),
+    [columns],
+  );
+
+  const table = useReactTable<T>({
+    data,
+    columns: tableColumns,
+    getRowId,
+    state: {
+      sorting: state.sorting,
+      globalFilter: state.globalFilter,
+      columnFilters: state.columnFilters,
+      columnVisibility: state.columnVisibility,
+      pagination: { pageIndex: state.pageIndex, pageSize: state.pageSize },
+    },
+    manualPagination: true,
+    manualSorting: server,
+    manualFiltering: server,
+    pageCount: server
+      ? Math.max(1, Math.ceil((totalRows ?? data.length) / state.pageSize))
+      : undefined,
+    autoResetPageIndex: false,
+    enableSortingRemoval: true,
+    globalFilterFn: globalFilterFn as FilterFn<T>,
+    getColumnCanGlobalFilter: (column) =>
+      column.getIsVisible() &&
+      (column.accessorFn != null || column.columnDef.meta?.searchText != null),
+    onColumnVisibilityChange: (updater) =>
+      update({ columnVisibility: resolveUpdater(updater, state.columnVisibility) }, false),
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+  });
+
+  const filteredCount = server
+    ? (totalRows ?? data.length)
+    : table.getFilteredRowModel().rows.length;
+  const unfilteredCount = server ? undefined : data.length;
+  const pageCount = Math.max(1, Math.ceil(filteredCount / state.pageSize));
+  // Client mode: a filter can leave fewer pages than the stored index.
+  const pageIndex = server ? state.pageIndex : Math.min(state.pageIndex, pageCount - 1);
+  const storedPageIndex = state.pageIndex;
+  React.useEffect(() => {
+    if (!server && storedPageIndex !== pageIndex) update({ pageIndex }, false);
+  }, [server, storedPageIndex, pageIndex, update]);
+
+  const rows = server
+    ? table.getRowModel().rows
+    : table
+        .getPrePaginationRowModel()
+        .rows.slice(pageIndex * state.pageSize, (pageIndex + 1) * state.pageSize);
+  const visibleColumns = table.getVisibleLeafColumns();
+  const hasColumnFilters = table.getAllLeafColumns().some((c) => c.columnDef.meta?.filter);
+  const activeFilters = activeColumnFilters(state.columnFilters);
+  const hasActiveFilters = state.globalFilter.trim() !== '' || activeFilters.length > 0;
+  const sizes = pageSizeOptions.includes(state.pageSize)
+    ? pageSizeOptions
+    : [...pageSizeOptions, state.pageSize].sort((a, b) => a - b);
+
+  const quickCounts = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    if (server) return counts;
+    const core = table.getCoreRowModel().rows;
+    for (const group of quickFilters) {
+      for (const option of group.options) {
+        if (option.count != null) continue;
+        counts[`${group.columnId}:${option.value}`] = core.filter(
+          (row) => String(row.getValue(group.columnId) ?? '') === option.value,
+        ).length;
+      }
+    }
+    return counts;
+    // `table` is stable; the core model changes with `data`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, quickFilters, server]);
+
+  const setFilter = (columnId: string, value: unknown) =>
+    update({ columnFilters: setColumnFilter(state.columnFilters, columnId, value) });
+
+  const clearAll = () => update({ globalFilter: '', columnFilters: [] });
+
+  const tags: ActiveFilterTag[] = [];
+  if (state.globalFilter.trim() !== '') {
+    tags.push({
+      key: 'q',
+      label: `Búsqueda: “${state.globalFilter}”`,
+      onRemove: () => update({ globalFilter: '' }),
+    });
+  }
+  for (const filter of activeFilters) {
+    const column = table.getColumn(filter.id);
+    const label = column?.columnDef.meta?.label ?? filter.id;
+    let shown: string;
+    if (isDateRange(filter.value)) {
+      shown = `${filter.value.from ?? '…'} → ${filter.value.to ?? '…'}`;
+    } else {
+      const value = String(filter.value);
+      const meta = column?.columnDef.meta?.filter;
+      const options =
+        meta?.type === 'select'
+          ? meta.options
+          : (quickFilters.find((g) => g.columnId === filter.id)?.options ?? []);
+      shown = options.find((o) => o.value === value)?.label ?? value;
+    }
+    tags.push({
+      key: `f.${filter.id}`,
+      label: `${label}: ${shown}`,
+      onRemove: () => setFilter(filter.id, undefined),
+    });
+  }
+
+  const highlight = React.useMemo(() => {
+    const columnQueries: Record<string, string> = {};
+    for (const f of state.columnFilters) {
+      if (
+        typeof f.value === 'string' &&
+        table.getColumn(f.id)?.columnDef.meta?.filter?.type === 'text'
+      ) {
+        columnQueries[f.id] = f.value;
+      }
+    }
+    return { globalQuery: state.globalFilter.trim(), columnQueries };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.globalFilter, state.columnFilters]);
+
+  const canExport = Boolean(exportCsv) && (!server || Boolean(exportCsv && exportCsv.onServerExport));
+  const handleExport = () => {
+    if (!exportCsv) return;
+    if (server) {
+      exportCsv.onServerExport?.(state);
+      return;
+    }
+    const csvColumns: CsvColumn<Row<T>>[] = visibleColumns
+      .filter((c) => {
+        const csv = c.columnDef.meta?.csv;
+        return csv !== false && (c.accessorFn != null || typeof csv === 'function');
+      })
+      .map((c) => {
+        const csv = c.columnDef.meta?.csv;
+        return {
+          header: c.columnDef.meta?.label ?? c.id,
+          get: (row) =>
+            typeof csv === 'function' ? csv(row.original) : cellToCsv(row.getValue(c.id)),
+        };
+      });
+    downloadCsv(exportCsv.filename, toCsv(table.getPrePaginationRowModel().rows, csvColumns));
+  };
+
+  const showSkeleton = loading && (!server || data.length === 0);
+  const refetching = loading && server && data.length > 0;
+  const colSpan = Math.max(1, visibleColumns.length);
+
+  let body: React.ReactNode;
+  if (error) {
+    body = (
+      <TableRow className="hover:bg-transparent">
+        <TableCell colSpan={colSpan} className="p-4 font-sans">
+          <StatusBanner title="No se pudieron cargar los datos" description={error} onRetry={onRetry} />
+        </TableCell>
+      </TableRow>
+    );
+  } else if (showSkeleton) {
+    body = Array.from({ length: Math.min(state.pageSize, 8) }, (_, i) => (
+      <TableRow key={i} className="hover:bg-transparent">
+        {visibleColumns.map((column, c) => (
+          <TableCell key={column.id} className="px-3 py-3 font-sans">
+            <Skeleton
+              className="h-3"
+              style={{ width: `${40 + ((i * 37 + c * 23) % 50)}%` }}
+            />
+          </TableCell>
+        ))}
+      </TableRow>
+    ));
+  } else if (rows.length === 0) {
+    body = (
+      <TableRow className="hover:bg-transparent">
+        <TableCell colSpan={colSpan} className="p-0 font-sans">
+          <EmptyState
+            title={hasActiveFilters ? 'Ningún registro coincide con estos filtros' : emptyMessage}
+            description={
+              hasActiveFilters ? 'Quita algún filtro o amplía el rango de fechas.' : undefined
+            }
+            action={
+              hasActiveFilters ? (
+                <Button type="button" variant="outline" size="lg" onClick={clearAll}>
+                  Limpiar filtros
+                </Button>
+              ) : undefined
+            }
+          />
+        </TableCell>
+      </TableRow>
+    );
+  } else {
+    body = rows.map((row) => (
+      <TableRow
+        key={row.id}
+        className="border-border/60 hover:bg-muted/60 max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:gap-x-3 max-sm:gap-y-0.5 max-sm:px-3.5 max-sm:py-3"
+      >
+        {row.getVisibleCells().map((cell) => {
+          const meta = cell.column.columnDef.meta;
+          return (
+            <TableCell
+              key={cell.id}
+              className={cn(
+                'px-3 py-2.5 font-sans max-sm:border-0 max-sm:p-0',
+                meta?.align === 'right' && 'text-right',
+                MOBILE_CLASS[meta?.mobile ?? 'meta'],
+              )}
+            >
+              {flexRender(cell.column.columnDef.cell, cell.getContext())}
+            </TableCell>
+          );
+        })}
+      </TableRow>
+    ));
+  }
+
+  return (
+    <div
+      data-slot="data-table"
+      className={cn(
+        'overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-sm',
+        className,
+      )}
+    >
+      <Toolbar
+        table={table}
+        state={state}
+        caption={caption}
+        search={search}
+        quickFilters={quickFilters}
+        quickCounts={quickCounts}
+        hasColumnFilters={hasColumnFilters}
+        showFilterRow={showFilterRow}
+        onToggleFilterRow={() => setShowFilterRow((v) => !v)}
+        onSearch={(value) => update({ globalFilter: value })}
+        onQuickFilter={(columnId, value) => {
+          const current = state.columnFilters.find((f) => f.id === columnId)?.value;
+          setFilter(columnId, current === value ? undefined : value);
+        }}
+        onColumnVisibility={(columnId, visible) =>
+          update({ columnVisibility: { ...state.columnVisibility, [columnId]: visible } }, false)
+        }
+        onExport={canExport ? handleExport : undefined}
+        actions={toolbarActions}
+      />
+      <ActiveFilters tags={tags} onClearAll={clearAll} />
+      <DataTableHighlightContext.Provider value={highlight}>
+        <div className="overflow-x-auto">
+          <table
+            aria-busy={loading || undefined}
+            className="w-full caption-bottom text-sm"
+          >
+            <caption className="sr-only">{caption}</caption>
+            <TableHeader className="border-border bg-muted/40">
+              <TableRow className="border-border max-sm:hidden hover:bg-transparent">
+                {table.getHeaderGroups()[0]?.headers.map((header) => {
+                  const column = header.column;
+                  const meta = column.columnDef.meta;
+                  const canSort = column.getCanSort();
+                  const direction = column.getIsSorted();
+                  return (
+                    <TableHead
+                      key={header.id}
+                      scope="col"
+                      aria-sort={canSort ? toAriaSort(direction) : undefined}
+                      className={cn(
+                        'h-11 px-3 text-xs font-semibold normal-case tracking-normal whitespace-nowrap font-sans',
+                        meta?.align === 'right' && 'text-right',
+                      )}
+                    >
+                      {canSort ? (
+                        <ColumnSortButton
+                          label={meta?.label ?? column.id}
+                          direction={direction}
+                          align={meta?.align}
+                          onToggle={() =>
+                            update({ sorting: nextSorting(state.sorting, column.id, defaultSort) })
+                          }
+                        />
+                      ) : meta?.label ? (
+                        // TanStack fills in a default `header` that returns the column id, so the label wins.
+                        meta.label
+                      ) : (
+                        flexRender(column.columnDef.header, header.getContext())
+                      )}
+                    </TableHead>
+                  );
+                })}
+              </TableRow>
+              {showFilterRow && hasColumnFilters ? (
+                <FilterRow table={table} state={state} onFilterChange={setFilter} />
+              ) : null}
+            </TableHeader>
+            <TableBody
+              className={cn(refetching && 'opacity-60 transition-opacity')}
+              data-refetching={refetching || undefined}
+            >
+              {body}
+            </TableBody>
+          </table>
+        </div>
+      </DataTableHighlightContext.Provider>
+      {error ? null : (
+        <DataTablePagination
+          pageIndex={pageIndex}
+          pageSize={state.pageSize}
+          total={filteredCount}
+          unfilteredTotal={unfilteredCount}
+          pageSizeOptions={sizes}
+          disabled={loading}
+          onPageChange={(next) => update({ pageIndex: next }, false)}
+          onPageSizeChange={(size) => update({ pageSize: size })}
+        />
+      )}
+    </div>
+  );
+}
+

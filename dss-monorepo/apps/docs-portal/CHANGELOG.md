@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.15.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.14.0...docs-portal-v1.15.0) (2026-11-30)
+
+
+### Features
+
+* orden, búsqueda, filtros y exportación CSV en el servidor (TBL-103) ([#542](https://github.com/KEVIN-117/dss-system-architecture/issues/542)) ([0dbd573](https://github.com/KEVIN-117/dss-system-architecture/commit/0dbd5733073273f33ade457adf9ec940466704db))
+
+## [1.14.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.13.0...docs-portal-v1.14.0) (2026-11-30)
+
+
+### Features
+
+* **design-system:** DataTable dinámico con TanStack ([#517](https://github.com/KEVIN-117/dss-system-architecture/issues/517)) ([9935dcb](https://github.com/KEVIN-117/dss-system-architecture/commit/9935dcb68c5bc01ce2fc948a0171453a878a09bf)), closes [#510](https://github.com/KEVIN-117/dss-system-architecture/issues/510)
+
+## [1.13.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.12.0...docs-portal-v1.13.0) (2026-11-30)
+
+
+### Features
+
+* **docs-portal:** paleta oscura seleccionable y motor de apariencia ([#506](https://github.com/KEVIN-117/dss-system-architecture/issues/506)) ([f5d2f19](https://github.com/KEVIN-117/dss-system-architecture/commit/f5d2f191a5d78a52444f7b340ac3b56a0f278cf7)), closes [#480](https://github.com/KEVIN-117/dss-system-architecture/issues/480)
+
 ## [1.12.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.11.0...docs-portal-v1.12.0) (2026-11-29)
 
 

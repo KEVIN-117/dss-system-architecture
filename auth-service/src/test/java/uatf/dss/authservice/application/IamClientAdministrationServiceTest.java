@@ -9,7 +9,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import uatf.dss.authservice.application.port.in.IamClientCommands;
+import uatf.dss.authservice.application.port.in.IamClientSortField;
 import uatf.dss.authservice.application.port.in.IamClientViews;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.out.AdminAuditLogRepository;
 import uatf.dss.authservice.application.port.out.IdentityClientAdminPort;
 import uatf.dss.authservice.application.service.AdminAuditRecorder;
@@ -198,14 +200,72 @@ class IamClientAdministrationServiceTest {
     }
 
     @Test
-    void listsClientsWithTheirKindAndSystemFlag() {
-        when(clients.listClients("dss", 50, 50)).thenReturn(List.of(client("dss-permissions", false, true),
-                client("dss-portal-extra", true, false)));
+    void listsClientsWithTheirKindAndSystemFlagAsAPage() {
+        when(clients.listClients("dss", 0, 200)).thenReturn(List.of(client("dss-portal-extra", true, false),
+                client("dss-permissions", false, true)));
 
-        assertThat(service.listClients("dss", 1, 50)).extracting(IamClientViews.Client::clientId,
+        var result = service.listClients("dss", 0, 50, List.of());
+
+        assertThat(result.content()).extracting(IamClientViews.Client::clientId,
                         IamClientViews.Client::type, IamClientViews.Client::system)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("dss-permissions", IamClientViews.ClientKind.BEARER_ONLY, true),
                         org.assertj.core.groups.Tuple.tuple("dss-portal-extra", IamClientViews.ClientKind.PUBLIC, false));
+        assertThat(result.page()).isZero();
+        assertThat(result.size()).isEqualTo(50);
+        assertThat(result.totalElements()).isEqualTo(2);
+        assertThat(result.totalPages()).isEqualTo(1);
+    }
+
+    @Test
+    void ordersAndPagesInMemoryWithAStableClientIdTieBreak() {
+        when(clients.listClients(null, 0, 200)).thenReturn(List.of(
+                named("delta", "Beta", true), named("alfa", "Beta", false), named("charlie", null, true),
+                named("bravo", "alfa", true), named("echo", "Zulu", false)));
+
+        assertThat(ids(service.listClients(null, 0, 10, List.of()))).containsExactly("alfa", "bravo", "charlie", "delta", "echo");
+        assertThat(ids(service.listClients(null, 0, 10, List.of(new SortOrder<>(IamClientSortField.CLIENT_ID, false)))))
+                .containsExactly("echo", "delta", "charlie", "bravo", "alfa");
+        assertThat(ids(service.listClients(null, 0, 10, List.of(new SortOrder<>(IamClientSortField.NAME, true)))))
+                .as("names ignore case, clients without name last, ties by clientId")
+                .containsExactly("bravo", "alfa", "delta", "echo", "charlie");
+        assertThat(ids(service.listClients(null, 0, 10, List.of(new SortOrder<>(IamClientSortField.NAME, false)))))
+                .as("descending keeps the unnamed ones last")
+                .containsExactly("echo", "alfa", "delta", "bravo", "charlie");
+        assertThat(ids(service.listClients(null, 0, 10, List.of(new SortOrder<>(IamClientSortField.ENABLED, true)))))
+                .containsExactly("alfa", "echo", "bravo", "charlie", "delta");
+        assertThat(ids(service.listClients(null, 0, 10, List.of(new SortOrder<>(IamClientSortField.TYPE, true)))))
+                .containsExactly("alfa", "bravo", "charlie", "delta", "echo");
+
+        var secondPage = service.listClients(null, 1, 2, List.of());
+        assertThat(secondPage.content()).extracting(IamClientViews.Client::clientId).containsExactly("charlie", "delta");
+        assertThat(secondPage.totalElements()).isEqualTo(5);
+        assertThat(secondPage.totalPages()).isEqualTo(3);
+        assertThat(service.listClients(null, 9, 2, List.of()).content()).isEmpty();
+    }
+
+    @Test
+    void collectsClientsInBatchesUpToTheHardCap() {
+        List<IdentityClient> full = new java.util.ArrayList<>();
+        for (int i = 0; i < 200; i++) full.add(client("app-%04d".formatted(i), true, false));
+        when(clients.listClients(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.eq(200)))
+                .thenReturn(full);
+
+        var result = service.listClients(null, 0, 200, List.of());
+
+        assertThat(result.totalElements()).isEqualTo(1000);
+        assertThat(result.totalPages()).isEqualTo(5);
+        verify(clients, org.mockito.Mockito.times(5)).listClients(any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.eq(200));
+        verify(clients, never()).listClients(any(), org.mockito.ArgumentMatchers.eq(1000), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    private static IdentityClient named(String clientId, String name, boolean enabled) {
+        return new IdentityClient("id-" + clientId, clientId, name, null, enabled, true, false, true, false,
+                List.of(), List.of(), List.of());
+    }
+
+    private static List<String> ids(uatf.dss.authservice.application.port.in.PagedResult<IamClientViews.Client> page) {
+        return page.content().stream().map(IamClientViews.Client::clientId).toList();
     }
 }

@@ -785,6 +785,33 @@
           "attributes": {}
         },
         {
+          "id": "5b4a4f3d-8cd8-509e-9ae5-6e6bceedecce",
+          "name": "iam:users:export",
+          "description": "Exportar a CSV el listado de usuarios del admin-portal.",
+          "composite": false,
+          "clientRole": true,
+          "containerId": "275d6e53-757f-51dc-a989-2acdb0272bdb",
+          "attributes": {}
+        },
+        {
+          "id": "1f506b69-bd90-5478-be96-948f7313b0e9",
+          "name": "iam:audit:export",
+          "description": "Exportar a CSV la auditoría de operaciones administrativas.",
+          "composite": false,
+          "clientRole": true,
+          "containerId": "275d6e53-757f-51dc-a989-2acdb0272bdb",
+          "attributes": {}
+        },
+        {
+          "id": "2d5ea297-7186-5794-bf62-12954890925e",
+          "name": "prediction:export",
+          "description": "Exportar a CSV los resultados de predicción publicados dentro del alcance académico.",
+          "composite": false,
+          "clientRole": true,
+          "containerId": "275d6e53-757f-51dc-a989-2acdb0272bdb",
+          "attributes": {}
+        },
+        {
           "id": "41148dd3-e6b8-597e-8a4b-4204d1953533",
           "name": "portal:admin",
           "description": "Entrar al portal de administración (admin-portal).",

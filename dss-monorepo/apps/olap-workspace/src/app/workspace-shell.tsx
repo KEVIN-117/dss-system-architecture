@@ -17,7 +17,7 @@ import {
   AccessDenied,
   Button,
   RefreshPermissionsButton,
-  ThemeToggle,
+  AppearanceMenu,
 } from '@dss-monorepo/design-system';
 import { appsForPermissions } from '@dss-monorepo/auth-models';
 import { Can, hasPermission } from '@dss-monorepo/rbac';
@@ -139,7 +139,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 })}
               </nav>
               <div className="ml-auto flex items-center gap-2">
-                <ThemeToggle />
+                <AppearanceMenu />
                 <span className="hidden max-w-40 truncate text-sm text-muted-foreground md:block">
                   {user ? `${user.firstName} ${user.lastName}`.trim() : ''}
                 </span>

@@ -1,18 +1,22 @@
 package chronos.dw.admin.adapter.out.persistence.execution;
 
+import chronos.dw.admin.adapter.out.persistence.SqlOrderBy;
 import chronos.dw.admin.application.model.ExecutionPage;
 import chronos.dw.admin.application.port.out.QueryEtlExecutionsPort;
 import chronos.dw.admin.domain.model.EtlExecutionError;
 import chronos.dw.admin.domain.model.EtlExecutionMetric;
 import chronos.dw.admin.domain.model.EtlExecutionSearchCriteria;
+import chronos.dw.admin.domain.model.EtlExecutionSortField;
 import chronos.dw.admin.domain.model.EtlExecutionStep;
 import chronos.dw.admin.domain.model.EtlExecutionSummary;
+import chronos.dw.admin.domain.model.SortOrder;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -48,7 +52,7 @@ public class JdbcEtlExecutionRepository implements QueryEtlExecutionsPort {
         pageParameters.add(size);
         pageParameters.add((long) page * size);
         List<EtlExecutionSummary> items = jdbcTemplate.query(
-                SELECT_SUMMARY_COLUMNS + whereClause + " ORDER BY requested_at DESC, run_id DESC LIMIT ? OFFSET ?",
+                SELECT_SUMMARY_COLUMNS + whereClause + " ORDER BY " + orderBy(criteria.sort()) + " LIMIT ? OFFSET ?",
                 executionRowMapper,
                 pageParameters.toArray());
         long totalPages = totalElements / size + (totalElements % size == 0 ? 0 : 1);
@@ -124,6 +128,33 @@ public class JdbcEtlExecutionRepository implements QueryEtlExecutionsPort {
                         resultSet.getString("step_code"),
                         instant(resultSet, "occurred_at")),
                 runId);
+    }
+
+    private static final String DEFAULT_ORDER = "requested_at DESC, run_id DESC";
+    private static final Set<String> NULLABLE_ORDER_COLUMNS =
+            Set.of("started_at", "ended_at", "requested_gestion", "requested_periodo");
+
+    /**
+     * ORDER BY of the history, assembled only from the allowlist. Default (no sort): newest request first. Nullable
+     * columns (started/ended, requested gestion/periodo) sort NULLS LAST in both directions; {@code run_id} is always
+     * the final tie-breaker.
+     */
+    static String orderBy(List<SortOrder<EtlExecutionSortField>> sort) {
+        return SqlOrderBy.build(
+                sort,
+                field -> List.of(
+                        switch (field) {
+                            case REQUESTED_AT -> "requested_at";
+                            case STARTED_AT -> "started_at";
+                            case ENDED_AT -> "ended_at";
+                            case STATUS -> "status";
+                            case EXECUTION_KIND -> "execution_kind";
+                            case GESTION -> "requested_gestion";
+                            case PERIODO -> "requested_periodo";
+                        }),
+                NULLABLE_ORDER_COLUMNS,
+                DEFAULT_ORDER,
+                "run_id");
     }
 
     private static String whereClause(EtlExecutionSearchCriteria criteria, List<Object> parameters) {

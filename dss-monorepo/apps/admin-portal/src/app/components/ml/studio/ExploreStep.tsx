@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Loader } from '@dss-monorepo/design-system';
+import { DataTable, Loader } from '@dss-monorepo/design-system';
 import { AlertTriangle } from 'lucide-react';
 
 import {
@@ -11,6 +11,7 @@ import {
   type DatasetSample,
   type FeatureProfile,
 } from '../../../data-access/ml-studio';
+import type { TableColumn } from '../../../lib/table-types';
 import { classLabel, decimal, percent } from '../model-charts';
 import { CorrelationChart, CountBarChart, HistogramChart } from '../studio-charts';
 import { ErrorAlert, Kpi, Notice, Panel, errorMessage } from '../studio-ui';
@@ -86,7 +87,7 @@ export function ExploreStep({ datasetRef }: { datasetRef: string }) {
       {profile.warnings.length > 0 && (
         <section aria-labelledby="warnings-title" className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/5 p-5">
           <h2 id="warnings-title" className="flex items-center gap-2 font-semibold">
-            <AlertTriangle aria-hidden="true" className="size-4 text-amber-600" /> Avisos del perfil
+            <AlertTriangle aria-hidden="true" className="size-4 text-amber-600 dark:text-amber-400" /> Avisos del perfil
           </h2>
           <ul className="space-y-1 text-sm">
             {profile.warnings.map((warning, index) => (
@@ -141,6 +142,8 @@ export function ExploreStep({ datasetRef }: { datasetRef: string }) {
   );
 }
 
+const getFeatureId = (feature: FeatureProfile) => feature.name;
+
 function FeatureTable({
   features,
   focused,
@@ -150,49 +153,128 @@ function FeatureTable({
   focused: string | null;
   onFocus: (name: string) => void;
 }) {
+  const columns = React.useMemo<TableColumn<FeatureProfile>[]>(
+    () => [
+      {
+        id: 'name',
+        accessorFn: (feature) => feature.name,
+        meta: { label: 'Variable', mobile: 'title' },
+        cell: ({ row }) => (
+          <button
+            type="button"
+            aria-pressed={row.original.name === focused}
+            className={`text-left font-mono text-xs hover:underline ${row.original.name === focused ? 'font-semibold text-primary' : ''}`}
+            onClick={() => onFocus(row.original.name)}
+          >
+            {row.original.name}
+          </button>
+        ),
+      },
+      {
+        id: 'type',
+        accessorFn: (feature) => feature.logical_type,
+        meta: { label: 'Tipo', mobile: 'badge' },
+        cell: ({ row }) => <span className="text-muted-foreground">{row.original.logical_type}</span>,
+      },
+      {
+        id: 'missing',
+        accessorFn: (feature) => feature.missing_ratio ?? null,
+        meta: { label: 'Faltantes', align: 'right', mobile: 'meta', searchText: (feature) => percent(feature.missing_ratio) },
+        cell: ({ row }) => <span className="tabular-nums">{percent(row.original.missing_ratio)}</span>,
+      },
+      {
+        id: 'mean',
+        accessorFn: (feature) => feature.summary?.mean ?? null,
+        meta: { label: 'Media', align: 'right', mobile: 'meta' },
+        cell: ({ row }) => <span className="tabular-nums">{decimal(row.original.summary?.mean, 2)}</span>,
+      },
+      {
+        id: 'std',
+        accessorFn: (feature) => feature.summary?.std ?? null,
+        meta: { label: 'Desv.', align: 'right', mobile: 'meta' },
+        cell: ({ row }) => <span className="tabular-nums">{decimal(row.original.summary?.std, 2)}</span>,
+      },
+      {
+        id: 'range',
+        accessorFn: (feature) => feature.summary?.min ?? null,
+        meta: { label: 'Mín – Máx', align: 'right', mobile: 'meta' },
+        cell: ({ row }) => {
+          const summary = row.original.summary;
+          return (
+            <span className="tabular-nums">
+              {summary ? `${decimal(summary.min, 1)} – ${decimal(summary.max, 1)}` : '—'}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'correlation',
+        accessorFn: (feature) => feature.target_correlation ?? null,
+        meta: { label: 'Correlación', align: 'right', mobile: 'meta' },
+        cell: ({ row }) => <span className="tabular-nums">{decimal(row.original.target_correlation, 2)}</span>,
+      },
+    ],
+    [focused, onFocus],
+  );
+
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-card" aria-labelledby="features-title">
       <h2 id="features-title" className="border-b border-border p-5 font-semibold">Variables</h2>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[48rem] text-left text-sm">
-          <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-            <tr>
-              <th className="px-4 py-3">Variable</th>
-              <th className="px-4 py-3">Tipo</th>
-              <th className="px-4 py-3 text-right">Faltantes</th>
-              <th className="px-4 py-3 text-right">Media</th>
-              <th className="px-4 py-3 text-right">Desv.</th>
-              <th className="px-4 py-3 text-right">Mín – Máx</th>
-              <th className="px-4 py-3 text-right">Correlación</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {features.map((feature) => (
-              <tr
-                key={feature.name}
-                onClick={() => onFocus(feature.name)}
-                aria-selected={feature.name === focused}
-                className={`cursor-pointer hover:bg-muted/40 ${feature.name === focused ? 'bg-primary/5' : ''}`}
-              >
-                <td className="px-4 py-2.5 font-mono text-xs">
-                  <button type="button" className="text-left hover:underline" onClick={() => onFocus(feature.name)}>
-                    {feature.name}
-                  </button>
-                </td>
-                <td className="px-4 py-2.5 text-muted-foreground">{feature.logical_type}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{percent(feature.missing_ratio)}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{decimal(feature.summary?.mean, 2)}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{decimal(feature.summary?.std, 2)}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">
-                  {feature.summary ? `${decimal(feature.summary.min, 1)} – ${decimal(feature.summary.max, 1)}` : '—'}
-                </td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{decimal(feature.target_correlation, 2)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable<FeatureProfile>
+        className="rounded-none border-0 shadow-none"
+        caption="Estadísticas de las variables"
+        columns={columns}
+        data={features}
+        getRowId={getFeatureId}
+        search={{ placeholder: 'Buscar variable' }}
+        showColumnFilters={false}
+      />
     </section>
+  );
+}
+
+interface SampleRow {
+  index: number;
+  values: Record<string, unknown>;
+}
+const getSampleRowId = (row: SampleRow) => String(row.index);
+
+/** The dataset's columns are only known at run time, so the column definitions are built from them. */
+function SampleGrid({ sample }: { sample: DatasetSample }) {
+  const rows = React.useMemo<SampleRow[]>(
+    () => sample.rows.map((values, index) => ({ index, values })),
+    [sample.rows],
+  );
+  const columns = React.useMemo<TableColumn<SampleRow>[]>(
+    () =>
+      sample.columns.map((name, position) => ({
+        id: name,
+        accessorFn: (row: SampleRow) => {
+          const value = row.values[name];
+          return typeof value === 'number' ? value : value == null ? '' : String(value);
+        },
+        meta: {
+          label: name,
+          mobile: position === 0 ? 'title' : 'meta',
+          searchText: (row: SampleRow) => cell(row.values[name]),
+          csv: (row: SampleRow) => cell(row.values[name]),
+        },
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap font-mono text-xs tabular-nums">{cell(row.original.values[name])}</span>
+        ),
+      })),
+    [sample.columns],
+  );
+  return (
+    <DataTable<SampleRow>
+      className="rounded-none border-0 shadow-none"
+      caption="Muestra de filas"
+      columns={columns}
+      data={rows}
+      getRowId={getSampleRowId}
+      search={{ placeholder: 'Buscar en la muestra' }}
+      showColumnFilters={false}
+    />
   );
 }
 
@@ -208,26 +290,7 @@ function SampleTable({ sample }: { sample: DatasetSample }) {
       {sample.rows.length === 0 ? (
         <div className="p-5"><Notice>El dataset no tiene filas.</Notice></div>
       ) : (
-        <div className="max-h-96 overflow-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-muted text-muted-foreground">
-              <tr>
-                {sample.columns.map((column) => (
-                  <th key={column} className="whitespace-nowrap px-3 py-2 font-mono font-medium">{column}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {sample.rows.map((row, index) => (
-                <tr key={index}>
-                  {sample.columns.map((column) => (
-                    <td key={column} className="whitespace-nowrap px-3 py-1.5 tabular-nums">{cell(row[column])}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <SampleGrid sample={sample} />
       )}
     </section>
   );

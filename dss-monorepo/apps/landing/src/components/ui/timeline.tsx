@@ -21,7 +21,13 @@ export const Timeline = ({
   const ref = useRef<HTMLOListElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
-  const reduceMotion = useReducedMotion();
+  // The OS preference is unknown during SSR. Render the animated variant until
+  // mount so server and first client render match, then honour the preference.
+  const [mounted, setMounted] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
+  const reduceMotion = mounted && prefersReducedMotion;
+
+  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     if (!ref.current) return;

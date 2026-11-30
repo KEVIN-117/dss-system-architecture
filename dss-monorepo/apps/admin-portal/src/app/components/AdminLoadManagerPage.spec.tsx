@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { serializeListQuery } from '@dss-monorepo/list-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,7 +8,7 @@ const api = vi.hoisted(() => ({
   getLoadManagerHealth: vi.fn(),
   getEtlStatus: vi.fn(),
   listEtlProcesses: vi.fn(),
-  listEtlLaunches: vi.fn(),
+  queryEtlLaunches: vi.fn(),
   listEtlSchedules: vi.fn(),
   launchEtlProcess: vi.fn(),
   stopEtlLaunch: vi.fn(),
@@ -20,7 +21,7 @@ const { listAcademicClosures, listEtlExecutions, push } = vi.hoisted(() => ({
 
 vi.mock('../data-access/load-manager', () => api);
 vi.mock('../data-access/dw-control', () => ({ listAcademicClosures, listEtlExecutions }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/etl', { push }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...props }: { href: string; children: ReactNode }) => (
     <a href={href} {...props}>
@@ -76,6 +77,27 @@ const launch = {
   rowVersion: 2,
 };
 
+const launchPage = (items: unknown[], totalElements = items.length) => ({
+  items,
+  page: 0,
+  size: 10,
+  totalElements,
+  totalPages: Math.ceil(totalElements / 10),
+  sort: [],
+});
+
+/** The query string the recent-launches table sent to the BFF in its latest call. */
+const lastQuery = () => {
+  const [query] = api.queryEtlLaunches.mock.calls.at(-1) as [Parameters<typeof serializeListQuery>[0]];
+  return serializeListQuery(query);
+};
+
+/** The card of a process: its name also appears in the process filter and in the table. */
+async function processCard(name: string): Promise<HTMLElement> {
+  const matches = await screen.findAllByText(name);
+  return matches.map((element) => element.closest('li')).find((item): item is HTMLLIElement => item !== null) as HTMLElement;
+}
+
 function capabilities(execute: boolean) {
   api.getLoadManagerCapabilities.mockResolvedValue({
     canReadEtlExecutions: true,
@@ -96,7 +118,7 @@ beforeEach(() => {
   });
   api.getEtlStatus.mockResolvedValue({ running: false, active: [] });
   api.listEtlProcesses.mockResolvedValue(processes);
-  api.listEtlLaunches.mockResolvedValue({ items: [], page: 0, size: 10, totalElements: 0, totalPages: 0 });
+  api.queryEtlLaunches.mockResolvedValue(launchPage([]));
   api.listEtlSchedules.mockResolvedValue([]);
   listAcademicClosures.mockResolvedValue({
     items: [{ closureId: 7, gestion: 2026, periodo: 2, status: 'CERRADO' }],
@@ -114,7 +136,7 @@ describe('AdminLoadManagerPage', () => {
     render(<AdminLoadManagerPage />);
 
     expect(await screen.findByText('En línea')).toBeTruthy();
-    const card = (await screen.findByText('Sincronización del catálogo académico')).closest('li') as HTMLElement;
+    const card = await processCard('Sincronización del catálogo académico');
     fireEvent.click(within(card).getByRole('button', { name: /Ejecutar/ }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /Ejecutar/ }));
@@ -128,7 +150,7 @@ describe('AdminLoadManagerPage', () => {
     api.launchEtlProcess.mockResolvedValue({ ...launch, processCode: 'VERTICAL_LOAD' });
     render(<AdminLoadManagerPage />);
 
-    const card = (await screen.findByText('Carga vertical del DW')).closest('li') as HTMLElement;
+    const card = await processCard('Carga vertical del DW');
     fireEvent.click(within(card).getByRole('button', { name: /Ejecutar/ }));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText(/Gestión 2026 · periodo 2/);
@@ -174,7 +196,7 @@ describe('AdminLoadManagerPage', () => {
     api.launchEtlProcess.mockResolvedValue({ ...launch, processCode: 'VERTICAL_LOAD' });
     render(<AdminLoadManagerPage />);
 
-    const card = (await screen.findByText('Carga vertical del DW')).closest('li') as HTMLElement;
+    const card = await processCard('Carga vertical del DW');
     fireEvent.click(within(card).getByRole('button', { name: /Ejecutar/ }));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText(/Gestión 2026 · periodo 2/);
@@ -211,15 +233,116 @@ describe('AdminLoadManagerPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Detener' }));
 
     await waitFor(() => expect(api.stopEtlLaunch).toHaveBeenCalledWith(launch.id));
-    expect(await screen.findByRole('status')).toBeTruthy();
+    expect(await screen.findByText(/Se pidió detener/)).toBeTruthy();
   });
 
   it('is read-only without dw:etl:execute', async () => {
     capabilities(false);
     render(<AdminLoadManagerPage />);
 
-    await screen.findByText('Carga vertical del DW');
+    await processCard('Carga vertical del DW');
     expect(screen.queryByRole('button', { name: /Ejecutar/ })).toBeNull();
     expect(screen.getByText(/se requiere el permiso dw:etl:execute/)).toBeTruthy();
+  });
+
+  describe('recent launches (TBL-104, server mode)', () => {
+    const launches = [
+      { ...launch, id: 'a', status: 'SUCCEEDED', active: false, resultSummary: 'Carga completa' },
+      { ...launch, id: 'b', processCode: 'VERTICAL_LOAD', trigger: 'SCHEDULED', status: 'FAILED', active: false, resultSummary: 'Hop no responde' },
+    ];
+
+    it('shows the rows the server returned, newest first, ten per page', async () => {
+      capabilities(false);
+      api.queryEtlLaunches.mockResolvedValue(launchPage(launches));
+      render(<AdminLoadManagerPage />);
+
+      await screen.findByText('Hop no responde');
+      const table = screen.getByRole('table', { name: 'Últimos lanzamientos' });
+      expect(table.querySelectorAll('tbody tr')).toHaveLength(2);
+      expect(api.queryEtlLaunches).toHaveBeenCalledTimes(1);
+      expect(api.queryEtlLaunches).toHaveBeenCalledWith(expect.objectContaining({ page: 0, size: 10 }), expect.any(AbortSignal));
+      expect(lastQuery().get('sort')).toBe('requestedAt,desc');
+      expect(api.listEtlSchedules).toHaveBeenCalled();
+    });
+
+    it('quick-filters by status and origin and filters by process on the server', async () => {
+      capabilities(false);
+      api.queryEtlLaunches.mockResolvedValue(launchPage(launches));
+      render(<AdminLoadManagerPage />);
+      await screen.findByText('Hop no responde');
+      // The process filter takes its options from the catalog, which loads next to the table.
+      await within(screen.getByLabelText('Filtrar por Proceso')).findByRole('option', { name: 'Carga vertical del DW' });
+
+      fireEvent.click(within(screen.getByRole('group', { name: 'Origen' })).getByRole('button', { name: 'Programada' }));
+      await waitFor(() => expect(lastQuery().get('trigger')).toBe('SCHEDULED'));
+      fireEvent.click(within(screen.getByRole('group', { name: 'Estado' })).getByRole('button', { name: 'Fallida' }));
+      await waitFor(() => expect(lastQuery().get('status')).toBe('FAILED'));
+      fireEvent.change(screen.getByLabelText('Filtrar por Proceso'), { target: { value: 'VERTICAL_LOAD' } });
+
+      await waitFor(() => expect(lastQuery().get('processCode')).toBe('VERTICAL_LOAD'));
+      expect(lastQuery().get('trigger')).toBe('SCHEDULED');
+      expect(lastQuery().get('page')).toBe('0');
+    });
+
+    it('sorts and pages on the server, and has no search box or export', async () => {
+      capabilities(false);
+      api.queryEtlLaunches.mockResolvedValue(launchPage(launches, 25));
+      render(<AdminLoadManagerPage />);
+      await screen.findByText('Hop no responde');
+      const table = screen.getByRole('table', { name: 'Últimos lanzamientos' });
+
+      fireEvent.click(within(table).getByRole('button', { name: 'Proceso' }));
+      await waitFor(() => expect(lastQuery().getAll('sort')).toEqual(['processCode,asc']));
+      fireEvent.click(within(table).getByRole('button', { name: 'Solicitado' }));
+      await waitFor(() => expect(lastQuery().getAll('sort')).toEqual(['requestedAt,desc']));
+      fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+      await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
+
+      expect(within(table).queryByRole('button', { name: 'Resultado' })).toBeNull();
+      expect(screen.queryByRole('searchbox')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+    });
+
+    it('keeps the rows while the next page loads', async () => {
+      capabilities(false);
+      api.queryEtlLaunches.mockResolvedValue(launchPage(launches, 25));
+      render(<AdminLoadManagerPage />);
+      await screen.findByText('Hop no responde');
+      let release: (value: unknown) => void = () => undefined;
+      api.queryEtlLaunches.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+
+      const table = screen.getByRole('table', { name: 'Últimos lanzamientos' });
+      await waitFor(() => expect(table.getAttribute('aria-busy')).toBe('true'));
+      expect(screen.getByText('Hop no responde')).toBeTruthy();
+
+      await act(async () => release(launchPage([{ ...launches[0], id: 'c', resultSummary: 'Segunda página' }], 25)));
+      expect(await screen.findByText('Segunda página')).toBeTruthy();
+    });
+
+    it('offers a retry when the launches cannot be read, without hiding the rest of the panel', async () => {
+      capabilities(false);
+      api.queryEtlLaunches.mockRejectedValueOnce(new Error('Load Manager no responde'));
+      render(<AdminLoadManagerPage />);
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Load Manager no responde');
+      expect(await processCard('Carga vertical del DW')).toBeTruthy();
+      api.queryEtlLaunches.mockResolvedValue(launchPage(launches));
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+      expect(await screen.findByText('Hop no responde')).toBeTruthy();
+    });
+
+    it('reads the launches again with the panel refresh', async () => {
+      capabilities(false);
+      render(<AdminLoadManagerPage />);
+      await processCard('Carga vertical del DW');
+      await waitFor(() => expect(api.queryEtlLaunches).toHaveBeenCalledTimes(1));
+
+      fireEvent.click(screen.getByRole('button', { name: /Actualizar/ }));
+
+      await waitFor(() => expect(api.queryEtlLaunches).toHaveBeenCalledTimes(2));
+    });
   });
 });

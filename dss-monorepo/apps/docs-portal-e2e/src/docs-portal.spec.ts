@@ -55,15 +55,16 @@ test.describe('desktop', () => {
     await expect(page.getByText('Crear corte académico')).toHaveCount(0);
   });
 
-  test('theme toggle persists across navigation', async ({ page }) => {
+  test('appearance choice persists across navigation', async ({ page }) => {
     await page.goto('/');
     const html = page.locator('html');
-    const initial = await html.getAttribute('data-docs-theme');
-    await page.getByRole('button', { name: /Activar tema/ }).click();
-    const toggled = initial === 'dark' ? 'light' : 'dark';
-    await expect(html).toHaveAttribute('data-docs-theme', toggled);
+    await page.getByRole('button', { name: 'Apariencia: elegir tema' }).click();
+    await page.getByRole('menuitemradio', { name: 'Oscuro · Índigo' }).click();
+    await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
+    await expect(html).toHaveAttribute('data-palette', 'indigo');
     await page.goto('/reference');
-    await expect(html).toHaveAttribute('data-docs-theme', toggled);
+    await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
+    await expect(html).toHaveAttribute('data-palette', 'indigo');
   });
 
   test('unknown guide returns the portal 404 page', async ({ page }) => {

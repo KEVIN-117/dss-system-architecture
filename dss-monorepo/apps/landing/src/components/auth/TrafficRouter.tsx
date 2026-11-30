@@ -12,8 +12,6 @@ import {
   ArrowIcon,
   GatewayEyebrow,
   GatewayScene,
-  SCENE_IMAGE_LIST,
-  SCENE_IMAGES,
   type GatewayTone,
   type SceneState,
 } from './GatewayScene';
@@ -114,7 +112,7 @@ export function TrafficRouter() {
         action={
           <Link
             href="/login"
-            className="inline-flex h-10 items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 text-sm font-medium text-white transition-colors hover:border-dss-cyan-400/50 hover:bg-white/15"
+            className="inline-flex h-10 items-center gap-2 rounded-full border border-inverse-foreground/15 bg-inverse-foreground/10 px-4 text-sm font-medium text-inverse-foreground transition-colors hover:border-inverse-accent/50 hover:bg-inverse-foreground/15"
           >
             Volver al inicio de sesión
             <ArrowIcon />
@@ -192,8 +190,7 @@ function StatusMessage({
 
   return (
     <GatewayScene
-      image={SCENE_IMAGES[scene]}
-      scenes={SCENE_IMAGE_LIST}
+      scene={scene}
       tone={tone}
       panelProps={{ 'aria-live': 'polite', 'aria-busy': !isError }}
     >
@@ -209,7 +206,7 @@ function StatusMessage({
         <h1 className="relative mt-8 font-heading text-2xl leading-tight font-semibold tracking-tight text-balance sm:text-3xl">
           {title}
         </h1>
-        <p className="relative mt-3 text-sm leading-relaxed text-white/65 sm:text-base">
+        <p className="relative mt-3 text-sm leading-relaxed text-inverse-muted-foreground sm:text-base">
           {detail}
         </p>
       </div>
@@ -219,9 +216,9 @@ function StatusMessage({
       {progress ? (
         <div
           aria-hidden="true"
-          className="relative mt-6 h-1 overflow-hidden rounded-full bg-white/10"
+          className="relative mt-6 h-1 overflow-hidden rounded-full bg-inverse-foreground/10"
         >
-          <div className="gateway-sweep absolute inset-y-0 w-2/5 rounded-full bg-linear-to-r from-transparent via-dss-cyan-400 to-transparent" />
+          <div className="gateway-sweep absolute inset-y-0 w-2/5 rounded-full bg-linear-to-r from-transparent via-inverse-accent to-transparent" />
         </div>
       ) : null}
 
@@ -238,7 +235,7 @@ function StatusEmblem({ tone }: { tone: GatewayTone }) {
     return (
       <span
         aria-hidden="true"
-        className="grid size-11 place-items-center rounded-full border border-dss-red-500/40 bg-dss-red-500/15 text-red-300 shadow-[0_0_24px_-4px] shadow-dss-red-500/60"
+        className="grid size-11 place-items-center rounded-full border border-inverse-destructive/40 bg-inverse-destructive/15 text-inverse-destructive shadow-[0_0_24px_-4px] shadow-inverse-destructive/60"
       >
         <svg
           viewBox="0 0 24 24"
@@ -260,17 +257,17 @@ function StatusEmblem({ tone }: { tone: GatewayTone }) {
       aria-hidden="true"
       className="relative grid size-11 place-items-center"
     >
-      <span className="absolute inset-0 rounded-full border border-white/10" />
+      <span className="absolute inset-0 rounded-full border border-inverse-foreground/10" />
       <span
         className="gateway-spin absolute inset-0 rounded-full"
         style={{
           background:
-            'conic-gradient(from 0deg, transparent 0 55%, var(--dss-blue-500) 75%, var(--dss-cyan-400) 100%)',
+            'conic-gradient(from 0deg, transparent 0 55%, color-mix(in srgb, var(--inverse-accent) 40%, transparent) 75%, var(--inverse-accent) 100%)',
           mask: SPINNER_MASK,
           WebkitMask: SPINNER_MASK,
         }}
       />
-      <span className="size-2 rounded-full bg-dss-cyan-400 shadow-[0_0_12px] shadow-dss-cyan-400" />
+      <span className="size-2 rounded-full bg-inverse-accent shadow-[0_0_12px] shadow-inverse-accent" />
     </span>
   );
 }

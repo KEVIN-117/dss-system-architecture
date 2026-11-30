@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Button, Loader } from '@dss-monorepo/design-system';
+import { Button, DataTable, Loader } from '@dss-monorepo/design-system';
 import { LineChart, Play, RefreshCw } from 'lucide-react';
 
 import type { ModelCadence } from '../../data-access/ml-operations';
@@ -13,6 +13,7 @@ import {
   type ForecastRun,
   type ForecastSeries,
 } from '../../data-access/ml-studio';
+import type { TableColumn } from '../../lib/table-types';
 import { dateTime, decimal, percent } from './model-charts';
 import { ForecastChart } from './studio-charts';
 import { ErrorAlert, JobProgress, Kpi, Notice, Panel, errorMessage, jobError, useJobPolling } from './studio-ui';
@@ -28,6 +29,61 @@ const MODEL_LABELS: Record<string, string> = {
   linear_trend_lag: 'Tendencia lineal con rezago',
   seasonal_naive: 'Ingenuo estacional',
 };
+
+type Candidate = NonNullable<ForecastRun['backtest']['candidates']>[number];
+const getCandidateId = (candidate: Candidate) => candidate.model;
+
+/** Backtest of every model the run tried; the chosen one is in bold. */
+function CandidatesTable({ candidates, chosen }: { candidates: Candidate[]; chosen: string }) {
+  const columns = React.useMemo<TableColumn<Candidate>[]>(() => {
+    const weight = (candidate: Candidate) => (candidate.model === chosen ? 'font-semibold' : '');
+    return [
+      {
+        id: 'model',
+        accessorFn: (candidate) => MODEL_LABELS[candidate.model] ?? candidate.model,
+        meta: { label: 'Modelo', mobile: 'title' },
+        cell: ({ row }) => (
+          <span className={weight(row.original)}>{MODEL_LABELS[row.original.model] ?? row.original.model}</span>
+        ),
+      },
+      {
+        id: 'mae',
+        accessorFn: (candidate) => candidate.mae ?? null,
+        meta: { label: 'MAE', align: 'right', mobile: 'meta', csv: (candidate) => decimal(candidate.mae, 1) },
+        cell: ({ row }) => (
+          <span className={`tabular-nums ${weight(row.original)}`}>{decimal(row.original.mae, 1)}</span>
+        ),
+      },
+      {
+        id: 'rmse',
+        accessorFn: (candidate) => candidate.rmse ?? null,
+        meta: { label: 'RMSE', align: 'right', mobile: 'meta', csv: (candidate) => decimal(candidate.rmse, 1) },
+        cell: ({ row }) => (
+          <span className={`tabular-nums ${weight(row.original)}`}>{decimal(row.original.rmse, 1)}</span>
+        ),
+      },
+      {
+        id: 'mape',
+        accessorFn: (candidate) => candidate.mape ?? null,
+        meta: { label: 'MAPE', align: 'right', mobile: 'meta', csv: (candidate) => percent(candidate.mape) },
+        cell: ({ row }) => (
+          <span className={`tabular-nums ${weight(row.original)}`}>{percent(row.original.mape)}</span>
+        ),
+      },
+    ];
+  }, [chosen]);
+
+  return (
+    <DataTable<Candidate>
+      caption="Modelos evaluados en el backtest"
+      columns={columns}
+      data={candidates}
+      getRowId={getCandidateId}
+      search={false}
+      exportCsv={{ filename: 'pronosticos-modelos-evaluados' }}
+    />
+  );
+}
 
 function isForecastSeries(value: string | null): value is ForecastSeries {
   return value !== null && (FORECAST_SERIES as readonly string[]).includes(value);
@@ -229,26 +285,7 @@ export function MlForecastsPage() {
                 </Panel>
                 {(detail.backtest.candidates?.length ?? 0) > 1 && (
                   <Panel title="Modelos evaluados" description="Se elige el de menor MAE; ante un empate (1 %) gana el más simple.">
-                    <table className="w-full text-left text-sm">
-                      <thead className="text-xs uppercase tracking-wide text-muted-foreground">
-                        <tr>
-                          <th className="py-2">Modelo</th>
-                          <th className="py-2 text-right">MAE</th>
-                          <th className="py-2 text-right">RMSE</th>
-                          <th className="py-2 text-right">MAPE</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {detail.backtest.candidates?.map((candidate) => (
-                          <tr key={candidate.model} className={candidate.model === detail.model_kind ? 'font-semibold' : ''}>
-                            <td className="py-2">{MODEL_LABELS[candidate.model] ?? candidate.model}</td>
-                            <td className="py-2 text-right tabular-nums">{decimal(candidate.mae, 1)}</td>
-                            <td className="py-2 text-right tabular-nums">{decimal(candidate.rmse, 1)}</td>
-                            <td className="py-2 text-right tabular-nums">{percent(candidate.mape)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <CandidatesTable candidates={detail.backtest.candidates ?? []} chosen={detail.model_kind} />
                   </Panel>
                 )}
               </>

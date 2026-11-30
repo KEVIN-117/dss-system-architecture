@@ -5,84 +5,36 @@ import {
   type ExecutionStatus,
 } from '@dss-monorepo/dw-control-connector/server';
 
-import { invalidDwRequest, withDwControl } from '../../_lib/dw-control-route';
+import { toPage, type ListQuery } from '@dss-monorepo/list-query';
+
+import { ETL_EXECUTIONS_LIST_POLICY } from '../../../../_lib/list-policies';
+import { readListQuery } from '../../../../_lib/list-query';
+import { withDwControl } from '../../_lib/dw-control-route';
 
 export const runtime = 'nodejs';
 
 export function GET(request: Request): Promise<Response> {
-  const query = parseQuery(new URL(request.url).searchParams);
-  if (!query)
-    return Promise.resolve(invalidDwRequest('Invalid ETL execution filters'));
+  const parsed = readListQuery(request, ETL_EXECUTIONS_LIST_POLICY);
+  if (!parsed.ok) return Promise.resolve(parsed.response);
+  const { query } = parsed;
   return withDwControl(
     request,
     'DW_ETL_MONITOR_READ',
-    (config, _authentication, signal) =>
-      listEtlExecutions(config, query, signal),
+    async (config, _authentication, signal) =>
+      toPage(await listEtlExecutions(config, toExecutionQuery(query), signal), query.sort),
   );
 }
 
-function parseQuery(params: URLSearchParams): ExecutionListQuery | null {
-  const allowed = new Set([
-    'status',
-    'executionKind',
-    'gestion',
-    'periodo',
-    'closureId',
-    'page',
-    'size',
-  ]);
-  const keys = [...new Set(params.keys())];
-  if (
-    keys.some((key) => !allowed.has(key)) ||
-    keys.some((key) => params.getAll(key).length > 1)
-  )
-    return null;
-  const status = params.get('status');
-  const executionKind = params.get('executionKind');
-  const gestion = integerParam(params, 'gestion');
-  const periodo = integerParam(params, 'periodo');
-  const closureId = integerParam(params, 'closureId');
-  const page = integerParam(params, 'page');
-  const size = integerParam(params, 'size');
-  if (
-    gestion === null ||
-    periodo === null ||
-    closureId === null ||
-    page === null ||
-    size === null ||
-    (status !== null &&
-      ![
-        'SOLICITADA',
-        'EN_EJECUCION',
-        'PUBLICANDO',
-        'EXITOSA',
-        'FALLIDA',
-        'CANCELADA',
-      ].includes(status)) ||
-    (executionKind !== null &&
-      !['HISTORICA', 'CIERRE_ACADEMICO', 'REPROCESO'].includes(executionKind))
-  )
-    return null;
+function toExecutionQuery(query: ListQuery): ExecutionListQuery {
+  const { status, executionKind, gestion, periodo, closureId } = query.filters as Record<string, string | undefined>;
   return {
-    ...(status === null ? {} : { status: status as ExecutionStatus }),
-    ...(executionKind === null
-      ? {}
-      : { executionKind: executionKind as ExecutionKind }),
-    ...(gestion === undefined ? {} : { gestion }),
-    ...(periodo === undefined ? {} : { periodo }),
-    ...(closureId === undefined ? {} : { closureId }),
-    ...(page === undefined ? {} : { page }),
-    ...(size === undefined ? {} : { size }),
+    ...(status === undefined ? {} : { status: status as ExecutionStatus }),
+    ...(executionKind === undefined ? {} : { executionKind: executionKind as ExecutionKind }),
+    ...(gestion === undefined ? {} : { gestion: Number(gestion) }),
+    ...(periodo === undefined ? {} : { periodo: Number(periodo) }),
+    ...(closureId === undefined ? {} : { closureId: Number(closureId) }),
+    sort: query.sort,
+    page: query.page,
+    size: query.size,
   };
-}
-
-function integerParam(
-  params: URLSearchParams,
-  key: string,
-): number | null | undefined {
-  const value = params.get(key);
-  if (value === null) return undefined;
-  if (!/^\d+$/.test(value)) return null;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) ? parsed : null;
 }

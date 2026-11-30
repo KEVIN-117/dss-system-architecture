@@ -12,6 +12,62 @@ class PublicationConflict(ValueError):
     pass
 
 
+class InvalidResultsQuery(ValueError):
+    """Sort, search or filter parameters of a results page outside the allowlist or limits."""
+
+
+# Public sort field -> column of prediction_results / v_published_prediction. Identifiers are
+# never taken from input: only these values reach the ORDER BY clause.
+RESULT_SORT_COLUMNS: dict[str, str] = {
+    "event_probability": "event_probability",
+    "predicted_class": "predicted_class",
+    "subject_ref": "subject_ref",
+    "program_ref": "program_ref",
+}
+# Columns that may be NULL (regression rows have no class/probability): always last.
+_NULLABLE_SORT = {"event_probability", "predicted_class"}
+MAX_RESULT_SORTS = 3
+MAX_RESULT_SEARCH_LENGTH = 64
+MAX_RESULT_FILTER_VALUES = 50
+DEFAULT_RESULT_SORT: tuple[tuple[str, str], ...] = (("subject_ref", "asc"),)
+
+
+def parse_result_sort(values: Sequence[str] | None) -> tuple[tuple[str, str], ...]:
+    """Parse repeated ``field,dir`` items; empty input keeps the default order."""
+    if not values:
+        return DEFAULT_RESULT_SORT
+    if len(values) > MAX_RESULT_SORTS:
+        raise InvalidResultsQuery(f"At most {MAX_RESULT_SORTS} sort criteria are allowed.")
+    parsed: list[tuple[str, str]] = []
+    for raw in values:
+        field, sep, direction = str(raw).partition(",")
+        direction = direction.strip().lower() if sep else "asc"
+        field = field.strip()
+        if field not in RESULT_SORT_COLUMNS:
+            raise InvalidResultsQuery("Sort field is not allowed.")
+        if direction not in {"asc", "desc"}:
+            raise InvalidResultsQuery("Sort direction must be asc or desc.")
+        if any(existing == field for existing, _ in parsed):
+            raise InvalidResultsQuery("Sort fields must not repeat.")
+        parsed.append((field, direction))
+    return tuple(parsed)
+
+
+def _order_by(sort: Sequence[tuple[str, str]]) -> str:
+    parts: list[str] = []
+    for field, direction in sort:
+        column = RESULT_SORT_COLUMNS[field]
+        parts.append(f"{column} {'DESC' if direction == 'desc' else 'ASC'}"
+                     + (" NULLS LAST" if field in _NULLABLE_SORT else ""))
+    if not any(field == "subject_ref" for field, _ in sort):
+        parts.append("subject_ref ASC")  # stable tie-breaker: (batch_id, subject_ref) is unique
+    return ", ".join(parts)
+
+
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 class _ClosingSqliteConnection(sqlite3.Connection):
     def __exit__(self, exc_type, exc, tb):
         try:
@@ -48,7 +104,12 @@ class PredictionPublicationStore:
                     closure_id TEXT NOT NULL, predicted_class TEXT, event_probability REAL,
                     model_id TEXT NOT NULL, model_version TEXT NOT NULL, generated_at TEXT NOT NULL,
                     predicted_value REAL, prediction_interval TEXT,
-                    PRIMARY KEY(batch_id,subject_ref));""")
+                    PRIMARY KEY(batch_id,subject_ref));
+                    CREATE TABLE IF NOT EXISTS prediction_export_audit (
+                    export_id TEXT PRIMARY KEY, occurred_at TEXT NOT NULL, actor_subject TEXT NOT NULL,
+                    actor_username TEXT, program_ref TEXT NOT NULL, closure_id TEXT NOT NULL,
+                    event_code TEXT NOT NULL, filters TEXT NOT NULL DEFAULT '',
+                    row_count INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL, failure_reason TEXT);""")
                 # PRED-103: regression results have no class; upgrade older files.
                 result_columns = {row["name"]: row for row in c.execute("PRAGMA table_info(prediction_results)").fetchall()}
                 if "predicted_value" not in result_columns:
@@ -126,7 +187,16 @@ class PredictionPublicationStore:
                             f"SELECT * FROM {table} WHERE idempotency_scope=%s AND idempotency_key=%s", (scope, key)).fetchone()
         return self._decode(row) if row else None
 
-    def get(self, batch_id: str, include_results: bool = False, limit: int = 500, offset: int = 0) -> dict[str, Any] | None:
+    def get(self, batch_id: str, include_results: bool = False, limit: int = 500, offset: int = 0,
+            sort: Sequence[tuple[str, str]] | None = None, q: str | None = None,
+            predicted_classes: Sequence[str] | None = None,
+            program_refs: Sequence[str] | None = None) -> dict[str, Any] | None:
+        """Batch with, optionally, one page of its results.
+
+        ``sort`` is a validated ``(field, dir)`` sequence (see ``parse_result_sort``); ``q`` is a
+        case-insensitive contains on ``subject_ref``; the class/program filters are exact matches.
+        ``result_count`` is the whole batch, ``filtered_count`` the rows matching the filters.
+        """
         table = "prediction_batches" if self._sqlite else "ml_workspace.prediction_batch"
         with self._connect() as c:
             row = c.execute(f"SELECT * FROM {table} WHERE batch_id=?" if self._sqlite else
@@ -135,14 +205,54 @@ class PredictionPublicationStore:
                 return None
             result = self._decode(row)
             if include_results and result["status"] == "PUBLISHED":
+                ph = "?" if self._sqlite else "%s"
                 results = "prediction_results" if self._sqlite else "ml_workspace.v_published_prediction"
-                rows = c.execute(f"SELECT * FROM {results} WHERE batch_id=? ORDER BY subject_ref LIMIT ? OFFSET ?" if self._sqlite else
-                                 f"SELECT * FROM {results} WHERE batch_id=%s ORDER BY subject_ref LIMIT %s OFFSET %s", (batch_id, limit, offset)).fetchall()
+                term = (q or "").strip()
+                if len(term) > MAX_RESULT_SEARCH_LENGTH:
+                    raise InvalidResultsQuery("Search text is too long.")
+                classes = list(dict.fromkeys(predicted_classes or []))
+                programs = list(dict.fromkeys(program_refs or []))
+                if len(classes) > MAX_RESULT_FILTER_VALUES or len(programs) > MAX_RESULT_FILTER_VALUES:
+                    raise InvalidResultsQuery("Too many filter values.")
+                if any(len(value) > 64 for value in (*classes, *programs)):
+                    raise InvalidResultsQuery("Filter value is too long.")
+                where = [f"batch_id={ph}"]
+                args: list[Any] = [batch_id]
+                if term:
+                    where.append(f"LOWER(subject_ref) LIKE {ph} ESCAPE '\\'")
+                    args.append(f"%{_escape_like(term.lower())}%")
+                if classes:
+                    where.append(f"predicted_class IN ({','.join([ph] * len(classes))})")
+                    args.extend(classes)
+                if programs:
+                    where.append(f"program_ref IN ({','.join([ph] * len(programs))})")
+                    args.extend(programs)
+                filtered = len(where) > 1
+                order = _order_by(sort or DEFAULT_RESULT_SORT)
+                clause = " AND ".join(where)
+                rows = c.execute(f"SELECT * FROM {results} WHERE {clause} ORDER BY {order} LIMIT {ph} OFFSET {ph}",
+                                 (*args, limit, offset)).fetchall()
+                filtered_count = (int(c.execute(f"SELECT COUNT(*) AS n FROM {results} WHERE {clause}", args).fetchone()["n"])
+                                  if filtered else result["result_count"])
                 result["results"] = [self._decode(item) for item in rows]
                 result["result_offset"] = offset
                 result["result_limit"] = limit
-                result["has_more"] = offset + len(rows) < result["result_count"]
+                result["filtered_count"] = filtered_count
+                result["has_more"] = offset + len(rows) < filtered_count
             return result
+
+    def record_export_audit(self, entry: Mapping[str, Any]) -> None:
+        """Append one row to the export audit (TBL-103.4); ``ml_workspace.prediction_export_audit`` in PostgreSQL."""
+        table = "prediction_export_audit" if self._sqlite else "ml_workspace.prediction_export_audit"
+        ph = "?" if self._sqlite else "%s"
+        values = (str(entry["export_id"]), entry["occurred_at"], entry["actor_subject"], entry.get("actor_username"),
+                  entry["program_ref"], str(entry["closure_id"]), entry["event_code"], entry.get("filters") or "",
+                  int(entry.get("row_count") or 0), entry["outcome"], entry.get("failure_reason"))
+        with self._connect() as c:
+            c.execute(f"""INSERT INTO {table}
+                (export_id,occurred_at,actor_subject,actor_username,program_ref,closure_id,event_code,filters,
+                 row_count,outcome,failure_reason)
+                VALUES ({','.join([ph] * len(values))})""", values)
 
     def current(self, program_ref: str, closure_id: str,
                 event_code: str = "PROGRAM_DROPOUT_NEXT_EXPECTED_CLOSURE") -> dict[str, Any] | None:

@@ -56,6 +56,8 @@ export interface AdminUserDirectoryQuery {
   role?: string;
   facultyId?: number;
   careerId?: string;
+  /** Repeated `sort=field,direction`; auth-service validates the field against its own allowlist. */
+  sort?: ReadonlyArray<{ field: string; direction: 'asc' | 'desc' }>;
   page?: number;
   size?: number;
 }
@@ -131,6 +133,7 @@ export async function listAdminUsers(
   if (query.role?.trim()) search.set('role', query.role.trim());
   if (query.facultyId !== undefined) search.set('facultyId', String(query.facultyId));
   if (query.careerId?.trim()) search.set('careerId', query.careerId.trim());
+  for (const { field, direction } of query.sort ?? []) search.append('sort', `${field},${direction}`);
   if (query.page !== undefined) search.set('page', String(query.page));
   if (query.size !== undefined) search.set('size', String(query.size));
 
@@ -389,8 +392,18 @@ function isAdminUserDirectoryQuery(value: AdminUserDirectoryQuery): boolean {
     (value.role === undefined || (isString(value.role) && value.role.length <= 50)) &&
     (value.facultyId === undefined || (Number.isInteger(value.facultyId) && value.facultyId >= 0)) &&
     (value.careerId === undefined || (isString(value.careerId) && /^[A-Za-z0-9]{3}$/.test(value.careerId))) &&
+    (value.sort === undefined || (Array.isArray(value.sort) && value.sort.length <= 3 && value.sort.every(isSortCriterion))) &&
     (value.page === undefined || isNonNegativeInteger(value.page)) &&
     (value.size === undefined || (Number.isInteger(value.size) && value.size > 0 && value.size <= 100));
+}
+
+function isSortCriterion(value: { field: string; direction: string }): boolean {
+  return (
+    isRecord(value) &&
+    isString(value.field) &&
+    /^[A-Za-z]{1,32}$/.test(value.field) &&
+    (value.direction === 'asc' || value.direction === 'desc')
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -506,6 +519,39 @@ export async function callAuthServiceIam(
   } catch {
     throw new AuthServiceClientError(502, 'auth-service returned an invalid IAM response');
   }
+}
+
+/**
+ * Opens one CSV export of auth-service (`/api/v1/admin/.../export`, TBL-103.4) with the user's own bearer token and
+ * returns the upstream response with its body unread, so the caller can stream it through unchanged. A rejection
+ * (403 without the export permission, 422 over the row cap, 400...) keeps its status and domain message like
+ * {@link callAuthServiceIam}; 5xx bodies are never exposed.
+ */
+export async function openAuthServiceCsvExport(
+  authServiceUrl: string,
+  bearerToken: string,
+  path: string,
+  query: URLSearchParams,
+  signal?: AbortSignal,
+): Promise<Response> {
+  if (!/^\/admin\/[a-z/-]+\/export$/.test(path) || path.includes('..')) {
+    throw new AuthServiceClientError(400, 'Invalid export path');
+  }
+  const suffix = [...query.keys()].length ? `?${query.toString()}` : '';
+  const response = await fetchAuthService(
+    `${authServiceUrl.replace(/\/$/, '')}/api/v1${path}${suffix}`,
+    {
+      method: 'GET',
+      headers: { Accept: 'text/csv', Authorization: `Bearer ${bearerToken}` },
+      redirect: 'manual',
+    },
+    signal,
+  );
+  if (!response.ok) {
+    const problem = response.status < 500 ? await readProblem(response) : null;
+    throw new AuthServiceIamError(response.status, problem?.title ?? null, problem?.detail ?? null);
+  }
+  return response;
 }
 
 async function readProblem(response: Response): Promise<{ title: string | null; detail: string | null } | null> {

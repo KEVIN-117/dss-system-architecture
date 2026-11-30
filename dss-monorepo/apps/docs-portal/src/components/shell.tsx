@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, ChevronRight, Code2, Lock, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import { BookOpen, ChevronRight, Code2, Lock, Menu, Search, X } from 'lucide-react';
+import { AppearanceMenu } from '@dss-monorepo/design-system/theme';
 import type { SearchEntry } from '../lib/content';
 import { normalize } from '../lib/slug';
 
@@ -20,9 +21,6 @@ export type NavData = {
     operations: Array<{ href: string; method: string; title: string }>;
   }>;
 };
-
-type Theme = 'light' | 'dark';
-const themeKey = 'dss-docs-theme';
 
 function MethodBadge({ method }: { method: string }) {
   return <span className={`dp-method dp-method-${method.toLowerCase()}`}>{method}</span>;
@@ -58,7 +56,6 @@ export default function Shell({ nav, index, children }: { nav: NavData; index: S
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [theme, setTheme] = useState<Theme>('light');
   const searchRef = useRef<HTMLInputElement>(null);
   const results = useMemo(() => search(index, query), [index, query]);
   const inReference = pathname.startsWith('/reference');
@@ -70,7 +67,6 @@ export default function Shell({ nav, index, children }: { nav: NavData; index: S
   }, [pathname]);
 
   useEffect(() => {
-    setTheme(document.documentElement.dataset.docsTheme === 'dark' ? 'dark' : 'light');
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -82,18 +78,6 @@ export default function Shell({ nav, index, children }: { nav: NavData; index: S
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-
-  const toggleTheme = () => {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.docsTheme = next;
-    document.documentElement.style.colorScheme = next;
-    try {
-      window.localStorage.setItem(themeKey, next);
-    } catch {
-      // The choice still applies for this visit when storage is unavailable.
-    }
-    setTheme(next);
-  };
 
   const isActive = (href: string) => pathname === href;
 
@@ -143,15 +127,7 @@ export default function Shell({ nav, index, children }: { nav: NavData; index: S
           <span>Buscar</span>
           <kbd>Ctrl K</kbd>
         </button>
-        <button
-          className="dp-icon-button"
-          type="button"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Activar tema claro' : 'Activar tema oscuro'}
-          title={theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}
-        >
-          {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-        </button>
+        <AppearanceMenu />
       </header>
 
       <div className="dp-body">

@@ -44,6 +44,11 @@ import {
   type ViewMeasure,
 } from './rendimiento-views';
 import { StackedShareChart } from './stacked-share-chart';
+import {
+  ReportTable,
+  numberColumn,
+  type ReportColumn,
+} from '../report-table';
 
 type Values = Record<string, number | null>;
 interface Row {
@@ -117,6 +122,13 @@ function deltaFor(
   };
 }
 
+type MeasureRow = Row & { id: string; rank: number };
+
+/**
+ * Table of a view's measures per gestión or per breakdown member. Client-mode DataTable over what the
+ * BFF returned: masked cells (null) show "—", export as "—" and sort after every real value. The trend
+ * table is a handful of gestiones, so it has no search; the ranked breakdown can be long and keeps it.
+ */
 function MeasureTable({
   view,
   rows,
@@ -131,81 +143,68 @@ function MeasureTable({
   onSelect?: (label: string) => void;
 }) {
   const caption = `${view.title} por ${labelHeader.toLocaleLowerCase('es')}`;
+  const data = useMemo<MeasureRow[]>(
+    () => rows.map((row, index) => ({ ...row, id: row.label, rank: index + 1 })),
+    [rows],
+  );
+  const columns = useMemo<ReportColumn<MeasureRow>[]>(() => {
+    const label: ReportColumn<MeasureRow> = {
+      id: 'label',
+      accessorFn: (row) => row.label,
+      sortingFn: 'alphanumeric',
+      meta: { label: labelHeader, mobile: 'title' },
+      cell: ({ row }) =>
+        onSelect ? (
+          <button
+            type="button"
+            className="group/drill inline-flex items-center gap-1 rounded-md text-left font-medium text-foreground underline decoration-role-accent/40 underline-offset-4 transition-colors hover:text-role-accent hover:decoration-role-accent focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none"
+            onClick={() => onSelect(row.original.label)}
+            aria-label={`Ver el detalle de ${row.original.label}`}
+          >
+            {row.original.label}
+            <ChevronRight
+              aria-hidden="true"
+              className="size-3.5 opacity-60 transition-transform duration-(--dur-fast) group-hover/drill:translate-x-0.5"
+            />
+          </button>
+        ) : (
+          row.original.label
+        ),
+    };
+    const rankColumn: ReportColumn<MeasureRow> = {
+      id: 'rank',
+      accessorFn: (row) => row.rank,
+      sortingFn: 'basic',
+      meta: { label: 'Orden', align: 'right', mobile: 'hidden' },
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">
+          {String(row.original.rank).padStart(2, '0')}
+        </span>
+      ),
+    };
+    return [
+      ...(rank ? [rankColumn] : []),
+      label,
+      ...view.measures.map((measure) =>
+        numberColumn<MeasureRow>(
+          measure.name,
+          measure.label,
+          (row) => row.values[measure.name] ?? null,
+          (value) => formatValue(value, measure.format),
+        ),
+      ),
+    ];
+  }, [view, labelHeader, rank, onSelect]);
+
   return (
-    <div
-      role="region"
-      aria-label={caption}
-      tabIndex={0}
-      className="overflow-x-auto rounded-xl border border-(--glass-border) focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none"
-    >
-      <table className="w-full min-w-[40rem] text-left text-sm">
-        <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr className="bg-(--glass-track) text-xs text-muted-foreground">
-            {rank ? (
-              <th scope="col" className="px-4 py-3 text-right font-medium">
-                Orden
-              </th>
-            ) : null}
-            <th scope="col" className="px-4 py-3 font-medium">
-              {labelHeader}
-            </th>
-            {view.measures.map((measure) => (
-              <th
-                key={measure.name}
-                scope="col"
-                className="px-4 py-3 text-right font-medium"
-              >
-                {measure.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr
-              key={row.label}
-              className="border-t border-(--glass-border) transition-colors duration-(--dur-instant) hover:bg-role-accent/5"
-            >
-              {rank ? (
-                <td className="px-4 py-3 text-right font-mono text-xs text-muted-foreground tabular-nums">
-                  {String(index + 1).padStart(2, '0')}
-                </td>
-              ) : null}
-              <th scope="row" className="px-4 py-3 font-medium">
-                {onSelect ? (
-                  <button
-                    type="button"
-                    className="group/drill inline-flex items-center gap-1 rounded-md text-left text-foreground underline decoration-role-accent/40 underline-offset-4 transition-colors hover:text-role-accent hover:decoration-role-accent focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none"
-                    onClick={() => onSelect(row.label)}
-                    aria-label={`Ver el detalle de ${row.label}`}
-                  >
-                    {row.label}
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="size-3.5 opacity-60 transition-transform duration-(--dur-fast) group-hover/drill:translate-x-0.5"
-                    />
-                  </button>
-                ) : (
-                  row.label
-                )}
-              </th>
-              {view.measures.map((measure) => (
-                <td
-                  key={measure.name}
-                  className="px-4 py-3 text-right tabular-nums"
-                >
-                  {formatValue(
-                    row.values[measure.name] ?? null,
-                    measure.format,
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ReportTable
+      caption={caption}
+      columns={columns}
+      rows={data}
+      filename={`${view.slug}-por-${labelHeader.toLocaleLowerCase('es').replace(/\s+/g, '-')}`}
+      empty="No hay datos para mostrar."
+      search={Boolean(rank)}
+    />
   );
 }
 

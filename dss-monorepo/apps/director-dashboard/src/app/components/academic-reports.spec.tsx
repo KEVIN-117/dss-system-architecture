@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcademicReports } from '@dss-monorepo/academic-analytics';
 
@@ -10,14 +10,16 @@ const schema = { measures: Object.fromEntries(names.map((name) => [name, { name 
 } };
 let requests: Array<{query: string; variables?: Record<string, unknown>}>;
 let kind = 'career';
+/** Adds a row whose measures the BFF masked (k-anonymity delivers them as null). */
+let withMasked = false;
 beforeEach(() => {
-  requests = []; kind = 'career'; vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://localhost:3006');
+  requests = []; kind = 'career'; withMasked = false; vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://localhost:3006');
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)); requests.push(body);
     if (body.query.includes('DirectorAnalyticsViewer')) return Response.json({ data: { viewer: { academicScope: { kind, careerIds: kind === 'career' ? ['AGR'] : [], facultyIds: kind === 'faculty' ? ['FAC-1'] : [] } } } });
     if (body.query.includes('DirectorAnalyticsCubes')) return Response.json({ data: { olapCubes: [{ cubeId: 'dw/catalog/schema/Rendimiento académico', cubeName: 'Rendimiento académico' }] } });
     if (body.query.includes('DirectorAnalyticsSchema')) return Response.json({ data: { olapCubeSchema: schema } });
-    return Response.json({ data: { analyticQuery: { data: [{ 'Gestión': '2024', Carrera: 'Agronomía', 'Inscripciones en materias': 45 }, { 'Gestión': '2023', Carrera: 'Medicina', 'Inscripciones en materias': 30 }] } } });
+    return Response.json({ data: { analyticQuery: { data: [{ 'Gestión': '2024', Carrera: 'Agronomía', 'Inscripciones en materias': 45 }, { 'Gestión': '2023', Carrera: 'Medicina', 'Inscripciones en materias': 30 }, ...(withMasked ? [{ 'Gestión': '2022', Carrera: 'Minas', 'Inscripciones en materias': null }] : [])] } } });
   }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -27,12 +29,56 @@ describe('academic reports', () => {
     await screen.findByText('Agronomía');
     expect(screen.getByText('Medicina')).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Agronomía' } });
-    expect(screen.queryByText('Medicina')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('Medicina')).toBeNull());
     const calls = requests.filter((r) => r.query.includes('DirectorAnalyticsReport'));
     expect(calls).toHaveLength(1);
     const input = calls[0].variables?.input as { cubeId: string; filters?: unknown };
     expect(input.cubeId).toContain('Rendimiento académico');
     expect(input.filters).toBeUndefined();
+  });
+  it('keeps the caption and column labels and renders masked cells as a dash', async () => {
+    withMasked = true;
+    render(<AcademicReports section="performance" scope="career" />);
+    await screen.findByText('Agronomía');
+    expect(screen.getByRole('table', { name: 'Rendimiento académico por gestión' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Tasa de reprobación' })).toBeTruthy();
+    const minas = screen.getByText('Minas').closest('tr') as HTMLElement;
+    expect(within(minas).getAllByText('—').length).toBeGreaterThan(0);
+  });
+  it('sorts measures with the masked row last in both directions', async () => {
+    withMasked = true;
+    render(<AcademicReports section="performance" scope="career" />);
+    await screen.findByText('Agronomía');
+    const careers = () =>
+      within(document.querySelector('tbody') as HTMLElement)
+        .getAllByRole('row')
+        .map((row) => within(row).getAllByRole('cell')[1].textContent);
+    const header = screen.getByRole('columnheader', { name: 'Inscripciones' });
+    const button = within(header).getByRole('button', { name: 'Inscripciones' });
+    fireEvent.click(button);
+    expect(careers()).toEqual(['Medicina', 'Agronomía', 'Minas']);
+    fireEvent.click(button);
+    expect(careers()).toEqual(['Agronomía', 'Medicina', 'Minas']);
+  });
+  it('exports the dash, never a number, for the masked cell', async () => {
+    withMasked = true;
+    const blobs: Blob[] = [];
+    URL.createObjectURL = vi.fn((blob: Blob) => { blobs.push(blob); return 'blob:x'; });
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    render(<AcademicReports section="performance" scope="career" />);
+    await screen.findByText('Agronomía');
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blobs[0]);
+    });
+    const lines = text.replace('\uFEFF', '').trim().split('\r\n');
+    expect(lines[0]).toBe('Gestión,Carrera,Inscripciones,Inscripciones con resultado,Promedio final,Aprobados,Reprobados,Tasa de reprobación');
+    expect(lines).toContain('2022,Minas,—,—,—,—,—,—');
+    expect(lines).toContain('2024,Agronomía,45,—,—,—,—,—');
+    click.mockRestore();
   });
   it('fails closed when the session scope differs', async () => {
     kind = 'global'; render(<AcademicReports section="performance" scope="career" />);

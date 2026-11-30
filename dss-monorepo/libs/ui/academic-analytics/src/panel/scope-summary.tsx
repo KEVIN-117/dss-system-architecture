@@ -12,7 +12,7 @@ import {
   Star,
   Users,
 } from 'lucide-react';
-import { Button, Card, Skeleton } from '@dss-monorepo/design-system';
+import { Button, Card, DataTable, Skeleton } from '@dss-monorepo/design-system';
 import {
   ChartFrame,
   EmptyState,
@@ -28,6 +28,7 @@ import {
 import { useReveal } from '@dss-monorepo/design-system/motion';
 import { TrendLineChart } from '@dss-monorepo/charts';
 import { AcademicSparkline } from '../academic-sparkline';
+import { numberColumn, type ReportColumn } from '../report-table';
 import { useAcademicScope, useScopeYear } from './academic-scope';
 import {
   CAREER_AXIS,
@@ -53,6 +54,7 @@ import {
   measuresOf,
   mergeCareers,
   previousYear,
+  type Attention,
   type AttentionRule,
   type CareerRow,
   type SummaryCube,
@@ -170,6 +172,75 @@ const measureOf = (key: SummaryKey) =>
 const show = (key: SummaryKey, value: number | null | undefined) =>
   formatValue(value ?? null, measureOf(key).format);
 
+type DetailRow = CareerRow & { id: string; flags: Attention[] };
+
+/** Columns of the details table: the unit's rows, one per indicator, and the attention flags. */
+function detailTableColumns(
+  detail: SummaryConfig['detail'],
+): ReportColumn<DetailRow>[] {
+  const flagged = (row: DetailRow, key: SummaryKey) =>
+    row.flags.some((flag) => flag.key === key);
+  return [
+    {
+      id: 'career',
+      accessorFn: (row) => row.career,
+      sortingFn: 'alphanumeric',
+      meta: { label: detail.header, mobile: 'title' },
+      cell: ({ row }) => (
+        <span className="font-medium">{row.original.career}</span>
+      ),
+    },
+    ...detail.columns.map((key) =>
+      numberColumn<DetailRow>(
+        key,
+        measureOf(key).label,
+        (row) => row.values[key] ?? null,
+        (value) => show(key, value),
+        {
+          cellClassName: (row) =>
+            flagged(row, key) ? 'font-semibold text-destructive' : undefined,
+        },
+      ),
+    ),
+    {
+      id: 'attention',
+      accessorFn: (row) => row.flags.length,
+      sortingFn: 'basic',
+      meta: {
+        label: 'Atención',
+        mobile: 'badge',
+        searchText: (row) =>
+          row.flags.length
+            ? row.flags.map((flag) => flag.message).join(' ')
+            : 'En rango',
+        csv: (row) =>
+          row.flags.length
+            ? row.flags.map((flag) => flag.message).join('; ')
+            : 'En rango',
+      },
+      cell: ({ row }) =>
+        row.original.flags.length ? (
+          <span className="inline-flex flex-wrap gap-1.5">
+            {row.original.flags.map((flag) => (
+              <span
+                key={flag.key}
+                className="inline-flex items-center gap-1.5 rounded-full bg-warning/14 px-2.5 whitespace-nowrap py-0.5 text-xs font-medium text-warning ring-1 ring-inset ring-warning/30"
+              >
+                <AlertTriangle aria-hidden="true" className="size-3.5" />
+                {flag.message}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-success/12 px-2.5 whitespace-nowrap py-0.5 text-xs font-medium text-success ring-1 ring-inset ring-success/25">
+            <CheckCircle2 aria-hidden="true" className="size-3.5" />
+            En rango
+          </span>
+        ),
+    },
+  ];
+}
+
 /** Indicators where a lower value is good news. */
 const LOWER_IS_BETTER = new Set<SummaryKey>([
   'dropoutRate',
@@ -251,7 +322,6 @@ function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [trendKey, setTrendKey] = useState<SummaryKey>('applications');
-  const [sortIndex, setSortIndex] = useState(0);
 
   // Scope check, gestiones and the per-gestión series of every unit in scope.
   useEffect(() => {
@@ -389,7 +459,8 @@ function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
     };
   }, [year, cubeYears, loading, error, config, detail]);
 
-  const current = series.get(year) ?? {};
+  // Memoized: a new object each render would rebuild the table rows (and could reset its page).
+  const current = useMemo(() => series.get(year) ?? {}, [series, year]);
   const prevLabel = previousYear(yearLabels, year);
   const previous = prevLabel ? (series.get(prevLabel) ?? {}) : {};
 
@@ -401,15 +472,34 @@ function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
       config.unitAxis.level,
       detail.axis.level,
     );
-    const sort = detail.sorts[sortIndex];
-    return rows.sort((a, b) => {
-      const x = a.values[sort.key];
-      const y = b.values[sort.key];
-      if (x == null) return 1;
-      if (y == null) return -1;
-      return (x - y) * sort.direction;
-    });
-  }, [detailRows, unit, sortIndex, config, detail]);
+    return rows;
+  }, [detailRows, unit, config, detail]);
+
+  const detailRowsWithFlags = useMemo<DetailRow[]>(
+    () =>
+      details.map((row) => ({
+        ...row,
+        id: row.career,
+        flags: attentionFor(row.values, current, detail.rules),
+      })),
+    [details, current, detail.rules],
+  );
+  const detailColumns = useMemo(
+    () => detailTableColumns(detail),
+    [detail],
+  );
+  // Same order as the old "Ordenar por" select had by default; masked cells always sort last.
+  const detailDefaultState = useMemo(
+    () => ({
+      sorting: [
+        {
+          id: detail.sorts[0].key,
+          desc: detail.sorts[0].direction === -1,
+        },
+      ],
+    }),
+    [detail],
+  );
 
   const trendPoints = useMemo(
     () =>
@@ -646,17 +736,6 @@ function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
                 {detail.caption}
               </p>
             </div>
-            <NativeSelect
-              label="Ordenar por"
-              value={String(sortIndex)}
-              onChange={(event) =>
-                setSortIndex(Number(event.currentTarget.value))
-              }
-              options={detail.sorts.map((sort, index) => ({
-                value: String(index),
-                label: sort.label,
-              }))}
-            />
           </div>
 
           {(firstLoad || detailLoading) && details.length === 0 ? (
@@ -675,106 +754,35 @@ function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
             />
           ) : (
             <div
-              role="region"
-              aria-label={detail.title(year)}
-              tabIndex={0}
-              className={`overflow-x-auto border-t border-(--glass-border) transition-opacity duration-(--dur-base) focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none ${detailLoading ? 'opacity-60' : ''}`}
+              className={`border-t border-(--glass-border) transition-opacity duration-(--dur-base) ${detailLoading ? 'opacity-60' : ''}`}
             >
-              <table className="w-full min-w-[760px] text-left text-sm">
-                <caption className="sr-only">{`${detail.title(year)}. ${detail.caption}`}</caption>
-                <thead>
-                  <tr className="text-xs text-muted-foreground">
-                    <th scope="col" className="px-5 py-3 font-medium sm:px-6">
-                      {detail.header}
-                    </th>
-                    {detail.columns.map((key) => (
-                      <th
-                        key={key}
-                        scope="col"
-                        className="px-3 py-3 text-right font-medium"
-                      >
-                        {measureOf(key).label}
-                      </th>
-                    ))}
-                    <th scope="col" className="px-5 py-3 font-medium sm:px-6">
-                      Atención
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="border-t border-(--glass-border) bg-(--glass-track) text-muted-foreground">
-                    <th
-                      scope="row"
-                      className="px-5 py-3 font-medium italic sm:px-6"
-                    >
-                      {detail.referenceLabel}
-                    </th>
-                    {detail.columns.map((key) => (
-                      <td
-                        key={key}
-                        className="px-3 py-3 text-right tabular-nums"
-                      >
-                        {show(key, current[key])}
-                      </td>
-                    ))}
-                    <td className="px-5 py-3 text-xs sm:px-6">Referencia</td>
-                  </tr>
-                  {details.map((row) => {
-                    const flags = attentionFor(
-                      row.values,
-                      current,
-                      detail.rules,
-                    );
-                    return (
-                      <tr
-                        key={row.career}
-                        className="border-t border-(--glass-border) transition-colors duration-(--dur-instant) hover:bg-role-accent/5"
-                      >
-                        <th
-                          scope="row"
-                          className="px-5 py-3 font-medium sm:px-6"
-                        >
-                          {row.career}
-                        </th>
-                        {detail.columns.map((key) => (
-                          <td
-                            key={key}
-                            className={`px-3 py-3 text-right tabular-nums ${flags.some((flag) => flag.key === key) ? 'font-semibold text-destructive' : ''}`}
-                          >
-                            {show(key, row.values[key])}
-                          </td>
-                        ))}
-                        <td className="px-5 py-3 sm:px-6">
-                          {flags.length ? (
-                            <span className="inline-flex flex-wrap gap-1.5">
-                              {flags.map((flag) => (
-                                <span
-                                  key={flag.key}
-                                  className="inline-flex items-center gap-1.5 rounded-full bg-warning/14 px-2.5 whitespace-nowrap py-0.5 text-xs font-medium text-warning ring-1 ring-inset ring-warning/30"
-                                >
-                                  <AlertTriangle
-                                    aria-hidden="true"
-                                    className="size-3.5"
-                                  />
-                                  {flag.message}
-                                </span>
-                              ))}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-success/12 px-2.5 whitespace-nowrap py-0.5 text-xs font-medium text-success ring-1 ring-inset ring-success/25">
-                              <CheckCircle2
-                                aria-hidden="true"
-                                className="size-3.5"
-                              />
-                              En rango
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <p className="bg-(--glass-track) px-5 py-3 text-xs text-muted-foreground sm:px-6">
+                <span className="font-medium italic">
+                  {detail.referenceLabel}
+                </span>
+                {detail.columns.map((key) => (
+                  <span key={key} className="ml-3 whitespace-nowrap">
+                    {measureOf(key).label}:{' '}
+                    <span className="tabular-nums">
+                      {show(key, current[key])}
+                    </span>
+                  </span>
+                ))}
+              </p>
+              <DataTable<DetailRow>
+                caption={`${detail.title(year)}. ${detail.caption}`}
+                columns={detailColumns}
+                data={detailRowsWithFlags}
+                getRowId={(row) => row.id}
+                defaultState={detailDefaultState}
+                search={{ placeholder: `Buscar ${detail.header.toLocaleLowerCase('es')}` }}
+                showColumnFilters={false}
+                exportCsv={{
+                  filename: `${detail.header.toLocaleLowerCase('es')}s-gestion-${year}`,
+                }}
+                emptyMessage={detail.empty}
+                className="rounded-none border-0 border-t shadow-none"
+              />
             </div>
           )}
         </Card>

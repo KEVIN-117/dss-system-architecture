@@ -267,7 +267,7 @@ export function Hero() {
           >
             <Link
               href="/login"
-              className="group inline-flex h-12 items-center gap-2 rounded-full bg-uatf-accent px-6 text-sm font-semibold text-white shadow-[0_12px_30px_-10px_var(--uatf-accent)] transition-colors hover:bg-uatf-accent-strong active:scale-[0.98]"
+              className="group inline-flex h-12 items-center gap-2 rounded-full bg-uatf-accent px-6 text-sm font-semibold text-uatf-on-accent shadow-[0_12px_30px_-10px_var(--uatf-accent)] transition-colors hover:bg-uatf-accent-strong active:scale-[0.98]"
             >
               Ingresar al sistema
               <ArrowRight weight="bold" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
@@ -322,7 +322,7 @@ export function Hero() {
               <span
                 className={cn(
                   "flex h-10 w-10 items-center justify-center rounded-xl",
-                  i === 0 ? "bg-uatf-accent text-white" : "bg-foreground/[0.06] text-foreground",
+                  i === 0 ? "bg-uatf-accent text-uatf-on-accent" : "bg-foreground/[0.06] text-foreground",
                 )}
               >
                 <f.icon weight="duotone" className="h-5 w-5" aria-hidden="true" />
@@ -330,7 +330,7 @@ export function Hero() {
               <h3 className="mt-8 text-base font-semibold text-foreground">{f.title}</h3>
               <div className="mt-1.5 flex items-end justify-between gap-4">
                 <p className="text-sm leading-relaxed text-muted-foreground">{f.text}</p>
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border/80 text-foreground transition-colors group-hover:border-uatf-accent group-hover:bg-uatf-accent group-hover:text-white">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border/80 text-foreground transition-colors group-hover:border-uatf-accent group-hover:bg-uatf-accent group-hover:text-uatf-on-accent">
                   <ArrowRight weight="bold" className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
               </div>

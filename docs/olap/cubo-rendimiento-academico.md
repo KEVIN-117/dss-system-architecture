@@ -16,7 +16,7 @@ El ámbito de facultad y carrera (`Ámbito de facultad`, `Ámbito de carrera`) n
 ## Medidas nuevas
 
 - **Estudiantes reprobados**: conteo distinto de `estudiante_reprobado_sk`.
-- **Nota promedio de reprobados**: promedio de `nota_reprobado`, columna añadida al final de `vw_fact_cursado_olap` por la migración `0077` (`nota_efectiva` si `conteo_reprobado > 0`, `NULL` en las demás filas; `AVG` ignora los nulos). Solo se recrea la vista, no la vista materializada.
+- **Nota promedio de reprobados**: promedio de `nota_reprobado`, columna añadida al final de `vw_fact_cursado_olap` por la migración `0078` (`nota_efectiva` si `conteo_reprobado > 0`, `NULL` en las demás filas; `AVG` ignora los nulos). Solo se recrea la vista, no la vista materializada.
 - **Conteo de privacidad** no cambia: el BFF aplica k≥5 sobre él.
 
 ## Tiempo y comparación con la gestión anterior
@@ -33,4 +33,4 @@ Todos quedan vacíos en el miembro "Todas" y cuando la gestión anterior no exis
 
 ## Verificación
 
-Ningún CI carga este esquema. `infra/olap/tests/run-smoke.sh` levanta un DW desechable (migraciones 0001–0077 y datos sintéticos de `olap_smoke_seed.sql`) y el olap-service real, ejecuta MDX por la API REST de Saiku y lo compara con SQL: los cuatro cubos responden, Materia sin miembros nulos, drill Facultad › Carrera › Ciclo › Materia, periodos en orden cronológico, `ParallelPeriod`, totales por Docente y Grupo, Oferta académica y medidas nuevas. Requiere la imagen `local/dss-olap-service:local` (`docker compose build olap-service`), los puertos 15433 y 18088 libres, y limpia todo al terminar.
+Ningún CI carga este esquema. `infra/olap/tests/run-smoke.sh` levanta un DW desechable (migraciones 0001–0078 y datos sintéticos de `olap_smoke_seed.sql`) y el olap-service real, ejecuta MDX por la API REST de Saiku y lo compara con SQL: los cuatro cubos responden, Materia sin miembros nulos, drill Facultad › Carrera › Ciclo › Materia, periodos en orden cronológico, `ParallelPeriod`, totales por Docente y Grupo, Oferta académica y medidas nuevas. Requiere la imagen `local/dss-olap-service:local` (`docker compose build olap-service`), los puertos 15433 y 18088 libres, y limpia todo al terminar.

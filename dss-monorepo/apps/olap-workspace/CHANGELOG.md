@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.7.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.6.0...olap-workspace-v1.7.0) (2026-11-30)
+
+
+### Features
+
+* **design-system:** DataTable dinámico con TanStack ([#517](https://github.com/KEVIN-117/dss-system-architecture/issues/517)) ([9935dcb](https://github.com/KEVIN-117/dss-system-architecture/commit/9935dcb68c5bc01ce2fc948a0171453a878a09bf)), closes [#510](https://github.com/KEVIN-117/dss-system-architecture/issues/510)
+
+## [1.6.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.5.0...olap-workspace-v1.6.0) (2026-11-29)
+
+
+### Features
+
+* **portales:** paleta oscura seleccionable en portales, Espacio OLAP y gráficos ([#491](https://github.com/KEVIN-117/dss-system-architecture/issues/491)) ([3e3999d](https://github.com/KEVIN-117/dss-system-architecture/commit/3e3999d48d825e3362f4cb5e4b5dba3d62b78272)), closes [#477](https://github.com/KEVIN-117/dss-system-architecture/issues/477)
+
 ## [1.5.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.4.0...olap-workspace-v1.5.0) (2026-11-29)
 
 

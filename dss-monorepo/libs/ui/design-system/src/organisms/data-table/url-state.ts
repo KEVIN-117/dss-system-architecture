@@ -1,0 +1,180 @@
+import * as React from 'react';
+import type {
+  DataTableColumnFilter,
+  DataTableSort,
+  DataTableState,
+} from './types';
+import { isDateRange, isFilterValueActive } from './filters';
+
+export type DataTableUrlState = Pick<
+  DataTableState,
+  'pageIndex' | 'pageSize' | 'sorting' | 'globalFilter' | 'columnFilters'
+>;
+
+export interface DataTableUrlStateOptions {
+  /** Current query string (e.g. from Next `useSearchParams`). */
+  read: () => URLSearchParams;
+  /** Persists a new query string (e.g. `router.replace`). */
+  write: (params: URLSearchParams) => void;
+  /** Prepended to every key, so several tables can share one URL. */
+  prefix?: string;
+  defaults?: Partial<DataTableUrlState>;
+}
+
+const DEFAULT_PAGE_SIZE = 20;
+const RANGE = /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/;
+
+function resolveDefaults(defaults?: Partial<DataTableUrlState>): DataTableUrlState {
+  return {
+    pageIndex: 0,
+    pageSize: DEFAULT_PAGE_SIZE,
+    sorting: [],
+    globalFilter: '',
+    columnFilters: [],
+    ...defaults,
+  };
+}
+
+function parseSort(raw: string): DataTableSort[] {
+  return raw
+    .split(',')
+    .map((part) => {
+      const dot = part.lastIndexOf('.');
+      if (dot <= 0) return null;
+      const dir = part.slice(dot + 1);
+      if (dir !== 'asc' && dir !== 'desc') return null;
+      return { id: part.slice(0, dot), desc: dir === 'desc' };
+    })
+    .filter((s): s is DataTableSort => s !== null);
+}
+
+function positiveInt(raw: string | null): number | null {
+  if (raw == null || !/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return n > 0 ? n : null;
+}
+
+/** Reads the table keys out of `params`; missing or invalid keys use `defaults`. */
+export function parseDataTableUrlState(
+  params: URLSearchParams,
+  options: { prefix?: string; defaults?: Partial<DataTableUrlState> } = {},
+): DataTableUrlState {
+  const prefix = options.prefix ?? '';
+  const base = resolveDefaults(options.defaults);
+  const page = positiveInt(params.get(`${prefix}page`));
+  const size = positiveInt(params.get(`${prefix}size`));
+  const sortRaw = params.get(`${prefix}sort`);
+  const q = params.get(`${prefix}q`);
+  const filterPrefix = `${prefix}f.`;
+  const columnFilters: DataTableColumnFilter[] = [];
+  params.forEach((value, key) => {
+    if (!key.startsWith(filterPrefix) || value === '') return;
+    const id = key.slice(filterPrefix.length);
+    if (!id) return;
+    const range = RANGE.exec(value);
+    columnFilters.push({
+      id,
+      value: range ? { from: range[1] || undefined, to: range[2] || undefined } : value,
+    });
+  });
+  const hasFilters = columnFilters.length > 0;
+  return {
+    pageIndex: page != null ? page - 1 : base.pageIndex,
+    pageSize: size ?? base.pageSize,
+    sorting: sortRaw != null ? parseSort(sortRaw) : base.sorting,
+    globalFilter: q ?? base.globalFilter,
+    columnFilters: hasFilters ? columnFilters : base.columnFilters,
+  };
+}
+
+function sameSorting(a: DataTableSort[], b: DataTableSort[]) {
+  return a.length === b.length && a.every((s, i) => s.id === b[i].id && s.desc === b[i].desc);
+}
+
+function filterToParam(value: unknown): string {
+  if (isDateRange(value)) return `${value.from ?? ''}..${value.to ?? ''}`;
+  return String(value);
+}
+
+/**
+ * Returns a copy of `base` with the table keys replaced by `state`. Values
+ * equal to the defaults are left out so URLs stay short. Other keys survive.
+ */
+export function serializeDataTableUrlState(
+  state: DataTableUrlState,
+  options: {
+    prefix?: string;
+    defaults?: Partial<DataTableUrlState>;
+    base?: URLSearchParams;
+  } = {},
+): URLSearchParams {
+  const prefix = options.prefix ?? '';
+  const defaults = resolveDefaults(options.defaults);
+  const params = new URLSearchParams(options.base);
+  const filterPrefix = `${prefix}f.`;
+  for (const key of [...params.keys()]) {
+    if (
+      key === `${prefix}page` ||
+      key === `${prefix}size` ||
+      key === `${prefix}sort` ||
+      key === `${prefix}q` ||
+      key.startsWith(filterPrefix)
+    ) {
+      params.delete(key);
+    }
+  }
+  if (state.pageIndex !== defaults.pageIndex) params.set(`${prefix}page`, String(state.pageIndex + 1));
+  if (state.pageSize !== defaults.pageSize) params.set(`${prefix}size`, String(state.pageSize));
+  if (!sameSorting(state.sorting, defaults.sorting)) {
+    params.set(
+      `${prefix}sort`,
+      state.sorting.map((s) => `${s.id}.${s.desc ? 'desc' : 'asc'}`).join(','),
+    );
+  }
+  if (state.globalFilter.trim() !== '' && state.globalFilter !== defaults.globalFilter) {
+    params.set(`${prefix}q`, state.globalFilter);
+  }
+  for (const filter of state.columnFilters) {
+    if (isFilterValueActive(filter.value)) {
+      params.set(`${filterPrefix}${filter.id}`, filterToParam(filter.value));
+    }
+  }
+  return params;
+}
+
+/**
+ * Keeps page, size, sort, search and column filters in the URL. Framework
+ * agnostic: pass `read`/`write` from the router. Spread the result on
+ * `<DataTable>`: `<DataTable {...useDataTableUrlState(...)} />`.
+ */
+export function useDataTableUrlState(options: DataTableUrlStateOptions): {
+  state: DataTableUrlState;
+  onStateChange: (state: DataTableState) => void;
+} {
+  const { read, write, prefix, defaults } = options;
+  const search = read().toString();
+  const defaultsKey = JSON.stringify(defaults ?? null);
+
+  const state = React.useMemo(
+    () => parseDataTableUrlState(new URLSearchParams(search), { prefix, defaults }),
+    // `defaults` is compared by value through `defaultsKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [search, prefix, defaultsKey],
+  );
+
+  const onStateChange = React.useCallback(
+    (next: DataTableState) => {
+      const current = read();
+      const params = serializeDataTableUrlState(next, {
+        prefix,
+        defaults,
+        base: current,
+      });
+      if (params.toString() !== current.toString()) write(params);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [read, write, prefix, defaultsKey],
+  );
+
+  return { state, onStateChange };
+}

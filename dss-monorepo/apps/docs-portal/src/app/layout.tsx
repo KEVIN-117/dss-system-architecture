@@ -1,4 +1,5 @@
 import './global.css';
+import { getAppearanceInitScript } from '@dss-monorepo/design-system/theme';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import Shell, { type NavData } from '../components/shell';
@@ -12,8 +13,9 @@ export const metadata: Metadata = {
     'Manual de uso y referencia técnica del Sistema de Soporte a Decisiones de la UATF.',
 };
 
-// Applies the saved or system theme before the first paint to avoid a flash.
-const themeScript = `(function(){try{var t=localStorage.getItem('dss-docs-theme');if(t!=='dark'&&t!=='light'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}var d=document.documentElement;d.dataset.docsTheme=t;d.style.colorScheme=t}catch(e){}})();`;
+// Applies the saved or system appearance before the first paint (shared engine;
+// it also migrates the legacy `dss-docs-theme` key once).
+const themeScript = getAppearanceInitScript({ defaultMode: 'system' });
 
 function navigation(): NavData {
   return {
@@ -39,7 +41,7 @@ function navigation(): NavData {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="es" suppressHydrationWarning>
+    <html lang="es" data-palette="pizarra" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

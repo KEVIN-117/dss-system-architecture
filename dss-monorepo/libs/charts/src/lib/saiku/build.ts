@@ -45,6 +45,7 @@ import {
 } from './chart-theme';
 import { buildSparklineSvg } from './sparkline';
 import { labelInkFor } from '../core/theme';
+import { colorWithAlpha } from '../core/colors';
 import { formatNumber, type NumberFormat } from './number-format';
 // #1084: threshold-driven per-point colours.
 import { colorForValue, conditionalFormatForMeasure } from './conditional-format';
@@ -556,7 +557,10 @@ export const CONDITIONAL_FORMAT_CHART_TYPES: ReadonlySet<string> = new Set(['bar
  * `removeOnClick` lets a plain click clear it. The component enters brush mode
  * programmatically via `takeGlobalCursor` (no toolbox button) — see ChartTile.
  * Pure: just shapes option JSON, like {@link dataZoomConfig}. */
-export function brushOption(chartType: string): Record<string, unknown> | null {
+export function brushOption(
+	chartType: string,
+	tk: Pick<ThemeTokens, 'accent'> = DEFAULT_THEME_TOKENS
+): Record<string, unknown> | null {
 	if (!BRUSHABLE_CHART_TYPES.has(chartType)) return null;
 	return {
 		xAxisIndex: 0,
@@ -568,8 +572,8 @@ export function brushOption(chartType: string): Record<string, unknown> | null {
 		removeOnClick: true,
 		brushStyle: {
 			borderWidth: 1,
-			color: 'rgba(120,140,210,0.18)',
-			borderColor: 'rgba(120,140,210,0.65)'
+			color: colorWithAlpha(tk.accent, 0.18),
+			borderColor: colorWithAlpha(tk.accent, 0.65)
 		}
 	};
 }
@@ -1162,7 +1166,7 @@ export function buildChartOption(
 					map: 'world',
 					roam: true,
 					nameProperty: 'name',
-					emphasis: { label: { show: false }, itemStyle: { areaColor: tk.accent ?? '#7aa6ff' } },
+					emphasis: { label: { show: false }, itemStyle: { areaColor: tk.accent } },
 					itemStyle: { areaColor: tk.bgMuted, borderColor: tk.border },
 					label: { show: false },
 					data

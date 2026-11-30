@@ -54,10 +54,17 @@ describe('ML Studio connector (PRED-106)', () => {
     await expect(listMlTasks(URL_BASE, TOKEN, { fetcher: tasks })).resolves.toHaveLength(1);
     expect(call(tasks)[0].toString()).toBe(`${URL_BASE}/v1/ml-tasks`);
 
-    const jobs = fetcherReturning([job]);
-    await listMlJobs(URL_BASE, TOKEN, { kind: 'EXTRACT_DATASET', status: 'QUEUED', limit: 20 }, { fetcher: jobs });
-    expect(call(jobs)[0].toString()).toBe(`${URL_BASE}/v1/jobs?kind=EXTRACT_DATASET&status=QUEUED&limit=20`);
+    const jobs = fetcherReturning({ items: [job], total: 41, limit: 20, offset: 20 });
+    await expect(listMlJobs(URL_BASE, TOKEN, { kind: 'EXTRACT_DATASET', status: 'QUEUED', limit: 20, offset: 20 }, { fetcher: jobs }))
+      .resolves.toEqual({ items: [job], total: 41, limit: 20, offset: 20 });
+    expect(call(jobs)[0].toString()).toBe(`${URL_BASE}/v1/jobs?kind=EXTRACT_DATASET&status=QUEUED&limit=20&offset=20`);
     await expect(listMlJobs(URL_BASE, TOKEN, { limit: 500 }, { fetcher: jobs })).rejects.toBeInstanceOf(MlRequestValidationError);
+    await expect(listMlJobs(URL_BASE, TOKEN, { offset: -1 }, { fetcher: jobs })).rejects.toBeInstanceOf(MlRequestValidationError);
+    await expect(listMlJobs(URL_BASE, TOKEN, { offset: 25001 }, { fetcher: jobs })).rejects.toBeInstanceOf(MlRequestValidationError);
+    // The pre-paging bare array (and any other envelope) is a bad upstream response.
+    await expect(listMlJobs(URL_BASE, TOKEN, {}, { fetcher: fetcherReturning([job]) })).rejects.toMatchObject({ status: 502 });
+    await expect(listMlJobs(URL_BASE, TOKEN, {}, { fetcher: fetcherReturning({ items: [job], total: '1', limit: 50, offset: 0 }) }))
+      .rejects.toMatchObject({ status: 502 });
     await expect(listMlJobs(URL_BASE, TOKEN, { studyId: '../x' }, { fetcher: jobs })).rejects.toBeInstanceOf(MlRequestValidationError);
   });
 

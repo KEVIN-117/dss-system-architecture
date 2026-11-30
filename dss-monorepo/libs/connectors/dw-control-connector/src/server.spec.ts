@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DwControlClientError,
+  listAcademicClosureEvents,
   listAcademicClosures,
+  listEtlExecutions,
+  listEtlLaunches,
   getEtlExecution,
   type AcademicClosure,
   type DwControlServiceConfig,
@@ -192,6 +195,102 @@ describe('dw-control-service server connector', () => {
     await expect(listAcademicClosures(config)).rejects.toMatchObject({
       status: 503,
       code: 'DW_CONTROL_UNAVAILABLE',
+    });
+  });
+
+  describe('sort forwarding', () => {
+    const emptyPage = () =>
+      Response.json({
+        items: [],
+        page: 0,
+        size: 20,
+        totalElements: 0,
+        totalPages: 0,
+      });
+    const sortOf = (fetchMock: ReturnType<typeof vi.fn>) => {
+      const [url] = fetchMock.mock.calls[0] as [URL];
+      return { path: url.pathname, sort: url.searchParams.getAll('sort') };
+    };
+    const lists = {
+      executions: (sort?: { field: string; direction: 'asc' | 'desc' }[]) =>
+        listEtlExecutions(config, { sort }),
+      launches: (sort?: { field: string; direction: 'asc' | 'desc' }[]) =>
+        listEtlLaunches(config, { sort }),
+      closures: (sort?: { field: string; direction: 'asc' | 'desc' }[]) =>
+        listAcademicClosures(config, { sort }),
+      events: (sort?: { field: string; direction: 'asc' | 'desc' }[]) =>
+        listAcademicClosureEvents(config, 7, { sort }),
+    };
+
+    it.each(Object.entries(lists))(
+      'sends %s sort as repeated field,direction parameters in order',
+      async (_name, list) => {
+        const fetchMock = vi.fn().mockImplementation(async () => emptyPage());
+        vi.stubGlobal('fetch', fetchMock);
+
+        await list([
+          { field: 'status', direction: 'asc' },
+          { field: 'requestedAt', direction: 'desc' },
+        ]);
+
+        expect(sortOf(fetchMock).sort).toEqual([
+          'status,asc',
+          'requestedAt,desc',
+        ]);
+      },
+    );
+
+    it.each(Object.entries(lists))(
+      'omits sort for %s when none is given',
+      async (_name, list) => {
+        const fetchMock = vi.fn().mockImplementation(async () => emptyPage());
+        vi.stubGlobal('fetch', fetchMock);
+
+        await list(undefined);
+        await list([]);
+
+        expect(sortOf(fetchMock).sort).toEqual([]);
+      },
+    );
+
+    it.each(Object.entries(lists))(
+      'rejects malformed %s sort before calling the service',
+      (_name, list) => {
+        const fetchMock = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+
+        expect(() => list([{ field: 'a;b', direction: 'asc' }])).toThrow();
+        expect(() => list([{ field: 'x'.repeat(33), direction: 'asc' }])).toThrow();
+        expect(() =>
+          list([{ field: 'status', direction: 'up' as never }]),
+        ).toThrow();
+        expect(() =>
+          list(
+            ['a', 'b', 'c', 'd'].map((field) => ({
+              field,
+              direction: 'asc' as const,
+            })),
+          ),
+        ).toThrow();
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps sort next to filters and pagination for executions', async () => {
+      const fetchMock = vi.fn().mockImplementation(async () => emptyPage());
+      vi.stubGlobal('fetch', fetchMock);
+
+      await listEtlExecutions(config, {
+        status: 'FALLIDA',
+        sort: [{ field: 'startedAt', direction: 'desc' }],
+        page: 2,
+        size: 10,
+      });
+
+      const [url] = fetchMock.mock.calls[0] as [URL];
+      expect(url.search).toBe(
+        '?status=FALLIDA&sort=startedAt%2Cdesc&page=2&size=10',
+      );
     });
   });
 });

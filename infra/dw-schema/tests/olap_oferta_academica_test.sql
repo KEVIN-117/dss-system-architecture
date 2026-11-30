@@ -54,7 +54,7 @@ BEGIN
     SELECT array_agg(column_name::text ORDER BY ordinal_position) INTO v_cols
     FROM information_schema.columns
     WHERE table_schema = 'dw' AND table_name = 'vw_fact_cursado_olap';
-    -- 0077 appends nota_reprobado after programa_oferta_sk (the view has 21 columns).
+    -- 0078 appends nota_reprobado after programa_oferta_sk (the view has 21 columns).
     IF v_cols[array_length(v_cols, 1)] <> 'nota_reprobado'
        OR v_cols[array_length(v_cols, 1) - 1] <> 'programa_oferta_sk'
        OR array_length(v_cols, 1) <> 21
@@ -83,14 +83,14 @@ BEGIN
         RAISE EXCEPTION 'dw_reader debe leer la base OLAP de cursado';
     END IF;
 
-    IF NOT EXISTS (SELECT 1 FROM etl_control.schema_migration WHERE version = '0075') THEN
-        RAISE EXCEPTION 'La migración 0075 no fue registrada por el runner';
+    IF NOT EXISTS (SELECT 1 FROM etl_control.schema_migration WHERE version = '0076') THEN
+        RAISE EXCEPTION 'La migración 0076 no fue registrada por el runner';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM etl_control.schema_migration WHERE version = '0077') THEN
-        RAISE EXCEPTION 'La migración 0077 no fue registrada por el runner';
+    IF NOT EXISTS (SELECT 1 FROM etl_control.schema_migration WHERE version = '0078') THEN
+        RAISE EXCEPTION 'La migración 0078 no fue registrada por el runner';
     END IF;
 
-    -- 0077: nota_reprobado = nota_efectiva solo en filas reprobadas; NULL en el resto.
+    -- 0078: nota_reprobado = nota_efectiva solo en filas reprobadas; NULL en el resto.
     IF EXISTS (
         SELECT 1 FROM dw.vw_fact_cursado_olap
         WHERE nota_reprobado IS DISTINCT FROM (CASE WHEN conteo_reprobado > 0 THEN nota_efectiva END)

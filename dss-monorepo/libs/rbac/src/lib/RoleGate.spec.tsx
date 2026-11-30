@@ -84,5 +84,6 @@ function authState({
     getUser: vi.fn(),
     hasRole: vi.fn(),
     hasPermission: vi.fn(),
+    refreshPermissions: vi.fn().mockResolvedValue(undefined),
   };
 }

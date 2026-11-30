@@ -42,7 +42,7 @@ export function Cta() {
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
               href="/login"
-              className="group inline-flex h-12 items-center gap-2 rounded-full bg-uatf-accent px-6 text-sm font-semibold text-white shadow-[0_12px_30px_-10px_var(--uatf-accent)] transition-colors hover:bg-uatf-accent-strong active:scale-[0.98] md:text-base"
+              className="group inline-flex h-12 items-center gap-2 rounded-full bg-uatf-accent px-6 text-sm font-semibold text-uatf-on-accent shadow-[0_12px_30px_-10px_var(--uatf-accent)] transition-colors hover:bg-uatf-accent-strong active:scale-[0.98] md:text-base"
             >
               Ingresar con cuenta institucional
               <ArrowRight weight="bold" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />

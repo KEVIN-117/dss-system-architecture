@@ -4,9 +4,7 @@ import * as React from 'react';
 import {
   Badge,
   Button,
-  Input,
-  Loader,
-  Select,
+  DataTable,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -19,22 +17,34 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  type DataTableState,
 } from '@dss-monorepo/design-system';
-import { ChevronLeft, ChevronRight, FileSearch, RefreshCw } from 'lucide-react';
+import { FileSearch, RefreshCw } from 'lucide-react';
+import { useHasPermission } from '@dss-monorepo/rbac';
+import { downloadCsvExport } from '../data-access/csv-export';
 import {
   AUDIT_ACTIONS,
   OUTCOMES,
   TARGET_TYPES,
   auditDiff,
+  auditExportUrl,
   listAudit,
   type AuditEntry,
-  type AuditFilters,
   type AuditOutcome,
-  type AuditTargetType,
 } from '../data-access/iam-audit';
+import type { TableColumn } from '../lib/table-types';
+import { useTableUrlState } from '../lib/use-table-url-state';
+import { buildListQuery, dayRangeFilter, useServerTable, type ListQueryOptions } from '../lib/use-server-table';
 
-const PAGE_SIZE = 20;
-const EMPTY_FILTERS: AuditFilters = { actor: '', action: '', targetType: '', targetId: '', outcome: '', from: '', to: '' };
+/** Same as the BFF policy default (`GET /api/admin/iam/audit`: newest first). */
+const AUDIT_DEFAULTS = { sorting: [{ id: 'occurredAt', desc: true }] };
+/** Column ids are the BFF names; only the date range needs translating (`from`/`to` as instants). */
+const AUDIT_QUERY: ListQueryOptions = { filters: { occurredAt: dayRangeFilter('from', 'to') } };
+const ACTION_OPTIONS = Object.entries(AUDIT_ACTIONS).map(([value, label]) => ({ value, label }));
+const TARGET_TYPE_OPTIONS = Object.entries(TARGET_TYPES).map(([value, label]) => ({ value, label }));
+const OUTCOME_OPTIONS = Object.entries(OUTCOMES).map(([value, label]) => ({ value, label }));
+const QUICK_FILTERS = [{ columnId: 'outcome', label: 'Resultado', options: OUTCOME_OPTIONS }];
+const getEntryId = (entry: AuditEntry) => entry.id;
 
 const formatDate = (value: string | null | undefined) =>
   value ? new Date(value).toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'medium' }) : '—';
@@ -51,49 +61,94 @@ function OutcomeBadge({ outcome }: { outcome: AuditOutcome }) {
 /**
  * Administrative audit (IAM-018): who changed what in IAM, when and with what result. Read-only; the
  * detail shows the state before and after each change, with secrets already redacted by auth-service.
+ * TBL-104: sorting, filters, search and paging run on the server and live in the URL.
  */
 export function AdminAuditPage() {
-  const [draft, setDraft] = React.useState<AuditFilters>(EMPTY_FILTERS);
-  const [filters, setFilters] = React.useState<AuditFilters>(EMPTY_FILTERS);
-  const [page, setPage] = React.useState(0);
-  const [entries, setEntries] = React.useState<AuditEntry[]>([]);
-  const [totalElements, setTotalElements] = React.useState(0);
-  const [totalPages, setTotalPages] = React.useState(0);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
   const [selected, setSelected] = React.useState<AuditEntry | null>(null);
+  const canExport = useHasPermission('iam:audit:export');
+  const [exportError, setExportError] = React.useState<string | null>(null);
 
-  const load = React.useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await listAudit(filters, page, PAGE_SIZE, signal);
-      setEntries(result.content);
-      setTotalElements(result.totalElements);
-      setTotalPages(result.totalPages);
-    } catch (cause) {
-      if (signal?.aborted) return;
-      setError(cause instanceof Error ? cause.message : 'No se pudo cargar la auditoría.');
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, [filters, page]);
-
-  React.useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
-
-  const field = (key: keyof AuditFilters) => ({
-    value: draft[key] ?? '',
-    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-      setDraft((current) => ({ ...current, [key]: event.target.value })),
+  const tableUrlState = useTableUrlState({ defaults: AUDIT_DEFAULTS });
+  const { rows, totalRows, loading, error, retry } = useServerTable<AuditEntry>({
+    state: tableUrlState.state,
+    fetcher: listAudit,
+    ...AUDIT_QUERY,
+    fallbackError: 'No se pudo cargar la auditoría.',
   });
 
-  const start = totalElements === 0 ? 0 : page * PAGE_SIZE + 1;
-  const end = Math.min((page + 1) * PAGE_SIZE, totalElements);
-  const invalidRange = Boolean(draft.from && draft.to && draft.from > draft.to);
+  // TBL-103.4: the server exports every row matching the search, filters and order of the table, not just this page.
+  const exportAudit = async (state: DataTableState) => {
+    setExportError(null);
+    try {
+      await downloadCsvExport(auditExportUrl(buildListQuery(state, AUDIT_QUERY)), 'auditoria.csv');
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : 'No se pudo exportar el CSV.');
+    }
+  };
+
+  const columns = React.useMemo<TableColumn<AuditEntry>[]>(
+    () => [
+      {
+        id: 'occurredAt',
+        accessorFn: (entry) => entry.occurredAt,
+        meta: { label: 'Fecha', mobile: 'title', filter: { type: 'date-range' } },
+        cell: ({ row }) => <span className="whitespace-nowrap text-sm">{formatDate(row.original.occurredAt)}</span>,
+      },
+      {
+        id: 'actor',
+        accessorFn: actorName,
+        meta: { label: 'Actor', mobile: 'meta', filter: { type: 'text', placeholder: 'Usuario exacto' } },
+        cell: ({ row }) => <span className="font-mono text-xs">{actorName(row.original)}</span>,
+      },
+      {
+        id: 'action',
+        accessorFn: (entry) => entry.action,
+        meta: { label: 'Acción', mobile: 'meta', filter: { type: 'select', options: ACTION_OPTIONS } },
+        cell: ({ row }) => <span className="text-sm">{actionLabel(row.original.action)}</span>,
+      },
+      {
+        id: 'targetType',
+        accessorFn: (entry) => entry.targetType,
+        enableSorting: false,
+        meta: { label: 'Tipo de objetivo', mobile: 'meta', filter: { type: 'select', options: TARGET_TYPE_OPTIONS } },
+        cell: ({ row }) => (
+          <span className="text-sm text-muted-foreground">{TARGET_TYPES[row.original.targetType] ?? row.original.targetType}</span>
+        ),
+      },
+      {
+        id: 'targetId',
+        accessorFn: (entry) => entry.targetId ?? '',
+        enableSorting: false,
+        meta: { label: 'Objetivo', mobile: 'meta', filter: { type: 'text', placeholder: 'Id o nombre exacto' } },
+        cell: ({ row }) => <span className="font-mono text-xs">{row.original.targetId ?? '—'}</span>,
+      },
+      {
+        id: 'outcome',
+        accessorFn: (entry) => entry.outcome,
+        meta: { label: 'Resultado', mobile: 'badge', filter: { type: 'select', options: OUTCOME_OPTIONS } },
+        cell: ({ row }) => <OutcomeBadge outcome={row.original.outcome} />,
+      },
+      {
+        id: 'detail',
+        header: () => <span className="sr-only">Detalle</span>,
+        enableSorting: false,
+        meta: { label: 'Detalle', hideable: false, align: 'right', mobile: 'action' },
+        cell: ({ row }) => (
+          <div className="flex justify-end">
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Ver detalle: ${actionLabel(row.original.action)} ${row.original.targetId ?? ''}`.trim()}
+              onClick={() => setSelected(row.original)}
+            >
+              <FileSearch aria-hidden="true" className="size-4" />
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
 
   return (
     <section className="space-y-6" aria-labelledby="admin-audit-title">
@@ -105,172 +160,41 @@ export function AdminAuditPage() {
             Cambios administrativos sobre usuarios, roles, permisos y aplicaciones, del más reciente al más antiguo.
           </p>
         </div>
-        <Button variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw aria-hidden="true" className="size-4" />
-          Actualizar
-        </Button>
-      </header>
-
-      <form
-        aria-label="Filtros de auditoría"
-        className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (invalidRange) return;
-          setFilters(draft);
-          setPage(0);
-        }}
-      >
-        <div className="space-y-1.5">
-          <label htmlFor="audit-actor" className="text-sm font-medium">Actor</label>
-          <Input id="audit-actor" maxLength={255} placeholder="Usuario exacto" {...field('actor')} />
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor="audit-action" className="text-sm font-medium">Acción</label>
-          <Select id="audit-action" {...field('action')}>
-            <option value="">Todas las acciones</option>
-            {Object.entries(AUDIT_ACTIONS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor="audit-target-type" className="text-sm font-medium">Tipo de objetivo</label>
-          <Select id="audit-target-type" {...field('targetType')}>
-            <option value="">Todos</option>
-            {(Object.keys(TARGET_TYPES) as AuditTargetType[]).map((value) => (
-              <option key={value} value={value}>{TARGET_TYPES[value]}</option>
-            ))}
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor="audit-target-id" className="text-sm font-medium">Objetivo</label>
-          <Input id="audit-target-id" maxLength={255} placeholder="Id o nombre exacto" {...field('targetId')} />
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor="audit-outcome" className="text-sm font-medium">Resultado</label>
-          <Select id="audit-outcome" {...field('outcome')}>
-            <option value="">Todos</option>
-            {(Object.keys(OUTCOMES) as AuditOutcome[]).map((value) => (
-              <option key={value} value={value}>{OUTCOMES[value]}</option>
-            ))}
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor="audit-from" className="text-sm font-medium">Desde</label>
-          <Input id="audit-from" type="date" {...field('from')} />
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor="audit-to" className="text-sm font-medium">Hasta</label>
-          <Input id="audit-to" type="date" {...field('to')} aria-invalid={invalidRange || undefined} />
-        </div>
-        <div className="flex items-end gap-2">
-          <Button type="submit" disabled={invalidRange}>Filtrar</Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setDraft(EMPTY_FILTERS);
-              setFilters(EMPTY_FILTERS);
-              setPage(0);
-            }}
-          >
-            Limpiar
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={retry} disabled={loading}>
+            <RefreshCw aria-hidden="true" className="size-4" />
+            Actualizar
           </Button>
         </div>
-        {invalidRange && (
-          <p role="alert" className="text-sm text-destructive sm:col-span-2 lg:col-span-4">
-            La fecha «Desde» no puede ser posterior a «Hasta».
-          </p>
-        )}
-      </form>
+      </header>
 
-      {error && (
-        <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-          <p className="font-medium">No se pudo cargar la auditoría</p>
-          <p className="mt-1">{error}</p>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => void load()}>Reintentar</Button>
+      {exportError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <p>{exportError}</p>
+          <Button variant="ghost" size="sm" onClick={() => setExportError(null)}>Cerrar aviso</Button>
         </div>
       )}
 
-      <div className="rounded-xl border border-border bg-card" aria-busy={loading}>
-        <Table aria-label="Registros de auditoría">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Fecha</TableHead>
-              <TableHead>Actor</TableHead>
-              <TableHead>Acción</TableHead>
-              <TableHead>Objetivo</TableHead>
-              <TableHead>Resultado</TableHead>
-              <TableHead className="text-right">Detalle</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {entries.map((entry) => (
-              <TableRow key={entry.id}>
-                <TableCell className="whitespace-nowrap font-sans text-sm">{formatDate(entry.occurredAt)}</TableCell>
-                <TableCell className="font-mono text-xs">{actorName(entry)}</TableCell>
-                <TableCell className="font-sans text-sm">{actionLabel(entry.action)}</TableCell>
-                <TableCell className="text-sm">
-                  <span className="block font-sans text-xs text-muted-foreground">{TARGET_TYPES[entry.targetType] ?? entry.targetType}</span>
-                  <span className="font-mono text-xs">{entry.targetId ?? '—'}</span>
-                </TableCell>
-                <TableCell><OutcomeBadge outcome={entry.outcome} /></TableCell>
-                <TableCell className="text-right">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Ver detalle: ${actionLabel(entry.action)} ${entry.targetId ?? ''}`.trim()}
-                    onClick={() => setSelected(entry)}
-                  >
-                    <FileSearch aria-hidden="true" className="size-4" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-            {!loading && entries.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={6} className="h-24 text-center font-sans text-muted-foreground">
-                  {error ? 'Verifica la conexión e inténtalo de nuevo.' : 'No hay registros que coincidan con estos filtros.'}
-                </TableCell>
-              </TableRow>
-            )}
-            {loading && entries.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={6} role="status">
-                  <Loader text="Cargando auditoría…" fullScreen={false} className="min-h-24" />
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-        <nav aria-label="Paginación de auditoría" className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-4">
-          <p className="text-sm text-muted-foreground">Mostrando {start}–{end} de {totalElements}</p>
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground">Página {totalPages === 0 ? 0 : page + 1} de {totalPages}</span>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label="Página anterior"
-              disabled={loading || page === 0}
-              onClick={() => setPage((current) => Math.max(0, current - 1))}
-            >
-              <ChevronLeft aria-hidden="true" className="size-4" />
-              Anterior
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label="Página siguiente"
-              disabled={loading || page + 1 >= totalPages}
-              onClick={() => setPage((current) => current + 1)}
-            >
-              Siguiente
-              <ChevronRight aria-hidden="true" className="size-4" />
-            </Button>
-          </div>
-        </nav>
-      </div>
+      <DataTable<AuditEntry>
+        {...tableUrlState}
+        mode="server"
+        caption="Registros de auditoría"
+        columns={columns}
+        data={rows}
+        getRowId={getEntryId}
+        totalRows={totalRows}
+        loading={loading}
+        error={error}
+        onRetry={retry}
+        search={{ placeholder: 'Buscar en la auditoría' }}
+        quickFilters={QUICK_FILTERS}
+        exportCsv={
+          canExport
+            ? { filename: 'auditoria', onServerExport: (state) => void exportAudit(state) }
+            : false
+        }
+        emptyMessage="No hay registros que coincidan con estos filtros."
+      />
 
       <AuditDetailSheet entry={selected} onClose={() => setSelected(null)} />
     </section>

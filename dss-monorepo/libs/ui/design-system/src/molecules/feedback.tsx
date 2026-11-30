@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Button } from '../atoms/button';
+import { Select } from '../atoms/select';
 import { Skeleton } from '../atoms/skeleton';
 
 /* -------------------------------------------------------------------------- */
@@ -159,6 +160,31 @@ export interface PaginationBarProps extends React.HTMLAttributes<HTMLElement> {
   hasNextPage?: boolean;
   onPageChange: (page: number) => void;
   disabled?: boolean;
+  /**
+   * Shows numbered pages (first, last and current ±1, with ellipsis) instead
+   * of the Anterior/Siguiente pair. Needs `total`.
+   */
+  numbered?: boolean;
+  /** Shows the "Filas por página" select. Needs `onPageSizeChange`. */
+  pageSizeOptions?: number[];
+  onPageSizeChange?: (pageSize: number) => void;
+  /** Rows before filtering; adds "(filtrado de N)" when larger than `total`. */
+  unfilteredTotal?: number;
+}
+
+export type PaginationItem = number | 'ellipsis-start' | 'ellipsis-end';
+
+/** Zero-based page numbers to show: first, last and current ±1, gaps as ellipsis. */
+export function getPageItems(page: number, pageCount: number): PaginationItem[] {
+  const items: PaginationItem[] = [];
+  for (let i = 0; i < pageCount; i += 1) {
+    if (i === 0 || i === pageCount - 1 || Math.abs(i - page) <= 1) {
+      items.push(i);
+    } else if (typeof items[items.length - 1] === 'number') {
+      items.push(i < page ? 'ellipsis-start' : 'ellipsis-end');
+    }
+  }
+  return items;
 }
 
 export function PaginationBar({
@@ -168,6 +194,10 @@ export function PaginationBar({
   hasNextPage,
   onPageChange,
   disabled = false,
+  numbered = false,
+  pageSizeOptions,
+  onPageSizeChange,
+  unfilteredTotal,
   className,
   ...props
 }: PaginationBarProps) {
@@ -175,6 +205,14 @@ export function PaginationBar({
   const first = total === 0 ? 0 : page * pageSize + 1;
   const last = total == null ? (page + 1) * pageSize : Math.min(total, (page + 1) * pageSize);
   const canNext = total == null ? Boolean(hasNextPage) : last < total;
+  const pageCount = total == null ? 0 : Math.max(1, Math.ceil(total / pageSize));
+  const sizeId = React.useId();
+  const showNumbers = numbered && total != null;
+  const showSize = pageSizeOptions && pageSizeOptions.length > 0 && onPageSizeChange;
+  const filteredFrom =
+    total != null && unfilteredTotal != null && unfilteredTotal > total
+      ? ` (filtrado de ${format.format(unfilteredTotal)})`
+      : '';
 
   return (
     <nav
@@ -182,6 +220,7 @@ export function PaginationBar({
       data-slot="pagination-bar"
       className={cn(
         'flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground',
+        numbered && 'text-sm',
         className,
       )}
       {...props}
@@ -189,29 +228,101 @@ export function PaginationBar({
       <p role="status" className="tabular-nums">
         {total == null
           ? `Mostrando ${format.format(first)}–${format.format(last)}`
-          : `Mostrando ${format.format(first)}–${format.format(last)} de ${format.format(total)}`}
+          : `Mostrando ${format.format(first)}–${format.format(last)} de ${format.format(total)}${filteredFrom}`}
       </p>
-      <div className="flex gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={disabled || page === 0}
-          onClick={() => onPageChange(page - 1)}
-          iconLeft={<ChevronLeft aria-hidden="true" />}
-        >
-          Anterior
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={disabled || !canNext}
-          onClick={() => onPageChange(page + 1)}
-          iconRight={<ChevronRight aria-hidden="true" />}
-        >
-          Siguiente
-        </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {showNumbers ? (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-lg"
+              className="size-9"
+              aria-label="Página anterior"
+              disabled={disabled || page === 0}
+              onClick={() => onPageChange(page - 1)}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </Button>
+            {getPageItems(page, pageCount).map((item) =>
+              typeof item === 'number' ? (
+                <Button
+                  key={item}
+                  type="button"
+                  variant={item === page ? 'secondary' : 'ghost'}
+                  size="icon-lg"
+                  className={cn(
+                    'size-9 min-w-9 tabular-nums',
+                    item === page && 'border-primary',
+                  )}
+                  aria-label={`Página ${item + 1}`}
+                  aria-current={item === page ? 'page' : undefined}
+                  disabled={disabled}
+                  onClick={() => onPageChange(item)}
+                >
+                  {item + 1}
+                </Button>
+              ) : (
+                <span key={item} aria-hidden="true" className="px-1">
+                  …
+                </span>
+              ),
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-lg"
+              className="size-9"
+              aria-label="Página siguiente"
+              disabled={disabled || !canNext}
+              onClick={() => onPageChange(page + 1)}
+            >
+              <ChevronRight aria-hidden="true" />
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={disabled || page === 0}
+              onClick={() => onPageChange(page - 1)}
+              iconLeft={<ChevronLeft aria-hidden="true" />}
+            >
+              Anterior
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={disabled || !canNext}
+              onClick={() => onPageChange(page + 1)}
+              iconRight={<ChevronRight aria-hidden="true" />}
+            >
+              Siguiente
+            </Button>
+          </>
+        )}
+        {showSize ? (
+          <div className="flex items-center gap-2">
+            <label htmlFor={sizeId}>Filas por página</label>
+            <Select
+              id={sizeId}
+              size="lg"
+              className="w-20"
+              value={pageSize}
+              disabled={disabled}
+              onChange={(event) => onPageSizeChange(Number(event.target.value))}
+            >
+              {pageSizeOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
       </div>
     </nav>
   );

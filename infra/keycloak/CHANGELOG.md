@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.13.0](https://github.com/KEVIN-117/dss-system-architecture/compare/keycloak-v1.12.0...keycloak-v1.13.0) (2026-11-30)
+
+
+### Features
+
+* orden, búsqueda, filtros y exportación CSV en el servidor (TBL-103) ([#542](https://github.com/KEVIN-117/dss-system-architecture/issues/542)) ([0dbd573](https://github.com/KEVIN-117/dss-system-architecture/commit/0dbd5733073273f33ade457adf9ec940466704db))
+
+## [1.12.0](https://github.com/KEVIN-117/dss-system-architecture/compare/keycloak-v1.11.0...keycloak-v1.12.0) (2026-11-30)
+
+
+### Features
+
+* Tema de Keycloak con paleta oscura seleccionable ([#504](https://github.com/KEVIN-117/dss-system-architecture/issues/504)) ([a8519ab](https://github.com/KEVIN-117/dss-system-architecture/commit/a8519aba84eb8d016d2364c56d11b2d7fd1f530b))
+
 ## [1.11.0](https://github.com/KEVIN-117/dss-system-architecture/compare/keycloak-v1.10.0...keycloak-v1.11.0) (2026-11-29)
 
 

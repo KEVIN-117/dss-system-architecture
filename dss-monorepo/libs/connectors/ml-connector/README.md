@@ -15,7 +15,7 @@ Server-side HTTP client for `prediction-service`. The BFF calls it with the serv
 | Function | Endpoint |
 |---|---|
 | `listMlTasks` | `GET /v1/ml-tasks` |
-| `listMlJobs`, `getMlJob`, `cancelMlJob` | `GET /v1/jobs`, `GET /v1/jobs/{id}`, `POST /v1/jobs/{id}/cancel` |
+| `listMlJobs` (returns `{ items, total, limit, offset }`; filters `kind`, `status`, `studyId`, `limit`, `offset`), `getMlJob`, `cancelMlJob` | `GET /v1/jobs`, `GET /v1/jobs/{id}`, `POST /v1/jobs/{id}/cancel` |
 | `submitDatasetExtraction` | `POST /v1/dataset-extractions` |
 | `listMlDatasets`, `getDatasetProfile`, `getDatasetSample` | `GET /v1/datasets`, `…/{ref}/profile`, `…/{ref}/sample` |
 | `submitTrainingStudy` | `POST /v1/training-studies` |

@@ -3,6 +3,7 @@
  * (PRED-106), which authenticate the session, check prediction:train and call prediction-service.
  * Activation and deactivation still use the registry routes of ml-operations.ts.
  */
+import { serializeListQuery, type ListQuery, type Page } from '@dss-monorepo/list-query';
 import { responseError, type MlAlgorithm, type ModelCadence } from './ml-operations';
 
 const BFF_BASE_URL = process.env.NEXT_PUBLIC_BFF_URL?.trim().replace(/\/$/, '') ?? '';
@@ -243,8 +244,27 @@ export function listMlTasks(): Promise<MlTask[]> {
   return request<MlTask[]>('/tasks');
 }
 
-export function listMlJobs(filters: { kind?: MlJobKind; status?: MlJobStatus; studyId?: string; limit?: number } = {}): Promise<MlJob[]> {
-  return request<MlJob[]>(`/jobs${query({ kind: filters.kind, status: filters.status, study_id: filters.studyId, limit: filters.limit })}`);
+/** Page envelope of `GET /api/admin/ml/jobs` (shared list contract). */
+interface MlJobsPage {
+  items: MlJob[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+/** First page of jobs (`limit` is the page size, 1 to 200); callers still receive the plain list. */
+export async function listMlJobs(filters: { kind?: MlJobKind; status?: MlJobStatus; studyId?: string; limit?: number } = {}): Promise<MlJob[]> {
+  const page = await request<MlJobsPage>(`/jobs${query({ kind: filters.kind, status: filters.status, study_id: filters.studyId, size: filters.limit })}`);
+  return page.items;
+}
+
+/**
+ * One page of jobs for the server-mode table (TBL-104): `page`, `size` and the `kind` and `status` filters. The
+ * order is fixed (newest first), so `sort` is only ever `createdAt,desc`.
+ */
+export function queryMlJobs(query: Partial<ListQuery>, signal?: AbortSignal): Promise<Page<MlJob>> {
+  return request<Page<MlJob>>(`/jobs?${serializeListQuery(query)}`, { signal });
 }
 
 export function getMlJob(jobId: string): Promise<MlJob> {

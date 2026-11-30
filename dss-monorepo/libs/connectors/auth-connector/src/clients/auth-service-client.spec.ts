@@ -132,6 +132,26 @@ describe('admin directory client', () => {
     );
   });
 
+  it('forwards the validated sort as repeated sort=field,direction parameters', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await listAdminUsers('http://localhost:8000', 'verified-token', {
+      sort: [{ field: 'name', direction: 'desc' }, { field: 'email', direction: 'asc' }],
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/api/v1/admin/users?sort=name%2Cdesc&sort=email%2Casc');
+
+    await expect(
+      listAdminUsers('http://localhost:8000', 'verified-token', { sort: [{ field: 'name;drop', direction: 'asc' }] }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      listAdminUsers('http://localhost:8000', 'verified-token', {
+        sort: [{ field: 'name', direction: 'up' as 'asc' }],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('loads a user by the local UUID and rejects malformed identifiers', async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json(directoryUser));
     vi.stubGlobal('fetch', fetchMock);

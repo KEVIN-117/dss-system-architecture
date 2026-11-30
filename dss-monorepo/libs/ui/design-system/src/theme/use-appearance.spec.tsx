@@ -78,14 +78,13 @@ describe('useAppearance', () => {
     expect(root.dataset.palette).toBe('pizarra');
   });
 
-  it('setMode / setPalette write cookies, update <html>, broadcast and mirror localStorage', () => {
+  it('setMode / setPalette write cookies, update <html>, broadcast, and no longer mirror localStorage', () => {
     render(<Probe />);
     act(() => screen.getByText('light').click());
     expect(state()).toBe('light|pizarra|false');
     expect(root.classList.contains('dark')).toBe(false);
     expect(document.cookie).toContain('dss-theme=light');
-    // TODO(UI-102) transitional mirror
-    expect(window.localStorage.getItem('dss-theme-mode')).toBe('light');
+    expect(window.localStorage.getItem('dss-theme-mode')).toBeNull();
     act(() => screen.getByText('indigo').click());
     expect(root.dataset.palette).toBe('indigo');
     expect(document.cookie).toContain('dss-palette=indigo');
