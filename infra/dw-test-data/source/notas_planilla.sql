@@ -31,6 +31,7 @@ INSERT INTO academico.notas_planilla (
     (9003, 2025, 2, 1001, 501, 2, 45, 'R', 'Segundo intento', 52, NULL, 40, 45, NULL, NULL, 'R', '2025-12-10 12:00:00', 'hash-test-9003', 1),
     (9004, 2025, 2, 1003, 503, 1, 88, 'A', NULL, NULL, NULL, 90, 86, NULL, NULL, 'R', '2025-12-10 12:00:00', 'hash-test-9004', 1),
     (9005, 2025, 2, 1002, 502, 1, 100, 'R', 'Caso de rango máximo válido', NULL, NULL, 100, NULL, NULL, NULL, 'R', '2025-12-10 12:00:00', 'hash-test-9005', 1),
+    (9007, 2025, 2, 1003, 501, 2, 80, 'A', 'OLAP-104: P02 student in a P01-owned materia', NULL, NULL, 75, 85, NULL, NULL, 'R', '2025-12-10 12:00:00', 'hash-test-9007', 1),
     (9006, 2025, 3, 1001, 501, 1, 101, 'A', 'Caso inválido: nota fuera de rango', NULL, NULL, NULL, NULL, NULL, NULL, 'R', '2026-02-10 12:00:00', 'hash-test-9006-invalid', 1);
 
 GRANT SELECT ON academico.notas_planilla TO dw_fixture_reader;

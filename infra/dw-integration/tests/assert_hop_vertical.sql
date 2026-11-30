@@ -7,7 +7,7 @@ DECLARE
 BEGIN
     SELECT * INTO STRICT v_execution FROM etl_control.etl_execution WHERE run_id=v_run_id;
     IF v_execution.status <> 'EXITOSA' OR v_execution.requested_by <> 'hop_vertical_test' THEN
-        RAISE EXCEPTION 'The nine-source DW vertical run did not publish successfully under the restricted Hop login';
+        RAISE EXCEPTION 'The eleven-source DW vertical run did not publish successfully under the restricted Hop login';
     END IF;
 
     FOR v_expected IN
@@ -17,10 +17,12 @@ BEGIN
           ('public.postulantes',4,'996751a46c044c8ea1c8e86213f6115ea207f0a9d4a1cd14d892bfb42219d52e'),
           ('academico.alm_programas',2,'e8884b33c49c4a58bf3314cfe0026a6539a9261354290e3a6321c79b2cdccaee'),
           ('academico.pln_materias',3,'4da4263f5af50bf73de51540cbeb07abea8cc51ba9651cad37954ccfb1c08a5f'),
-          ('academico.notas_planilla',6,'8649731b050fded85c58de8ef186553629148e9c9d91aae91a4f379bca4f9d6f'),
+          ('academico.notas_planilla',7,'8649731b050fded85c58de8ef186553629148e9c9d91aae91a4f379bca4f9d6f'),
           ('academico.alm_programas_facultades',2,'a93cbdaf85c233554a0c0ed50fa9dbf363cb6467292e8e14284d5c8652a07913'),
           ('public.prs_colegios',2,'6d0db6e71f8563de984eea72d0dc7ef67fde5cd2e474059d145a176c3d51a7fa'),
-          ('public.lugar_localidad',2,'8d2a1b895d3755d0a5b45f128b711ad58f3f0ab496278bd3c0ca3ce9b4b1b71a')
+          ('public.lugar_localidad',2,'8d2a1b895d3755d0a5b45f128b711ad58f3f0ab496278bd3c0ca3ce9b4b1b71a'),
+          ('academico.docentes',4,'b95e88befec13b88e3ccc25343afcf67a26e288b6456635fc3bf5186ff46e5e8'),
+          ('academico.dct_asignaciones',4,'042aae865c54b3d12b0936dd399f888d722770ffe2aa176986a6f1dfec94574a')
         ) AS e(contract_id, expected_count, query_hash)
     LOOP
         SELECT * INTO STRICT v_manifest FROM etl_control.etl_source_manifest
@@ -32,25 +34,26 @@ BEGIN
         END IF;
     END LOOP;
 
-    IF (SELECT count(*) FROM etl_control.etl_source_manifest WHERE run_id=v_run_id) <> 9
+    IF (SELECT count(*) FROM etl_control.etl_source_manifest WHERE run_id=v_run_id) <> 11
        OR (SELECT count(*) FROM etl_control.etl_execution_metric
-           WHERE run_id=v_run_id AND metric_name='source_rows_observed') <> 9
+           WHERE run_id=v_run_id AND metric_name='source_rows_observed') <> 11
        OR (SELECT count(*) FROM etl_control.etl_execution_step
-           WHERE run_id=v_run_id AND step_code LIKE 'source_%' AND status='EXITOSO') <> 9
+           WHERE run_id=v_run_id AND step_code LIKE 'source_%' AND status='EXITOSO') <> 11
        OR (SELECT count(*) FROM etl_control.etl_execution_step
-           WHERE run_id=v_run_id AND step_code LIKE 'dimension_%' AND status='EXITOSO') <> 5
+           WHERE run_id=v_run_id AND step_code LIKE 'dimension_%' AND status='EXITOSO') <> 6
        OR (SELECT count(*) FROM etl_control.etl_execution_step
            WHERE run_id=v_run_id AND step_code IN ('fact_admision','fact_cursado','fact_retencion_desercion') AND status='EXITOSO') <> 3
        OR (SELECT count(*) FROM etl_work.hop_publication_batch
            WHERE run_id=v_run_id AND (target_code,expected_rows) IN
-             (('DIM_PROGRAMA',2),('DIM_MATERIA',3),('DIM_PERIODO_ACADEMICO',3),('DIM_ADMISION',2),('DIM_ESTUDIANTE',3))) <> 5
+             (('DIM_PROGRAMA',2),('DIM_MATERIA',3),('DIM_PERIODO_ACADEMICO',3),('DIM_ADMISION',2),('DIM_ESTUDIANTE',3),
+              ('DIM_DOCENTE',4))) <> 6
        OR (SELECT count(*) FROM etl_work.hop_publication_batch
            WHERE run_id=v_run_id AND target_code IN ('FACT_ADMISION','FACT_CURSADO','FACT_RETENCION_DESERCION')
              AND sealed_at IS NOT NULL
              AND ((target_code='FACT_ADMISION' AND expected_rows=3)
-               OR (target_code='FACT_CURSADO' AND expected_rows=3)
+               OR (target_code='FACT_CURSADO' AND expected_rows=4)
                OR (target_code='FACT_RETENCION_DESERCION' AND expected_rows=3))) <> 3
-       OR (SELECT count(*) FROM etl_work.hop_publication_batch WHERE run_id=v_run_id) <> 8
+       OR (SELECT count(*) FROM etl_work.hop_publication_batch WHERE run_id=v_run_id) <> 9
        OR (SELECT count(*) FROM etl_work.hop_publication_row WHERE run_id=v_run_id) <> 0
        OR (SELECT count(*) FROM dw.fact_admision
            WHERE id_alumno_origen=1003 AND es_admitido IS TRUE AND puntaje_examen=76) <> 1
@@ -63,8 +66,8 @@ BEGIN
            WHERE f.id_alumno_origen=1004 AND d.estudiante_sk=-1
              AND d.member_type='UNKNOWN' AND f.es_admitido IS FALSE) <> 1
        OR (SELECT count(*) FROM dw.fact_cursado
-           WHERE id_matricula_origen IN (9003,9004,9005) AND conteo_intento=1
-             AND es_aprobado IS TRUE) <> 3
+           WHERE id_matricula_origen IN (9003,9004,9005,9007) AND conteo_intento=1
+             AND es_aprobado IS TRUE) <> 4
        OR (SELECT count(*) FROM dw.fact_retencion_desercion
            WHERE closure_id=(SELECT closure_id FROM etl_control.academic_period_closure
                              WHERE gestion=2025 AND periodo=2)
@@ -72,20 +75,21 @@ BEGIN
              AND conteo_evaluable=0 AND materias_cursadas IS NOT NULL) <> 3
        OR (SELECT count(*) FROM etl_control.etl_execution_step
            WHERE run_id=v_run_id AND step_code='mvp_staging_gate' AND phase='VALIDACION'
-             AND status='EXITOSO' AND details->>'complete_source_manifests'='9'
-             AND details->>'sealed_dimension_and_fact_batches'='8') <> 1
+             AND status='EXITOSO' AND details->>'complete_source_manifests'='11'
+             AND details->>'sealed_dimension_and_fact_batches'='9') <> 1
        OR (SELECT count(*) FROM etl_control.etl_execution_step
            WHERE run_id=v_run_id AND step_code='atomic_dw_publish' AND phase='PUBLICACION'
              AND status='EXITOSO') <> 1
        OR EXISTS (SELECT 1 FROM etl_control.etl_execution_error
                   WHERE run_id=v_run_id AND is_blocking) THEN
-        RAISE EXCEPTION 'Source audit, eight sealed batches, retention snapshots, or atomic publication is incorrect';
+        RAISE EXCEPTION 'Source audit, nine sealed batches, retention snapshots, or atomic publication is incorrect';
     END IF;
 
     IF (SELECT count(*) FROM dw.dim_programa WHERE member_type='STANDARD') <> 2
        OR (SELECT count(*) FROM dw.dim_materia WHERE member_type='STANDARD') <> 3
        OR (SELECT count(*) FROM dw.dim_admision WHERE member_type='STANDARD') <> 2
-       OR (SELECT count(*) FROM dw.dim_estudiante WHERE member_type='STANDARD' AND is_current) <> 3 THEN
+       OR (SELECT count(*) FROM dw.dim_estudiante WHERE member_type='STANDARD' AND is_current) <> 3
+       OR (SELECT count(*) FROM dw.dim_docente WHERE member_type='STANDARD') <> 4 THEN
         RAISE EXCEPTION 'The atomic publisher did not expose the expected conformed dimensions';
     END IF;
 
@@ -114,7 +118,7 @@ BEGIN
         RAISE EXCEPTION 'Expected requested -> running -> publishing -> successful state history';
     END IF;
     IF (SELECT count(*) FROM dw.fact_admision) <> 3
-       OR (SELECT count(*) FROM dw.fact_cursado) <> 3
+       OR (SELECT count(*) FROM dw.fact_cursado) <> 4
        OR (SELECT count(*) FROM dw.fact_retencion_desercion) <> 3
        OR (SELECT count(*) FROM staging.raw_uatf_datos) <> 0 THEN
         RAISE EXCEPTION 'Published fact counts are incorrect or legacy RAW was written';
@@ -122,6 +126,77 @@ BEGIN
     IF has_table_privilege('hop_vertical_test','dw.fact_admision','INSERT')
        OR has_table_privilege('hop_vertical_test','etl_control.etl_execution','INSERT') THEN
         RAISE EXCEPTION 'Hop test principal unexpectedly has direct DML grants';
+    END IF;
+END;
+$$;
+
+-- OLAP-104: teacher dimension (contract 10 v2) and fact_cursado.docente_sk / programa_oferta_sk
+-- (contract 11 v2: owner program first, then the student's program, then -1).
+DO $$
+DECLARE
+    v_x BIGINT;
+    v_y BIGINT;
+    v_z BIGINT;
+    v_ayudante BIGINT;
+    v_p01 BIGINT;
+    v_p02 BIGINT;
+BEGIN
+    SELECT programa_sk INTO STRICT v_p01 FROM dw.dim_programa WHERE member_type='STANDARD' AND id_programa='P01';
+    SELECT programa_sk INTO STRICT v_p02 FROM dw.dim_programa WHERE member_type='STANDARD' AND id_programa='P02';
+
+    -- dim_docente: SCD1 rows with the contract columns; the dedication comes from docentes_tiempo.
+    SELECT docente_sk INTO STRICT v_x FROM dw.dim_docente
+    WHERE member_type='STANDARD' AND id_docente=7001 AND nombre_completo='Docente Sintetico Uno'
+      AND abre_titulo='Lic.' AND estado='A' AND tiempo_codigo='TC' AND dedicacion='Tiempo completo'
+      AND id_programa_adscripcion='P01' AND source_run_id='a1300000-0000-0000-0000-000000000001';
+    SELECT docente_sk INTO STRICT v_y FROM dw.dim_docente
+    WHERE member_type='STANDARD' AND id_docente=7002 AND nombre_completo='Docente Sintetico Dos'
+      AND abre_titulo='Ing.' AND tiempo_codigo='MT' AND dedicacion='Medio tiempo'
+      AND id_programa_adscripcion='P02';
+    SELECT docente_sk INTO STRICT v_z FROM dw.dim_docente
+    WHERE member_type='STANDARD' AND id_docente=7003 AND nombre_completo='Docente Sintetico'
+      AND abre_titulo IS NULL AND tiempo_codigo='TH' AND dedicacion='Tiempo horario'
+      AND id_programa_adscripcion IS NULL;
+    SELECT docente_sk INTO STRICT v_ayudante FROM dw.dim_docente
+    WHERE member_type='STANDARD' AND id_docente=7004 AND nombre_completo='Ayudante Sintetico Cuatro'
+      AND abre_titulo='Univ.' AND tiempo_codigo IS NULL AND dedicacion IS NULL
+      AND id_programa_adscripcion='P01';
+    IF v_x <= 0 OR v_y <= 0 OR (SELECT count(DISTINCT s) FROM unnest(ARRAY[v_x, v_y, v_z, v_ayudante]) s) <> 4 THEN
+        RAISE EXCEPTION 'dim_docente surrogate keys must be positive and distinct';
+    END IF;
+    IF (SELECT count(*) FROM dw.dim_docente
+        WHERE docente_sk IN (-1, 0) AND nombre_completo IS NULL AND id_docente IS NULL) <> 2 THEN
+        RAISE EXCEPTION 'Technical dim_docente members -1 and 0 must stay untouched';
+    END IF;
+
+    -- (a) primary match + (e) ayudante registered: 9003 resolves the titular X; oferta = owner program.
+    IF (SELECT count(*) FROM dw.fact_cursado WHERE id_matricula_origen=9003 AND docente_sk=v_x
+          AND programa_sk=v_p01 AND programa_oferta_sk=v_p01 AND grupo_degenerado=2) <> 1 THEN
+        RAISE EXCEPTION 'Case (a)/(e): 9003 must resolve the titular of the owner program, ignoring id_ayudante';
+    END IF;
+    -- (b) fallback: P01-owned 503 has no P01 assignment; the student's P02 row is used.
+    -- (f) oferta is the owner program and differs from programa_sk.
+    IF (SELECT count(*) FROM dw.fact_cursado WHERE id_matricula_origen=9004 AND docente_sk=v_y
+          AND programa_sk=v_p02 AND programa_oferta_sk=v_p01) <> 1 THEN
+        RAISE EXCEPTION 'Case (b)/(f): 9004 must resolve through the student-program fallback with oferta = owner program';
+    END IF;
+    -- (d) no active assignment (only an inactive row exists): docente_sk = -1.
+    IF (SELECT count(*) FROM dw.fact_cursado WHERE id_matricula_origen=9005 AND docente_sk=-1
+          AND programa_sk=v_p01 AND programa_oferta_sk=v_p01) <> 1 THEN
+        RAISE EXCEPTION 'Case (d): 9005 must have docente_sk = -1';
+    END IF;
+    -- (c) cross-program primary: a P02 student in a P01-owned materia gets the owner-program teacher,
+    -- not the P02 row (decoy Z) registered under the student's program.
+    IF (SELECT count(*) FROM dw.fact_cursado WHERE id_matricula_origen=9007 AND docente_sk=v_x
+          AND programa_sk=v_p02 AND programa_oferta_sk=v_p01) <> 1 THEN
+        RAISE EXCEPTION 'Case (c): 9007 must resolve the owner-program teacher, not the student-program decoy';
+    END IF;
+    IF EXISTS (SELECT 1 FROM dw.fact_cursado WHERE docente_sk IN (v_z, v_ayudante)) THEN
+        RAISE EXCEPTION 'The decoy and the ayudante must never be published as titular';
+    END IF;
+    IF (SELECT count(*) FROM dw.fact_cursado WHERE programa_oferta_sk <> -1) <> 4
+       OR (SELECT count(*) FROM dw.fact_cursado WHERE docente_sk <> -1) <> 3 THEN
+        RAISE EXCEPTION 'fact_cursado must carry programa_oferta_sk on every row and a teacher on exactly three';
     END IF;
 END;
 $$;
@@ -297,7 +372,9 @@ BEGIN
             ('academico.notas_planilla','academico','notas_planilla'),
             ('academico.alm_programas_facultades','academico','alm_programas_facultades'),
             ('public.prs_colegios','public','prs_colegios'),
-            ('public.lugar_localidad','public','lugar_localidad')
+            ('public.lugar_localidad','public','lugar_localidad'),
+            ('academico.docentes','academico','docentes'),
+            ('academico.dct_asignaciones','academico','dct_asignaciones')
         ) AS expected(contract_id,source_schema,source_object)
     LOOP
         PERFORM etl_control.register_etl_source_manifest(
@@ -318,7 +395,7 @@ BEGIN
     );
     FOREACH v_target IN ARRAY ARRAY[
         'DIM_ESTUDIANTE','DIM_PROGRAMA','DIM_MATERIA','DIM_PERIODO_ACADEMICO',
-        'DIM_ADMISION','FACT_ADMISION','FACT_CURSADO','FACT_RETENCION_DESERCION'
+        'DIM_ADMISION','DIM_DOCENTE','FACT_ADMISION','FACT_CURSADO','FACT_RETENCION_DESERCION'
     ] LOOP
         SELECT count(*) INTO v_batch_count FROM etl_work.hop_publication_row
         WHERE run_id=v_run_2 AND target_code=v_target;
@@ -376,4 +453,4 @@ END;
 $$;
 ROLLBACK;
 
-SELECT 'Apache Hop 9-source extraction, 5 dimensions, 3 fact batches, atomic publication, retention classification, grade-range rejection, and SCD2 tests passed' AS result;
+SELECT 'Apache Hop 11-source extraction, 6 dimensions, 3 fact batches, teacher/oferta keys, atomic publication, retention classification, grade-range rejection, and SCD2 tests passed' AS result;

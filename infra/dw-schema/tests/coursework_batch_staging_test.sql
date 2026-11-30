@@ -142,7 +142,9 @@ BEGIN
     JOIN etl_work.hop_publication_row b
       ON b.run_id = a.run_id AND b.target_code = a.target_code AND b.row_ordinal = a.row_ordinal + 2
     WHERE a.run_id = c_run AND a.target_code = 'FACT_CURSADO' AND a.row_ordinal IN (1, 2)
-      AND (a.record_data - 'id_matricula_origen') IS DISTINCT FROM (b.record_data - 'id_matricula_origen');
+      -- 0076: the batch API also merges docente_sk / programa_oferta_sk (-1 without OLTP keys).
+      AND (a.record_data - 'id_matricula_origen') IS DISTINCT FROM
+          (b.record_data - 'id_matricula_origen' - 'docente_sk' - 'programa_oferta_sk');
     IF v_diff <> 0 THEN
         RAISE EXCEPTION 'Batch records differ from per-row records in % rows', v_diff;
     END IF;

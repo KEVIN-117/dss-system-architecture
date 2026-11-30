@@ -91,7 +91,7 @@ Antes de empezar una sesión de desarrollo, valida la estructura y los mapeos si
 python etl-layer/apache-hop/scripts/validate_project.py
 ```
 
-El proyecto incluye `wf_vertical_uatf_datos_smoke.hwf`, que integra las nueve fuentes, cinco dimensiones, SCD2 de estudiante, los tres hechos, gates y publicación SQL atómica. `wf_hop_publish_staged_run.hwf` conserva además una prueba enfocada del publisher con nueve manifiestos y ocho lotes sellados. Ejecuta `scripts/run_hop_vertical.ps1` desde la raíz para la prueba con fixtures. La implementación del MVP está completa; la configuración y autorización de una operación productiva siguen siendo actividades de despliegue, no una dependencia de desarrollo del Req. 6.
+El proyecto incluye `wf_vertical_uatf_datos_smoke.hwf`, que integra las once fuentes, seis dimensiones, SCD2 de estudiante, los tres hechos, gates y publicación SQL atómica. `wf_hop_publish_staged_run.hwf` conserva además una prueba enfocada del publisher con once manifiestos y nueve lotes sellados. Ejecuta `scripts/run_hop_vertical.ps1` desde la raíz para la prueba con fixtures. La implementación del MVP está completa; la configuración y autorización de una operación productiva siguen siendo actividades de despliegue, no una dependencia de desarrollo del Req. 6.
 
 ## Alcance implementado
 
