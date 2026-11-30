@@ -33,16 +33,16 @@ El borrador OpenAPI está en [`contracts/dw-control-service-v1.yaml`](contracts/
 
 | Operación | Permiso | Efecto |
 | --- | --- | --- |
-| `GET /api/v1/academic-closures` | `dw:closure:read` | Lista paginada, filtrable por gestión, periodo y estado. |
+| `GET /api/v1/academic-closures` | `dw:closure:read` | Lista paginada, filtrable por gestión, periodo y estado y ordenable con `sort=campo,asc\|desc` (`gestion`, `periodo`, `status`, `effectiveAt`, `updatedAt`). |
 | `GET /api/v1/academic-closures/{closureId}` | `dw:closure:read` | Detalle del cierre y su versión actual. |
-| `GET /api/v1/academic-closures/{closureId}/events` | `dw:closure:read` | Bitácora inmutable, paginada en orden cronológico inverso. |
+| `GET /api/v1/academic-closures/{closureId}/events` | `dw:closure:read` | Bitácora inmutable, paginada en orden cronológico inverso por defecto; `sort` admite `occurredAt`, `fromStatus`, `toStatus`, `actorSubject`. |
 | `POST /api/v1/academic-closures` | `dw:closure:manage` | Crea un cierre en `PENDIENTE`; no autoriza una carga. |
 | `POST /api/v1/academic-closures/{closureId}/close` | `dw:closure:manage` | Transiciona `PENDIENTE` o `REABIERTO` a `CERRADO`; exige fecha efectiva y motivo. |
 | `POST /api/v1/academic-closures/{closureId}/reopen` | `dw:closure:manage` | Transiciona `CERRADO` o `PROCESADO` a `REABIERTO`; exige motivo. |
-| `GET /api/v1/etl/executions` | `dw:etl-monitor:read` | Lista ejecuciones con filtros y paginación. |
+| `GET /api/v1/etl/executions` | `dw:etl-monitor:read` | Lista ejecuciones con filtros y paginación; `sort` admite `requestedAt`, `startedAt`, `endedAt`, `status`, `executionKind`, `gestion`, `periodo`. |
 | `GET /api/v1/etl/executions/{runId}` | `dw:etl-monitor:read` | Detalle con pasos, métricas y errores saneados. |
 | `GET /api/v1/etl/{health,status,processes}` | `dw:etl-monitor:read` | Load Manager: disponibilidad de Hop, ETL en curso, catálogo. |
-| `GET /api/v1/etl/launches[/{id}[/logs]]` | `dw:etl-monitor:read` | Historial de lanzamientos (filtros `processCode`, `status`, `trigger`, `scheduleId`) y log saneado. |
+| `GET /api/v1/etl/launches[/{id}[/logs]]` | `dw:etl-monitor:read` | Historial de lanzamientos (filtros `processCode`, `status`, `trigger`, `scheduleId`; `sort` admite `requestedAt`, `startedAt`, `finishedAt`, `status`, `processCode`, `trigger`) y log saneado. |
 | `POST /api/v1/etl/launches`, `POST /api/v1/etl/launches/{id}/stop` | `dw:etl:execute` | Lanzar y detener procesos en Hop Server. |
 | `GET /api/v1/etl/schedules[/{id}]`, `GET /api/v1/etl/schedules/preview` | `dw:etl-monitor:read` | Programaciones y vista previa de un cron frente al horario DSA. |
 | `POST/PUT/DELETE /api/v1/etl/schedules[/{id}]`, `POST /api/v1/etl/schedules/{id}/enable,disable` | `dw:etl-schedule:manage` | Administrar programaciones. |

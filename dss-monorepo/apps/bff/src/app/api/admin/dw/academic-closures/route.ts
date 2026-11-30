@@ -63,6 +63,7 @@ function toClosureQuery(query: ListQuery): ClosureListQuery {
     ...(gestion === undefined ? {} : { gestion: Number(gestion) }),
     ...(periodo === undefined ? {} : { periodo: Number(periodo) }),
     ...(status === undefined ? {} : { status: status as ClosureStatus }),
+    sort: query.sort,
     page: query.page,
     size: query.size,
   };
