@@ -1,4 +1,6 @@
+import { serializeListQuery } from '@dss-monorepo/list-query';
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -7,21 +9,23 @@ import {
 } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/academic-closures'));
+
 const {
   closeAcademicPeriod,
   createAcademicClosure,
   getAcademicClosure,
   getDwClosureCapabilities,
-  listAcademicClosureEvents,
-  listAcademicClosures,
+  queryAcademicClosureEvents,
+  queryAcademicClosures,
   reopenAcademicPeriod,
 } = vi.hoisted(() => ({
   closeAcademicPeriod: vi.fn(),
   createAcademicClosure: vi.fn(),
   getAcademicClosure: vi.fn(),
   getDwClosureCapabilities: vi.fn(),
-  listAcademicClosureEvents: vi.fn(),
-  listAcademicClosures: vi.fn(),
+  queryAcademicClosureEvents: vi.fn(),
+  queryAcademicClosures: vi.fn(),
   reopenAcademicPeriod: vi.fn(),
 }));
 
@@ -30,8 +34,8 @@ vi.mock('../data-access/dw-control', () => ({
   createAcademicClosure,
   getAcademicClosure,
   getDwClosureCapabilities,
-  listAcademicClosureEvents,
-  listAcademicClosures,
+  queryAcademicClosureEvents,
+  queryAcademicClosures,
   reopenAcademicPeriod,
 }));
 
@@ -78,8 +82,17 @@ function closurePage(
     size: 20,
     totalElements: items.length,
     totalPages: items.length ? 1 : 0,
+    sort: [],
   };
 }
+
+/** The query string of the latest call of a list function. */
+const queryOf = (mock: ReturnType<typeof vi.fn>, argument = 0) => {
+  const query = mock.mock.calls.at(-1)?.[argument] as Parameters<typeof serializeListQuery>[0];
+  return serializeListQuery(query);
+};
+const closuresQuery = () => queryOf(queryAcademicClosures);
+const eventsQuery = () => queryOf(queryAcademicClosureEvents, 1);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -88,14 +101,15 @@ beforeEach(() => {
     canManageClosures: true,
     canReadEtlExecutions: false,
   });
-  listAcademicClosures.mockResolvedValue(closurePage());
+  queryAcademicClosures.mockResolvedValue(closurePage());
   getAcademicClosure.mockResolvedValue(pending);
-  listAcademicClosureEvents.mockResolvedValue({
+  queryAcademicClosureEvents.mockResolvedValue({
     items: [event],
     page: 0,
     size: 20,
     totalElements: 1,
     totalPages: 1,
+    sort: [],
   });
   createAcademicClosure.mockResolvedValue(pending);
   closeAcademicPeriod.mockResolvedValue({ ...pending, status: 'CERRADO' });
@@ -103,43 +117,106 @@ beforeEach(() => {
 });
 
 describe('AdminAcademicClosuresPage', () => {
-  it('lists closures with filters, pagination and permission-aware actions', async () => {
-    listAcademicClosures.mockResolvedValue({
+  it('lists the closures of the page the server returned with permission-aware actions', async () => {
+    queryAcademicClosures.mockResolvedValue({
       ...closurePage(),
       totalElements: 37,
       totalPages: 2,
     });
     render(<AdminAcademicClosuresPage />);
 
-    expect(await screen.findByText('2026 · Periodo 2')).toBeTruthy();
-    expect(screen.getAllByText('PENDIENTE').length).toBeGreaterThan(0);
+    expect(await screen.findByText('Periodo 2')).toBeTruthy();
+    const table = screen.getByRole('table', { name: 'Calendario de cierres' });
+    expect(within(table).getAllByText('PENDIENTE').length).toBeGreaterThan(0);
     expect(screen.getByText('Mostrando 1–20 de 37')).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Autorizar cierre 2026 periodo 2' }),
     ).toBeTruthy();
-
-    fireEvent.change(screen.getByLabelText('Gestión'), {
-      target: { value: '2025' },
-    });
-    fireEvent.change(screen.getByLabelText('Periodo'), {
-      target: { value: '1' },
-    });
-    fireEvent.change(screen.getByLabelText('Estado'), {
-      target: { value: 'PENDIENTE' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
-
-    await waitFor(() =>
-      expect(listAcademicClosures).toHaveBeenLastCalledWith(
-        { gestion: 2025, periodo: 1, status: 'PENDIENTE', page: 0, size: 20 },
-        expect.any(AbortSignal),
-      ),
-    );
   });
 
-  it('creates a period cut with reason and refreshes the filtered list', async () => {
+  it('asks the server for the first page, newest period first', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('2026 · Periodo 2');
+    await screen.findByText('Periodo 2');
+
+    expect(queryAcademicClosures).toHaveBeenCalledTimes(1);
+    const params = closuresQuery();
+    expect(params.get('page')).toBe('0');
+    expect(params.get('size')).toBe('20');
+    expect(params.getAll('sort')).toEqual(['gestion,desc', 'periodo,desc']);
+  });
+
+  it('filters by gestion, periodo and status on the server', async () => {
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Gestión'), { target: { value: '2025' } });
+    await waitFor(() => expect(closuresQuery().get('gestion')).toBe('2025'));
+    fireEvent.change(screen.getByLabelText('Filtrar por Periodo'), { target: { value: '1' } });
+    await waitFor(() => expect(closuresQuery().get('periodo')).toBe('1'));
+    fireEvent.change(screen.getByLabelText('Filtrar por Estado'), { target: { value: 'CERRADO' } });
+    await waitFor(() => expect(closuresQuery().get('status')).toBe('CERRADO'));
+
+    expect(closuresQuery().get('gestion')).toBe('2025');
+    expect(closuresQuery().get('page')).toBe('0');
+  });
+
+  it('does not send a gestion that is not a number', async () => {
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Gestión'), { target: { value: '20x6' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Estado' })).getByRole('button', { name: 'CERRADO' }));
+
+    await waitFor(() => expect(closuresQuery().get('status')).toBe('CERRADO'));
+    expect(closuresQuery().has('gestion')).toBe(false);
+  });
+
+  it('sorts on the server and pages through the closures', async () => {
+    queryAcademicClosures.mockResolvedValue({ ...closurePage(), totalElements: 45, totalPages: 3 });
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizado' }));
+    await waitFor(() => expect(closuresQuery().getAll('sort')).toEqual(['updatedAt,asc']));
+    fireEvent.click(screen.getByRole('button', { name: 'Gestión' }));
+    // The default-sort column only flips between its two directions, starting from its default.
+    await waitFor(() => expect(closuresQuery().getAll('sort')).toEqual(['gestion,desc']));
+    fireEvent.click(screen.getByRole('button', { name: 'Gestión' }));
+    await waitFor(() => expect(closuresQuery().getAll('sort')).toEqual(['gestion,asc']));
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(closuresQuery().get('page')).toBe('1'));
+
+    expect(screen.queryByRole('button', { name: 'Autorizado por' })).toBeNull();
+  });
+
+  it('has no search box: the endpoint has no free-text search', async () => {
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+
+    expect(screen.queryByRole('searchbox', { name: /^Buscar en/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Aplicar filtros' })).toBeNull();
+  });
+
+  it('keeps the rows on screen while the next page loads', async () => {
+    queryAcademicClosures.mockResolvedValue({ ...closurePage(), totalElements: 45, totalPages: 3 });
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+    let release: (value: unknown) => void = () => undefined;
+    queryAcademicClosures.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+
+    const table = screen.getByRole('table', { name: 'Calendario de cierres' });
+    await waitFor(() => expect(table.getAttribute('aria-busy')).toBe('true'));
+    expect(screen.getByText('Periodo 2')).toBeTruthy();
+
+    await act(async () => release({ ...closurePage([{ ...pending, closureId: 13, periodo: 3 }]), totalElements: 45, totalPages: 3 }));
+    expect(await screen.findByText('Periodo 3')).toBeTruthy();
+  });
+
+  it('creates a period cut with reason and shows its gestión in the table', async () => {
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
     fireEvent.click(screen.getAllByRole('button', { name: 'Crear corte' })[0]);
     fireEvent.change(screen.getByLabelText('Gestión *'), {
       target: { value: '2027' },
@@ -163,12 +240,15 @@ describe('AdminAcademicClosuresPage', () => {
         reason: 'Inicio del periodo académico',
       }),
     );
-    expect(await screen.findByRole('status')).toBeTruthy();
+    expect(await screen.findByText('Corte 2027 · Periodo 1 creado.')).toBeTruthy();
+    // The table now shows the gestión just created, from the first page.
+    await waitFor(() => expect(closuresQuery().get('gestion')).toBe('2027'));
+    expect(closuresQuery().get('page')).toBe('0');
   });
 
   it('shows actor, reason and the audited event in closure details', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('2026 · Periodo 2');
+    await screen.findByText('Periodo 2');
     fireEvent.click(
       screen.getByRole('button', {
         name: 'Ver detalle del corte 2026 periodo 2',
@@ -181,14 +261,79 @@ describe('AdminAcademicClosuresPage', () => {
       await within(dialog).findByText('Historial de auditoría'),
     ).toBeTruthy();
     expect(within(dialog).getAllByText('Cierre semestral').length).toBe(2);
-    expect(within(dialog).getByText('Actor: rector-1')).toBeTruthy();
+    expect(within(dialog).getByRole('table', { name: 'Eventos del cierre' })).toBeTruthy();
+    expect(within(dialog).getAllByText('rector-1').length).toBeGreaterThan(1);
     expect(getAcademicClosure).toHaveBeenCalledWith(12);
-    expect(listAcademicClosureEvents).toHaveBeenCalledWith(12, 0);
+    expect(queryAcademicClosureEvents).toHaveBeenCalledWith(
+      12,
+      expect.objectContaining({ page: 0, size: 20 }),
+      expect.any(AbortSignal),
+    );
+    expect(eventsQuery().get('sort')).toBe('occurredAt,desc');
+  });
+
+  it('pages and sorts the history on the server without touching the closures table', async () => {
+    queryAcademicClosureEvents.mockResolvedValue({
+      items: [event], page: 0, size: 20, totalElements: 45, totalPages: 3, sort: [],
+    });
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 2' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('table', { name: 'Eventos del cierre' });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(eventsQuery().get('page')).toBe('1'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Actor' }));
+    await waitFor(() => expect(eventsQuery().getAll('sort')).toEqual(['actorSubject,asc']));
+
+    expect(eventsQuery().get('page')).toBe('0');
+    expect(closuresQuery().get('page')).toBe('0');
+    expect(queryAcademicClosureEvents.mock.calls.every(([id]) => id === 12)).toBe(true);
+  });
+
+  it('starts the history of another closure from its first page', async () => {
+    queryAcademicClosureEvents.mockResolvedValue({
+      items: [event], page: 0, size: 20, totalElements: 45, totalPages: 3, sort: [],
+    });
+    const other = { ...pending, closureId: 13, periodo: 1 };
+    queryAcademicClosures.mockResolvedValue(closurePage([pending, other]));
+    getAcademicClosure.mockImplementation(async (id: number) => (id === 13 ? other : pending));
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 2' }));
+    let dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('table', { name: 'Eventos del cierre' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(eventsQuery().get('page')).toBe('1'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar detalle' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 1' }));
+    dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('table', { name: 'Eventos del cierre' });
+
+    await waitFor(() => expect(queryAcademicClosureEvents).toHaveBeenLastCalledWith(13, expect.anything(), expect.anything()));
+    expect(eventsQuery().get('page')).toBe('0');
+  });
+
+  it('offers a retry when the history cannot be read', async () => {
+    queryAcademicClosureEvents.mockRejectedValueOnce(new Error('Historial no disponible'));
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 2' }));
+    const dialog = await screen.findByRole('dialog');
+
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('Historial no disponible');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reintentar' }));
+
+    expect(await within(dialog).findByRole('table', { name: 'Eventos del cierre' })).toBeTruthy();
+    expect(queryAcademicClosureEvents).toHaveBeenCalledTimes(2);
   });
 
   it('authorizes a pending cut with effective date and reason', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('2026 · Periodo 2');
+    await screen.findByText('Periodo 2');
     fireEvent.click(
       screen.getByRole('button', { name: 'Autorizar cierre 2026 periodo 2' }),
     );
@@ -210,9 +355,9 @@ describe('AdminAcademicClosuresPage', () => {
 
   it('reopens a closed cut and records the required reason', async () => {
     const closed = { ...pending, status: 'CERRADO' as const };
-    listAcademicClosures.mockResolvedValue(closurePage([closed]));
+    queryAcademicClosures.mockResolvedValue(closurePage([closed]));
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('2026 · Periodo 2');
+    await screen.findByText('Periodo 2');
     fireEvent.click(
       screen.getByRole('button', { name: 'Reabrir corte 2026 periodo 2' }),
     );
@@ -237,9 +382,9 @@ describe('AdminAcademicClosuresPage', () => {
       processedRunId: '1dc8e24d-8673-4fe5-8397-f8d64cc64c5a',
       processedAt: '2026-11-16T04:45:00Z',
     };
-    listAcademicClosures.mockResolvedValue(closurePage([processed]));
+    queryAcademicClosures.mockResolvedValue(closurePage([processed]));
     render(<AdminAcademicClosuresPage />);
-    const row = await screen.findByRole('row', { name: /2026 · Periodo 2/ });
+    const row = await screen.findByRole('row', { name: /Periodo 2/ });
     expect(within(row).queryByText('Informativo')).toBeNull();
     fireEvent.click(
       within(row).getByRole('button', { name: 'Reabrir corte 2026 periodo 2' }),
@@ -262,24 +407,24 @@ describe('AdminAcademicClosuresPage', () => {
   });
 
   it('shows an informative empty state when there are no cuts', async () => {
-    listAcademicClosures.mockResolvedValue(closurePage([]));
+    queryAcademicClosures.mockResolvedValue(closurePage([]));
     render(<AdminAcademicClosuresPage />);
 
     expect(
       await screen.findByText('Aún no hay cortes académicos'),
     ).toBeTruthy();
-    expect(screen.getByText('0 registros')).toBeTruthy();
+    expect(screen.getByText('Mostrando 0–0 de 0')).toBeTruthy();
   });
 
   it('offers retry after a list error', async () => {
-    listAcademicClosures
+    queryAcademicClosures
       .mockRejectedValueOnce(new Error('DW control service unavailable'))
       .mockResolvedValueOnce(closurePage());
     render(<AdminAcademicClosuresPage />);
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findByText('2026 · Periodo 2')).toBeTruthy();
+    expect(await screen.findByText('Periodo 2')).toBeTruthy();
   });
 
   it('does not show management actions to read-only users or for processed cuts', async () => {
@@ -289,10 +434,10 @@ describe('AdminAcademicClosuresPage', () => {
       canReadEtlExecutions: false,
     });
     const processed = { ...pending, status: 'PROCESADO' as const };
-    listAcademicClosures.mockResolvedValue(closurePage([processed]));
+    queryAcademicClosures.mockResolvedValue(closurePage([processed]));
     render(<AdminAcademicClosuresPage />);
 
-    const row = await screen.findByRole('row', { name: /2026 · Periodo 2/ });
+    const row = await screen.findByRole('row', { name: /Periodo 2/ });
     expect(within(row).getByText('Informativo')).toBeTruthy();
     expect(
       within(row).queryByRole('button', {
@@ -315,6 +460,6 @@ describe('AdminAcademicClosuresPage', () => {
         'No tienes permiso para consultar cierres académicos.',
       ),
     ).toBeTruthy();
-    expect(listAcademicClosures).not.toHaveBeenCalled();
+    expect(queryAcademicClosures).not.toHaveBeenCalled();
   });
 });

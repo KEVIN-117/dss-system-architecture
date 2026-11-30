@@ -61,15 +61,20 @@ async function mockBff(page: Page, origin: string, permissions: string[]): Promi
     answer(route, origin, 200, { user: ADMIN, roles: ['SUPERADMIN'], permissions: ['portal:admin', ...permissions] }));
   await page.route('**/api/admin/academic-catalog', (route) =>
     answer(route, origin, 200, { faculties: [], careers: [] }));
-  await page.route('**/api/admin/users?*', (route) =>
-    answer(route, origin, 200, {
-      items: state.users,
-      page: 0,
-      size: 20,
+  await page.route('**/api/admin/users?*', (route) => {
+    // Server mode: the table shows the page the BFF returns, so the mock honours `page` and `size`.
+    const query = new URL(route.request().url()).searchParams;
+    const number = Number(query.get('page') ?? 0);
+    const size = Number(query.get('size') ?? 20);
+    return answer(route, origin, 200, {
+      items: state.users.slice(number * size, (number + 1) * size),
+      page: number,
+      size,
       totalElements: state.users.length,
-      totalPages: state.users.length ? 1 : 0,
+      totalPages: Math.ceil(state.users.length / size),
       sort: [{ field: 'username', direction: 'asc' }],
-    }));
+    });
+  });
   await page.route('**/api/admin/iam/roles', (route) =>
     answer(route, origin, 200, [
       { name: 'DECANO', description: 'Decano de facultad', portal: 'decano', system: true },

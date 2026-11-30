@@ -7,6 +7,7 @@ import {
   launchEtlProcess,
   listEtlLaunches,
   previewEtlSchedule,
+  queryEtlLaunches,
 } from './load-manager';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -81,5 +82,27 @@ describe('load-manager data access', () => {
     expect(fetchMock.mock.calls[1][0]).toContain(
       'schedules/preview?cronExpression=0+0+2+*+*+*&count=4&timezone=America%2FLa_Paz',
     );
+  });
+});
+
+describe('queryEtlLaunches (TBL-104)', () => {
+  it('sends the table query to the BFF with the session cookie', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(respond(200, { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0, sort: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const signal = new AbortController().signal;
+
+    await queryEtlLaunches(
+      { page: 1, size: 10, sort: [{ field: 'requestedAt', direction: 'desc' }], filters: { status: 'FAILED', trigger: 'MANUAL' } },
+      signal,
+    );
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const parsed = new URL(url, 'http://portal');
+    expect(parsed.pathname).toBe('/api/admin/dw/etl/launches');
+    expect(parsed.searchParams.toString()).toBe('page=1&size=10&sort=requestedAt%2Cdesc&status=FAILED&trigger=MANUAL');
+    expect(init.credentials).toBe('include');
+    expect(init.signal).toBe(signal);
   });
 });
