@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.10.0...director-dashboard-v1.11.0) (2026-11-30)
+
+
+### Features
+
+* tablas dinámicas en dashboards, reportes académicos, predicciones y drillthrough y Closes ([#552](https://github.com/KEVIN-117/dss-system-architecture/issues/552)) ([0583626](https://github.com/KEVIN-117/dss-system-architecture/commit/0583626ccbbf2000b4bff5fa22c40911b2824531))
+
 ## [1.10.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.9.0...director-dashboard-v1.10.0) (2026-11-30)
 
 
