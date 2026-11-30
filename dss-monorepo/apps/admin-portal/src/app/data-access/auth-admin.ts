@@ -1,3 +1,5 @@
+import { serializeListQuery, type Page } from '@dss-monorepo/list-query';
+
 import type { AcademicScope } from './iam-users';
 
 export interface AdminUserDirectoryEntry {
@@ -40,13 +42,7 @@ export interface AcademicCatalog {
   careers: AcademicCareerOption[];
 }
 
-export interface AdminUserDirectoryPage {
-  content: AdminUserDirectoryEntry[];
-  page: number;
-  size: number;
-  totalElements: number;
-  totalPages: number;
-}
+export type AdminUserDirectoryPage = Page<AdminUserDirectoryEntry>;
 
 export interface AdminUserDirectoryQuery {
   q?: string;
@@ -60,13 +56,15 @@ const BFF_BASE_URL =
   process.env.NEXT_PUBLIC_BFF_URL?.trim().replace(/\/$/, '') ?? '';
 
 function directoryUrl(query: AdminUserDirectoryQuery): string {
-  const params = new URLSearchParams({
-    page: String(query.page),
-    size: String(query.size),
+  const params = serializeListQuery({
+    page: query.page,
+    size: query.size,
+    q: query.q?.trim(),
+    filters: {
+      ...(query.role ? { role: query.role } : {}),
+      ...(query.active === undefined ? {} : { active: String(query.active) }),
+    },
   });
-  if (query.q?.trim()) params.set('q', query.q.trim());
-  if (query.role) params.set('role', query.role);
-  if (query.active !== undefined) params.set('active', String(query.active));
   return `${BFF_BASE_URL}/api/admin/users?${params.toString()}`;
 }
 

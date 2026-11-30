@@ -3,11 +3,14 @@ import {
   listAdminUsers,
   type AdminUserDirectoryQuery,
 } from '@dss-monorepo/auth-connector';
+import { toPage, type ListQuery } from '@dss-monorepo/list-query';
 import { NextResponse } from 'next/server';
 
 import { BffConfigurationError, getBffAuthConfig } from '../../../../lib/bff-config';
 import { withCors } from '../../../../lib/cors';
 import { authenticateRequest, requirePermissions } from '../../_lib/auth-guard';
+import { readListQuery } from '../../_lib/list-query';
+import { USERS_LIST_POLICY } from '../../_lib/list-policies';
 
 export const runtime = 'nodejs';
 
@@ -19,46 +22,34 @@ export async function GET(request: Request): Promise<NextResponse> {
   const forbidden = requirePermissions(authentication.value, ['iam:users:read']);
   if (forbidden) return withCors(request, forbidden);
 
-  const query = parseDirectoryQuery(new URL(request.url).searchParams);
-  if (!query) {
-    return withCors(request, NextResponse.json({ error: 'Invalid user directory filters' }, { status: 400 }));
-  }
+  const parsed = readListQuery(request, USERS_LIST_POLICY);
+  if (!parsed.ok) return withCors(request, parsed.response);
+  const { query } = parsed;
 
   try {
     const config = getBffAuthConfig();
-    const page = await listAdminUsers(config.authServiceUrl, authentication.value.token, query, request.signal);
-    return withCors(request, NextResponse.json(page, { headers: { 'Cache-Control': 'no-store' } }));
+    const page = await listAdminUsers(
+      config.authServiceUrl,
+      authentication.value.token,
+      toDirectoryQuery(query),
+      request.signal,
+    );
+    return withCors(request, NextResponse.json(toPage(page, query.sort), { headers: { 'Cache-Control': 'no-store' } }));
   } catch (error) {
     return withCors(request, mapDirectoryError(error));
   }
 }
 
-function parseDirectoryQuery(params: URLSearchParams): AdminUserDirectoryQuery | null {
-  const q = params.get('q') ?? undefined;
-  const role = params.get('role') ?? undefined;
-  const activeValue = params.get('active');
-  const facultyValue = params.get('facultyId');
-  const careerId = params.get('careerId') ?? undefined;
-  const pageValue = params.get('page');
-  const sizeValue = params.get('size');
-  const facultyId = facultyValue === null ? undefined : Number(facultyValue);
-  const page = pageValue === null ? 0 : Number(pageValue);
-  const size = sizeValue === null ? 20 : Number(sizeValue);
-
-  if ((q !== undefined && q.length > 120) || (role !== undefined && role.length > 50)) return null;
-  if (activeValue !== null && activeValue !== 'true' && activeValue !== 'false') return null;
-  if (facultyValue !== null && (!Number.isInteger(facultyId) || facultyId === undefined || facultyId < 0)) return null;
-  if (careerId !== undefined && !/^[A-Za-z0-9]{3}$/.test(careerId)) return null;
-  if (!Number.isInteger(page) || page < 0 || !Number.isInteger(size) || size < 1 || size > 100) return null;
-
+function toDirectoryQuery(query: ListQuery): AdminUserDirectoryQuery {
+  const { role, active, facultyId, careerId } = query.filters as Record<string, string | undefined>;
   return {
-    ...(q === undefined ? {} : { q }),
-    ...(activeValue === null ? {} : { active: activeValue === 'true' }),
+    ...(query.q === undefined ? {} : { q: query.q }),
+    ...(active === undefined ? {} : { active: active === 'true' }),
     ...(role === undefined ? {} : { role }),
-    ...(facultyId === undefined ? {} : { facultyId }),
+    ...(facultyId === undefined ? {} : { facultyId: Number(facultyId) }),
     ...(careerId === undefined ? {} : { careerId }),
-    page,
-    size,
+    page: query.page,
+    size: query.size,
   };
 }
 

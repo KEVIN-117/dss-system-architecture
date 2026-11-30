@@ -9,6 +9,7 @@ module.exports = {
     '@dss-monorepo/auth-models',
     '@dss-monorepo/charts',
     '@dss-monorepo/design-system',
+    '@dss-monorepo/list-query',
     '@dss-monorepo/rbac',
   ],
   webpack(config) {

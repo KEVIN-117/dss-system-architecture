@@ -2,6 +2,8 @@
  * Administrative audit (`admin_audit_log`, IAM-005) through the BFF IAM routes (IAM-015/IAM-018). Secrets,
  * passwords and tokens already arrive as `[REDACTED]`.
  */
+import { serializeListQuery, type Page } from '@dss-monorepo/list-query';
+
 import { iamRequest } from './iam-users';
 
 export type AuditTargetType = 'USER' | 'ROLE' | 'PERMISSION' | 'CLIENT';
@@ -21,13 +23,7 @@ export interface AuditEntry {
   completedAt: string | null;
 }
 
-export interface AuditPage {
-  content: AuditEntry[];
-  page: number;
-  size: number;
-  totalElements: number;
-  totalPages: number;
-}
+export type AuditPage = Page<AuditEntry>;
 
 export interface AuditFilters {
   actor?: string;
@@ -83,17 +79,16 @@ function dayStart(day: string, shift = 0): string {
 }
 
 export function auditQuery(filters: AuditFilters, page: number, size: number): URLSearchParams {
-  const params = new URLSearchParams({ page: String(page), size: String(size) });
-  const text = (key: 'actor' | 'action' | 'targetId') => filters[key]?.trim();
+  const query: Record<string, string> = {};
   for (const key of ['actor', 'action', 'targetId'] as const) {
-    const value = text(key);
-    if (value) params.set(key, value);
+    const value = filters[key]?.trim();
+    if (value) query[key] = value;
   }
-  if (filters.targetType) params.set('targetType', filters.targetType);
-  if (filters.outcome) params.set('outcome', filters.outcome);
-  if (filters.from) params.set('from', dayStart(filters.from));
-  if (filters.to) params.set('to', dayStart(filters.to, 1));
-  return params;
+  if (filters.targetType) query['targetType'] = filters.targetType;
+  if (filters.outcome) query['outcome'] = filters.outcome;
+  if (filters.from) query['from'] = dayStart(filters.from);
+  if (filters.to) query['to'] = dayStart(filters.to, 1);
+  return serializeListQuery({ page, size, filters: query });
 }
 
 export function listAudit(filters: AuditFilters, page: number, size: number, signal?: AbortSignal): Promise<AuditPage> {

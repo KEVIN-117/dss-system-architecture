@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { IAM_OPERATIONS, matchIamOperation, validateIamQuery } from './iam-operations';
+import { AUDIT_LIST_POLICY } from './list-policies';
 
 const USER = '6acb7476-663d-4c94-b3bd-9e5ac6db7f31';
 
@@ -52,20 +53,19 @@ describe('IAM operation table (IAM-015)', () => {
   });
 
   it('accepts only declared, valid, single-valued query parameters', () => {
-    const audit = IAM_OPERATIONS.find((operation) => operation.segments[0] === 'audit');
     const clients = IAM_OPERATIONS.find((operation) => operation.method === 'GET' && operation.segments.join() === 'clients');
     const roles = IAM_OPERATIONS.find((operation) => operation.method === 'GET' && operation.segments.join() === 'roles');
-    if (!audit || !clients || !roles) throw new Error('missing operations');
+    if (!clients || !roles) throw new Error('missing operations');
 
-    expect(validateIamQuery(audit, new URLSearchParams('targetType=USER&outcome=FAILURE&from=2026-11-01T00:00:00Z&page=0&size=100'))
-      ?.toString()).toBe('targetType=USER&outcome=FAILURE&from=2026-11-01T00%3A00%3A00Z&page=0&size=100');
-    expect(validateIamQuery(audit, new URLSearchParams('size=101'))).toBeNull();
-    expect(validateIamQuery(audit, new URLSearchParams('targetType=GROUP'))).toBeNull();
-    expect(validateIamQuery(audit, new URLSearchParams('from=yesterday'))).toBeNull();
-    expect(validateIamQuery(audit, new URLSearchParams('page=0&page=1'))).toBeNull();
     expect(validateIamQuery(clients, new URLSearchParams('search=portal&size=200'))).not.toBeNull();
     expect(validateIamQuery(clients, new URLSearchParams('size=201'))).toBeNull();
     expect(validateIamQuery(roles, new URLSearchParams(''))).not.toBeNull();
     expect(validateIamQuery(roles, new URLSearchParams('force=true'))).toBeNull();
+  });
+
+  it('validates the audit list with the shared list contract instead of a query table', () => {
+    const audit = IAM_OPERATIONS.find((operation) => operation.segments[0] === 'audit');
+    expect(audit?.list).toBe(AUDIT_LIST_POLICY);
+    expect(audit?.query).toBeUndefined();
   });
 });

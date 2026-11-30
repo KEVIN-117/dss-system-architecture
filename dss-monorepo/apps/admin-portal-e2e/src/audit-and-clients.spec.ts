@@ -85,11 +85,12 @@ async function mockBff(page: Page, origin: string, permissions: string[]): Promi
     const number = Number(query.get('page') ?? 0);
     const size = Number(query.get('size') ?? 20);
     await answer(route, origin, 200, {
-      content: matching.slice(number * size, (number + 1) * size),
+      items: matching.slice(number * size, (number + 1) * size),
       page: number,
       size,
       totalElements: matching.length,
       totalPages: Math.ceil(matching.length / size),
+      sort: [{ field: 'occurredAt', direction: 'desc' }],
     });
   });
   await page.route('**/api/admin/iam/clients?*', (route) => answer(route, origin, 200, clients));

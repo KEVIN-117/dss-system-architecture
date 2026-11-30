@@ -7,7 +7,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('Auth Service administration data access', () => {
   it('loads a paginated directory using the BFF session cookie', async () => {
     const response = {
-      content: [{
+      items: [{
         id: '123e4567-e89b-42d3-a456-426614174000',
         username: 'ana',
         email: 'ana@example.edu',
@@ -22,6 +22,7 @@ describe('Auth Service administration data access', () => {
       size: 20,
       totalElements: 41,
       totalPages: 3,
+      sort: [{ field: 'username', direction: 'asc' }],
     };
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);

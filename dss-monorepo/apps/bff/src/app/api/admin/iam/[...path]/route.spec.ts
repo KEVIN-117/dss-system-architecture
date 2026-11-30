@@ -25,6 +25,8 @@ import { BffConfigurationError } from '../../../../../lib/bff-config';
 import { IAM_OPERATIONS, type IamOperation } from '../../../_lib/iam-operations';
 import { DELETE, GET, PATCH, POST, PUT } from './route';
 
+/** auth-service paged envelope. */
+const EMPTY_PAGE = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 };
 const HANDLERS = { GET, POST, PUT, PATCH, DELETE } as const;
 const USER = '6acb7476-663d-4c94-b3bd-9e5ac6db7f31';
 const PARAMS = { userId: USER, roleName: 'VICERRECTOR', permissionName: 'reports:export', clientId: 'portal-becas' };
@@ -91,12 +93,15 @@ describe('/api/admin/iam/** (IAM-015)', () => {
 
     it('forwards to auth-service with the user token when the permission is granted', async () => {
       authenticateRequest.mockResolvedValue(signedIn([operation.permission]));
-      callAuthServiceIam.mockResolvedValue({ status: operation.method === 'POST' ? 201 : 200, body: { ok: true } });
+      const upstream = operation.list ? EMPTY_PAGE : { ok: true };
+      callAuthServiceIam.mockResolvedValue({ status: operation.method === 'POST' ? 201 : 200, body: upstream });
 
       const response = await invoke(operation, { body });
 
       expect(response.status).toBe(operation.method === 'POST' ? 201 : 200);
-      expect(await response.json()).toEqual({ ok: true });
+      expect(await response.json()).toEqual(
+        operation.list ? { items: [], page: 0, size: 20, totalElements: 0, totalPages: 0, sort: operation.list.defaultSort } : upstream,
+      );
       expect(response.headers.get('cache-control')).toBe('no-store');
       const [url, token, call] = callAuthServiceIam.mock.calls[0];
       expect(url).toBe('http://auth-service:8000');
@@ -161,6 +166,13 @@ describe('/api/admin/iam/** (IAM-015)', () => {
     expect(await badId.json()).toMatchObject({ code: 'INVALID_PARAMETER' });
     expect((await invoke(deleteRole, { query: '?force=maybe' })).status).toBe(400);
     expect((await invoke(audit, { query: '?unknown=1' })).status).toBe(400);
+    const badSort = await invoke(audit, { query: '?sort=actor,asc' });
+    expect(badSort.status).toBe(400);
+    expect(await badSort.json()).toMatchObject({ error: expect.stringMatching(/^Parámetros de consulta no válidos/), code: 'INVALID_QUERY', details: expect.any(Array) });
+    expect((await invoke(audit, { query: '?size=101' })).status).toBe(400);
+    expect((await invoke(audit, { query: '?targetType=GROUP' })).status).toBe(400);
+    expect((await invoke(audit, { query: '?from=yesterday' })).status).toBe(400);
+    expect((await invoke(audit, { query: '?page=0&page=1' })).status).toBe(400);
     const badJson = await invoke(patchUser, { rawBody: '{not json' });
     expect(await badJson.json()).toMatchObject({ code: 'INVALID_JSON' });
     const badBody = await invoke(patchUser, { body: { username: 'renamed' } });
@@ -181,8 +193,13 @@ describe('/api/admin/iam/** (IAM-015)', () => {
     expect(deleted.status).toBe(204);
     expect(callAuthServiceIam.mock.calls[0][2].query.toString()).toBe('force=true');
 
-    await invoke(audit, { query: '?targetType=CLIENT&size=10' });
-    expect(callAuthServiceIam.mock.calls[1][2].query.toString()).toBe('targetType=CLIENT&size=10');
+    callAuthServiceIam.mockResolvedValueOnce({ status: 200, body: { ...EMPTY_PAGE, content: [{ id: '1' }], size: 10, totalElements: 1, totalPages: 1 } });
+    const audited = await invoke(audit, { query: '?targetType=CLIENT&size=10&sort=occurredAt,desc' });
+    expect(callAuthServiceIam.mock.calls[1][2].query.toString()).toBe('page=0&size=10&targetType=CLIENT');
+    expect(await audited.json()).toEqual({
+      items: [{ id: '1' }], page: 0, size: 10, totalElements: 1, totalPages: 1,
+      sort: [{ field: 'occurredAt', direction: 'desc' }],
+    });
 
     callAuthServiceIam.mockResolvedValueOnce({ status: 200, body: { clientId: 'portal-becas', secret: 'shown-once' } });
     const rotated = await invoke(rotate);

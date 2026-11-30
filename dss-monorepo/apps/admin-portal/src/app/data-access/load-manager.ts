@@ -3,6 +3,7 @@
  * Errors carry the BFF code and, for rejected requests, the reason dw-control-service gave (for example a
  * schedule inside the DSA operating hours).
  */
+import type { Page } from '@dss-monorepo/list-query';
 
 export type EtlLaunchStatus =
   | 'QUEUED'
@@ -91,13 +92,7 @@ export interface SchedulePreview {
   validationMessage: string | null;
   occurrences: { at: string; insideOperatingWindow: boolean }[];
 }
-export interface Page<T> {
-  items: T[];
-  page: number;
-  size: number;
-  totalElements: number;
-  totalPages: number;
-}
+export type { Page };
 export interface LaunchFilters {
   processCode?: string;
   status?: EtlLaunchStatus;
