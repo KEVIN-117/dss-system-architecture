@@ -1,0 +1,37 @@
+# Ejemplo para Dokploy (Swarm): carga UNA VEZ el dataset en el OLTP de prueba y termina.
+# No hay secretos en este archivo: defínalos como variables de entorno del servicio en Dokploy.
+#
+#   Variables (Dokploy > Environment):
+#     OLTP_HOST      nombre del servicio Swarm del OLTP de prueba en la red dokploy-network
+#                    (p. ej. chronos-dss-dsa-uatf-oltptest-lr3tyv)  <- PLACEHOLDER, confirme el nombre real
+#     OLTP_PASSWORD  contraseña del usuario postgres del OLTP de prueba
+#     DATASET_ID     uatf-seed-decline-growth-s20260101-medium  (debe coincidir con el tag de la imagen)
+#
+# Ejecutar una sola vez (README.md): al terminar el contenedor queda en "Completed"; NO debe reiniciarse.
+services:
+  seed-loader:
+    image: kevin117rodriguez/dss-oltp-seed-loader:uatf-seed-decline-growth-s20260101-medium   # tag fijo, nunca :latest
+    environment:
+      PGHOST: ${OLTP_HOST}
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ${OLTP_PASSWORD}
+      PGDATABASE: jachasun
+      SEED_LOADER_ALLOWED_DBS: jachasun_test,jachasun
+      SEED_LOADER_CONFIRM: ${DATASET_ID}
+      DRY_RUN: "0"          # "1" = solo informar (recomendado como primer paso)
+      FORCE_RELOAD: "0"     # "1" = recargar aunque el manifest ya esté cargado
+    networks:
+      - dokploy-network
+    restart: "no"
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: none      # job one-shot: no reiniciar al terminar (ni al fallar)
+      resources:
+        limits:
+          memory: 512M
+
+networks:
+  dokploy-network:
+    external: true

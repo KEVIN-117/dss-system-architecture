@@ -24,6 +24,9 @@ export interface SecurityConfig {
   dbSsl: boolean;
 }
 
+/** Única base de datos en la que el generador puede ejecutar la carga. */
+export const EXECUTE_ALLOWED_DATABASE = 'jachasun_test';
+
 const FORBIDDEN_HOST_PATTERNS = [
   /prod/i,
   /production/i,
@@ -63,6 +66,13 @@ export function validateSafeEnvironment(host: string, dbName: string): void {
       `[SECURITY GUARD] Conexión rechazada: El nombre de base de datos '${dbName}' parece pertenecer a un entorno productivo.`
     );
   }
+
+  // Lista blanca: la carga (--execute) solo se permite en la OLTP aislada de prueba.
+  if (dbName !== EXECUTE_ALLOWED_DATABASE) {
+    throw new Error(
+      `[SECURITY GUARD] Conexión rechazada: --execute solo puede escribir en '${EXECUTE_ALLOWED_DATABASE}' (base solicitada: '${dbName}').`
+    );
+  }
 }
 
 /**
@@ -73,7 +83,7 @@ export function getSafeDatabaseConfig(): SecurityConfig {
   const port = parseInt(process.env.DB_PORT || '5432', 10);
   const user = process.env.DB_USER || 'postgres';
   const password = process.env.DB_PASSWORD || 'postgres';
-  const dbName = process.env.DB_NAME || 'jachasun';
+  const dbName = process.env.DB_NAME || EXECUTE_ALLOWED_DATABASE;
   const dbSsl = process.env.DB_SSL === 'true';
 
   validateSafeEnvironment(host, dbName);
@@ -102,6 +112,8 @@ export interface SeedMetadata {
   end_year: number;
   counts: Record<string, number>;
   scenario?: string;
+  /** Parámetros de coherencia (grupos, docentes, cursados cruzados). */
+  simulation?: Record<string, number>;
 }
 
 export function createSeedMetadata(

@@ -4,7 +4,14 @@ import type {
   EntityDocente,
   EntityAsignacionDocente,
 } from '../types/index.js';
-import { sampleUniform, randomInt } from '../utils/discrete-cdf.js';
+import type { WeightedItem } from '../types/index.js';
+import { sampleUniform, sampleWeighted, randomInt, chance } from '../utils/discrete-cdf.js';
+import { resolveSimulationOptions, type SimulationOptions } from '../config/simulation.js';
+
+const DOCENTES_TIEMPO: WeightedItem<string | null>[] = [
+  { item: 'TC', weight: 38 }, { item: 'TH', weight: 33 }, { item: null, weight: 29 },
+];
+const INITIAL_TEACHERS_PER_PROGRAM = 2;
 
 function academicLevelCode(level: number): string {
   if (level >= 1 && level <= 9) return String(level);
@@ -41,16 +48,32 @@ export class AcademicGenerator {
   public teachers: EntityDocente[] = [];
   public teacherAssignments: EntityAsignacionDocente[] = [];
 
+  public readonly options: SimulationOptions;
+
   private siglaToCourseMap = new Map<string, PreparedCourse>();
+  private coursesByProgramLevel = new Map<string, PreparedCourse[]>();
+  private teachersByProgram = new Map<string, EntityDocente[]>();
+  private programById = new Map<string, any>();
+  private nextDocenteId = 1;
+  private nextAsignacionId = 1;
 
   constructor(
     private facultiesCatalog: any,
     private curriculaCatalog: any,
-    private profile: 'test' | 'medium' | 'full' = 'test'
+    private profile: 'test' | 'medium' | 'full' = 'test',
+    options: Partial<SimulationOptions> = {}
   ) {
+    this.options = resolveSimulationOptions(options);
     this.initFaculties();
     this.initPrograms();
     this.initCurricula();
+    for (const c of this.allCourses) {
+      const key = `${c.id_programa}:${c.ciclo}`;
+      let list = this.coursesByProgramLevel.get(key);
+      if (!list) this.coursesByProgramLevel.set(key, (list = []));
+      list.push(c);
+    }
+    for (const p of this.programs) this.programById.set(p.id_programa, p);
     this.initTeachers();
   }
 
@@ -156,78 +179,111 @@ export class AcademicGenerator {
     }
   }
 
+  private createTeacher(prog: any, ordinal: number): EntityDocente {
+    const id = this.nextDocenteId++;
+    const gender = ordinal % 2 === 0 ? 'M' : 'F';
+    const nombres = gender === 'M' ? sampleUniform(['CARLOS', 'ROBERTO', 'MARCO ANTONIO', 'VICTOR']) : sampleUniform(['PATRICIA', 'CARMEN', 'MARIA EUGENIA', 'ELENA']);
+    const paterno = sampleUniform(['FLORES', 'RODRIGUEZ', 'QUISPE', 'CONDORI', 'ALVAREZ']);
+    const materno = sampleUniform(['MAMANI', 'CHOQUE', 'LOPEZ', 'GOMEZ', 'TORREZ']);
+    const ci = randomInt(1800000, 7900000).toString();
+    const teacher: EntityDocente = {
+      id_docente: id,
+      nombres,
+      paterno,
+      materno,
+      clave: 'pbkdf2_sha256$mock$hash',
+      estado: 'A',
+      ci,
+      id_programa: prog.id_programa,
+      tiempo: sampleWeighted(DOCENTES_TIEMPO),
+      usuario: `doc_${prog.id_programa.toLowerCase()}_${ordinal}`,
+    };
+    this.teachers.push(teacher);
+    this.teachersByProgram.get(prog.id_programa)!.push(teacher);
+    return teacher;
+  }
+
+  /** Plantel mínimo inicial; crece bajo demanda según la carga de grupos. */
   private initTeachers(): void {
-    let docenteId = 1;
-    const docentesTiempo = ['TC', 'MT', 'TH'];
-
     for (const prog of this.programs) {
-      // 4 docentes por programa
-      for (let i = 1; i <= 4; i++) {
-        const id = docenteId++;
-        const gender = i % 2 === 0 ? 'M' : 'F';
-        const nombres = gender === 'M' ? sampleUniform(['CARLOS', 'ROBERTO', 'MARCO ANTONIO', 'VICTOR']) : sampleUniform(['PATRICIA', 'CARMEN', 'MARIA EUGENIA', 'ELENA']);
-        const paterno = sampleUniform(['FLORES', 'RODRIGUEZ', 'QUISPE', 'CONDORI', 'ALVAREZ']);
-        const materno = sampleUniform(['MAMANI', 'CHOQUE', 'LOPEZ', 'GOMEZ', 'TORREZ']);
-        const ci = randomInt(1800000, 7900000).toString();
-        const username = `doc_${prog.id_programa.toLowerCase()}_${i}`;
-
-        this.teachers.push({
-          id_docente: id,
-          nombres,
-          paterno,
-          materno,
-          clave: 'pbkdf2_sha256$mock$hash',
-          estado: 'A',
-          ci,
-          id_programa: prog.id_programa,
-          tiempo: sampleUniform(docentesTiempo),
-          usuario: username,
-        });
-      }
+      this.teachersByProgram.set(prog.id_programa, []);
+      for (let i = 1; i <= INITIAL_TEACHERS_PER_PROGRAM; i++) this.createTeacher(prog, i);
     }
   }
 
   /**
-   * Genera asignaciones docentes para un período académico dado
+   * Genera una fila de dct_asignaciones por grupo (programa dueño de la
+   * materia, materia, grupo, gestión, periodo). Los grupos de cada programa se
+   * reparten por turnos entre sus docentes; el plantel crece lo necesario para
+   * que nadie supere `maxGroupsPerTeacher` grupos en el mismo periodo.
+   *
+   * `tipo_docente` queda NULL y `estado` es 1 (90 %), 0 (5 %) o NULL (5 %), como en la OLTP real.
    */
-  public generateAssignmentsForPeriod(gestion: number, periodo: number): EntityAsignacionDocente[] {
-    let nextAsignacionId = this.teacherAssignments.length + 1;
+  public assignGroupsForPeriod(
+    gestion: number,
+    periodo: number,
+    groups: { id_programa: string; id_materia: number; id_grupo: number; cupo?: number }[]
+  ): EntityAsignacionDocente[] {
+    const byProgram = new Map<string, { id_programa: string; id_materia: number; id_grupo: number; cupo?: number }[]>();
+    for (const g of groups) {
+      let list = byProgram.get(g.id_programa);
+      if (!list) byProgram.set(g.id_programa, (list = []));
+      list.push(g);
+    }
+
     const assignments: EntityAsignacionDocente[] = [];
+    for (const idPrograma of [...byProgram.keys()].sort()) {
+      const list = byProgram.get(idPrograma)!;
+      list.sort((a, b) => a.id_materia - b.id_materia || a.id_grupo - b.id_grupo);
+      const prog = this.programById.get(idPrograma);
+      const pool = this.teachersByProgram.get(idPrograma)!;
+      // Plantel activo del periodo: ceil(grupos / carga objetivo). Las altas amplían el plantel de la
+      // carrera; las bajas (menos grupos) dejan docentes sin carga ese año.
+      const needed = Math.max(1, Math.ceil(list.length / this.options.targetGroupsPerTeacher));
+      while (pool.length < needed) this.createTeacher(prog, pool.length + 1);
+      const loads = new Map<number, number>();
 
-    for (const prog of this.programs) {
-      const progTeachers = this.teachers.filter((t) => t.id_programa === prog.id_programa);
-      if (progTeachers.length === 0) continue;
-
-      const progCourses = this.allCourses.filter((c) => c.id_programa === prog.id_programa);
-
-      // Periodos 1/2 son semestrales; el periodo 3 representa la gestión anual.
-      if ((prog.regime === 'A' && periodo !== 3) || (prog.regime === 'S' && periodo === 3)) continue;
-
-      for (const course of progCourses) {
-        // 1 paralelo por materia en modo seed test
-        const teacher = sampleUniform(progTeachers);
+      list.forEach((g, i) => {
+        // Grupo sin docente asignado: no genera fila en dct_asignaciones (como ~8 % de la OLTP real).
+        if (this.options.unassignedGroupRate > 0 && chance(this.options.unassignedGroupRate)) return;
+        // Reparto sesgado (cargas desiguales) sin superar el tope duro por docente.
+        let idx = Math.floor(Math.pow(randomInt(0, 9999) / 10000, 1.4) * needed);
+        let teacher = pool[idx];
+        for (let probe = 0; probe < needed && (loads.get(teacher.id_docente) ?? 0) >= this.options.maxGroupsPerTeacher; probe++) {
+          idx = (idx + 1) % needed;
+          teacher = pool[idx];
+        }
+        loads.set(teacher.id_docente, (loads.get(teacher.id_docente) ?? 0) + 1);
+        const roll = randomInt(1, 100);
         const asig: EntityAsignacionDocente = {
-          id_dct_asignaciones: nextAsignacionId++,
+          id_dct_asignaciones: this.nextAsignacionId++,
           id_docente: teacher.id_docente,
-          id_programa: prog.id_programa,
-          id_materia: course.id_materia,
-          id_grupo: 1,
+          id_programa: g.id_programa,
+          id_materia: g.id_materia,
+          id_grupo: g.id_grupo,
           id_gestion: gestion,
           id_periodo: periodo,
           tipo_calificacion: 'N',
           se_elegido: 'N',
-          cupo_max: 60,
+          cupo_max: g.cupo ?? this.options.groupCapacity,
           _estado: 'A',
+          // Estado como en la OLTP real: mayoría 1, ~5 % 0 y algunos NULL.
+          estado: roll <= 90 ? 1 : roll <= 95 ? 0 : null,
+          tipo_docente: null,
         };
         assignments.push(asig);
         this.teacherAssignments.push(asig);
-      }
+      });
     }
-
     return assignments;
   }
 
+  /** Máximo de grupos por docente configurado (para exportar a metadatos). */
+  public get maxGroupsPerTeacher(): number {
+    return this.options.maxGroupsPerTeacher;
+  }
+
   public getCoursesForProgramAndLevel(idPrograma: string, level: number): PreparedCourse[] {
-    return this.allCourses.filter((c) => c.id_programa === idPrograma && c.ciclo === level);
+    return this.coursesByProgramLevel.get(`${idPrograma}:${level}`) ?? [];
   }
 }

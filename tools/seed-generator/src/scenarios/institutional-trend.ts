@@ -8,7 +8,8 @@
  * consulta estos factores en cada gestión; los conteos que ve el DW (admisión,
  * cursado, retención, titulación) emergen de la simulación, no se fijan aquí.
  *
- * Escenario `decline-growth` (narrativa solicitada):
+ * Escenario `decline-growth` (narrativa solicitada; la recuperación 2017+ se calibró para alcanzar
+ * el volumen de la OLTP real, ~190k notas hacia 2021):
  *   - <= 2009  meseta estable (línea base = 1.0).
  *   - 2010-2015 declive: cae la demanda (~-45 %), sube la deserción, baja el
  *               rendimiento y la institución se vuelve menos selectiva para
@@ -60,16 +61,16 @@ const DECLINE_GROWTH: Record<number, Omit<YearFactors, 'phase'>> = {
   2014: { demand: 0.61, admissionRate: 1.14, performanceShift: -0.4, dropoutMultiplier: 1.68, graduationRate: 0.6 },
   2015: { demand: 0.55, admissionRate: 1.16, performanceShift: -0.45, dropoutMultiplier: 1.78, graduationRate: 0.58 },
   2016: { demand: 0.62, admissionRate: 1.12, performanceShift: -0.32, dropoutMultiplier: 1.55, graduationRate: 0.62 },
-  2017: { demand: 0.73, admissionRate: 1.07, performanceShift: -0.18, dropoutMultiplier: 1.32, graduationRate: 0.68 },
-  2018: { demand: 0.86, admissionRate: 1.02, performanceShift: -0.05, dropoutMultiplier: 1.14, graduationRate: 0.74 },
-  2019: { demand: 1.0, admissionRate: 0.98, performanceShift: 0.05, dropoutMultiplier: 1.0, graduationRate: 0.8 },
-  2020: { demand: 1.03, admissionRate: 1.0, performanceShift: 0.18, dropoutMultiplier: 1.12, graduationRate: 0.7 },
-  2021: { demand: 1.12, admissionRate: 0.96, performanceShift: 0.12, dropoutMultiplier: 0.95, graduationRate: 0.82 },
-  2022: { demand: 1.22, admissionRate: 0.94, performanceShift: 0.15, dropoutMultiplier: 0.88, graduationRate: 0.85 },
-  2023: { demand: 1.3, admissionRate: 0.92, performanceShift: 0.18, dropoutMultiplier: 0.83, graduationRate: 0.86 },
-  2024: { demand: 1.37, admissionRate: 0.9, performanceShift: 0.2, dropoutMultiplier: 0.8, graduationRate: 0.87 },
-  2025: { demand: 1.43, admissionRate: 0.89, performanceShift: 0.22, dropoutMultiplier: 0.78, graduationRate: 0.88 },
-  2026: { demand: 1.48, admissionRate: 0.88, performanceShift: 0.23, dropoutMultiplier: 0.76, graduationRate: 0.88 },
+  2017: { demand: 0.8, admissionRate: 1.07, performanceShift: -0.18, dropoutMultiplier: 1.32, graduationRate: 0.68 },
+  2018: { demand: 1.05, admissionRate: 1.02, performanceShift: -0.05, dropoutMultiplier: 1.14, graduationRate: 0.74 },
+  2019: { demand: 1.35, admissionRate: 0.98, performanceShift: 0.05, dropoutMultiplier: 1.0, graduationRate: 0.8 },
+  2020: { demand: 1.5, admissionRate: 1.0, performanceShift: 0.18, dropoutMultiplier: 1.12, graduationRate: 0.7 },
+  2021: { demand: 1.7, admissionRate: 0.96, performanceShift: 0.12, dropoutMultiplier: 0.95, graduationRate: 0.82 },
+  2022: { demand: 1.8, admissionRate: 0.94, performanceShift: 0.15, dropoutMultiplier: 0.88, graduationRate: 0.85 },
+  2023: { demand: 1.85, admissionRate: 0.92, performanceShift: 0.18, dropoutMultiplier: 0.83, graduationRate: 0.86 },
+  2024: { demand: 1.9, admissionRate: 0.9, performanceShift: 0.2, dropoutMultiplier: 0.8, graduationRate: 0.87 },
+  2025: { demand: 1.95, admissionRate: 0.89, performanceShift: 0.22, dropoutMultiplier: 0.78, graduationRate: 0.88 },
+  2026: { demand: 2.0, admissionRate: 0.88, performanceShift: 0.23, dropoutMultiplier: 0.76, graduationRate: 0.88 },
 };
 
 function phaseFor(year: number): YearFactors['phase'] {

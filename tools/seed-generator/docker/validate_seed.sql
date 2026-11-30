@@ -36,8 +36,8 @@ BEGIN
   SELECT count(*) INTO v FROM academico.notas_planilla n
   JOIN academico.alumnos a USING (id_alumno)
   JOIN academico.alm_programas p ON p.id_programa = a.id_programa
-  WHERE p.tipo = 'A' AND n.id_periodo <> 1;
-  IF v > 0 THEN failures := failures || format('%s notas anuales fuera del periodo 1', v); END IF;
+  WHERE p.tipo = 'A' AND n.id_periodo NOT IN (1, 3);
+  IF v > 0 THEN failures := failures || format('%s notas anuales fuera de los periodos 1 y 3 (verano)', v); END IF;
 
   SELECT count(*) INTO v FROM actas_graduacion.graduados g
   JOIN academico.alumnos a USING (id_alumno)

@@ -3,6 +3,7 @@
 import { Command } from 'commander';
 import pc from 'picocolors';
 import path from 'node:path';
+import os from 'node:os';
 import fs from 'node:fs';
 
 import { loadAllCatalogs, resolveCatalogDirectory } from './loaders/catalogs.js';
@@ -11,6 +12,7 @@ import { DemographicGenerator } from './generators/demographics.js';
 import { SchoolGenerator } from './generators/schools.js';
 import { AcademicGenerator } from './generators/academic.js';
 import { LongitudinalCohortSimulator } from './generators/cohorts.js';
+import { resolveSimulationOptions } from './config/simulation.js';
 import { SqlEmitter } from './db/sql-emitter.js';
 import { DatabaseClient } from './db/client.js';
 import { InstitutionalScenario } from './scenarios/institutional-trend.js';
@@ -20,6 +22,19 @@ import {
   createSeedMetadata,
   validateSafeEnvironment,
 } from './config/security.js';
+
+/**
+ * Convocatoria base de primer periodo (postulantes de TODAS las carreras en un
+ * año de línea base; el segundo ingreso suma 30 %). Con medium = 7000 la línea
+ * base 2005-2009 admite ~5.800 estudiantes/año en las 86 carreras (ver README).
+ */
+const DEFAULT_COHORT_SIZE: Record<string, number> = { test: 150, medium: 6100, full: 1500 };
+
+/** Tablas de hechos/maestros que el seed puebla; deben estar vacías si no se usa --clean. */
+const NON_EMPTY_GUARD_TABLES = [
+  'public.uatf_datos', 'public.postulantes', 'academico.alumnos', 'academico.pln_materias',
+  'academico.docentes', 'academico.dct_asignaciones', 'academico.alm_programaciones', 'academico.notas_planilla',
+];
 
 const program = new Command();
 
@@ -40,6 +55,13 @@ program
   .option('--execute', 'Ejecutar inserción en la base de datos PostgreSQL local', false)
   .option('--catalogs-dir <path>', 'Ruta personalizada al directorio de catálogos JSON')
   .option('--scenario <name>', 'Escenario institucional (stable | decline-growth)', 'stable')
+  .option('--group-capacity <number>', 'Cupo máximo por grupo (paralelo); el cupo de cada materia/periodo se sortea entre el mínimo y este valor', '400')
+  .option('--group-capacity-min <number>', 'Cupo mínimo sorteado por materia/periodo', '30')
+  .option('--target-groups-per-teacher <number>', 'Carga media objetivo de grupos por docente y periodo', '3.5')
+  .option('--warmup-years <number>', 'Años de ingresos previos a --start-year para generar el stock inicial de alumnos (sin cursados emitidos)', '5')
+  .option('--max-groups-per-teacher <number>', 'Tope duro de grupos por docente en un mismo periodo', '8')
+  .option('--cross-program-rate <number>', 'Fracción de cursados de materias de otra carrera de la misma facultad', '0.04')
+  .option('--unassigned-group-rate <number>', 'Fracción de grupos sin fila en dct_asignaciones (sin docente)', '0.02')
   .option('--export-dir <path>', 'Directorio del paquete de dataset (SQL + KPIs del escenario + manifiesto)')
   .action(async (options) => {
     const startTime = Date.now();
@@ -49,10 +71,18 @@ program
     const startYear = parseInt(options.startYear, 10);
     const endYear = parseInt(options.endYear, 10);
     const scenario = InstitutionalScenario.parse(options.scenario);
+    const simOptions = resolveSimulationOptions({
+      groupCapacity: parseInt(options.groupCapacity, 10),
+      groupCapacityMin: parseInt(options.groupCapacityMin, 10),
+      targetGroupsPerTeacher: parseFloat(options.targetGroupsPerTeacher),
+      maxGroupsPerTeacher: parseInt(options.maxGroupsPerTeacher, 10),
+      crossProgramRate: parseFloat(options.crossProgramRate),
+      unassignedGroupRate: parseFloat(options.unassignedGroupRate),
+    });
 
     let cohortSize = options.cohortSize ? parseInt(options.cohortSize, 10) : undefined;
     if (!cohortSize) {
-      cohortSize = profile === 'test' ? 150 : profile === 'medium' ? 600 : 1500;
+      cohortSize = DEFAULT_COHORT_SIZE[profile] ?? DEFAULT_COHORT_SIZE.test;
     }
 
     console.log(pc.bold(pc.cyan('\n======================================================================')));
@@ -78,20 +108,32 @@ program
       initializeFaker(seed);
       const demoGen = new DemographicGenerator(catalogs.demographic, catalogs.geographic);
       const schoolGen = new SchoolGenerator(catalogs.schools);
-      const academicGen = new AcademicGenerator(catalogs.facultiesAndCareers, catalogs.studyPlansAndCourses, profile);
+      const academicGen = new AcademicGenerator(catalogs.facultiesAndCareers, catalogs.studyPlansAndCourses, profile, simOptions);
       console.log(pc.green(`      ✓ Estructura académica: ${academicGen.faculties.length} facultades, ${academicGen.programs.length} carreras, ${academicGen.allCourses.length} asignaturas.`));
-      console.log(pc.green(`      ✓ Cuerpo docente: ${academicGen.teachers.length} docentes asignados.`));
+      console.log(pc.gray(`      • Grupos: cupo ${simOptions.groupCapacity}, ≤ ${simOptions.maxGroupsPerTeacher} grupos/docente, cursados cruzados ${(simOptions.crossProgramRate * 100).toFixed(1)} %`));
       console.log(pc.green(`      ✓ Unidades educativas: ${schoolGen.getAllSchools().length} colegios registrados.`));
 
       // 3. Simulación longitudinal de cohortes (horizonte predeterminado 2000–2026)
       console.log(pc.blue(`\n[3/5] Simulando cohortes longitudinales (${startYear} - ${endYear})...`));
-      const simulator = new LongitudinalCohortSimulator(demoGen, schoolGen, academicGen, catalogs.lookups, scenario);
-      const simResult = simulator.simulate(cohortSize, startYear, endYear);
+      // Guardar a archivo si se solicitó o por defecto en out/
+      const exportDir = options.exportDir ? path.resolve(options.exportDir) : null;
+      const outputSqlPath = options.outputSql
+        || (exportDir ? path.join(exportDir, 'sql', 'seed_oltp.sql') : null)
+        || (options.dryRun ? null : path.resolve(process.cwd(), 'seed_uatf_repro.sql'));
+
+      // Sin --execute, programaciones y notas (millones de filas) se vuelcan a disco por periodo.
+      const spoolDir = !options.execute && outputSqlPath
+        ? fs.mkdtempSync(path.join(os.tmpdir(), 'seed-spool-'))
+        : undefined;
+      const simulator = new LongitudinalCohortSimulator(demoGen, schoolGen, academicGen, catalogs.lookups, scenario, { spoolDir });
+      const simResult = simulator.simulate(cohortSize, startYear, endYear, parseInt(options.warmupYears, 10));
+      simulator.closeSpool();
       console.log(pc.green(`      ✓ Postulaciones procesadas: ${simResult.postulantes.length}`));
       console.log(pc.green(`      ✓ Estudiantes admitidos matriculados: ${simResult.alumnos.length}`));
-      console.log(pc.green(`      ✓ Inscripciones a materias: ${simResult.programaciones.length}`));
-      console.log(pc.green(`      ✓ Actas de notas consolidadas: ${simResult.notasPlanilla.length}`));
+      console.log(pc.green(`      ✓ Inscripciones a materias: ${simResult.programacionesCount}`));
+      console.log(pc.green(`      ✓ Actas de notas consolidadas: ${simResult.notasCount}`));
       console.log(pc.green(`      ✓ Estudiantes graduados/titulados: ${simResult.graduados.length}`));
+      console.log(pc.green(`      ✓ Cuerpo docente: ${academicGen.teachers.length} docentes; ${academicGen.teacherAssignments.length} asignaciones (grupos).`));
 
       // 4. Metadatos y Emisión SQL
       console.log(pc.blue('\n[4/5] Ensamblando grafo topológico y sentencias SQL...'));
@@ -102,27 +144,33 @@ program
         'public.matriculas': simResult.matriculas.length,
         'public.cajas_transacciones': simResult.cajasTransacciones.length,
         'public.valores_transacciones': simResult.valoresTransacciones.length,
-        'academico.alm_programaciones': simResult.programaciones.length,
-        'academico.notas_planilla': simResult.notasPlanilla.length,
+        'academico.alm_programaciones': simResult.programacionesCount,
+        'academico.notas_planilla': simResult.notasCount,
         'actas_graduacion.graduados': simResult.graduados.length,
         'academico.docentes': academicGen.teachers.length,
+        'academico.dct_asignaciones': academicGen.teacherAssignments.length,
         'academico.pln_materias': academicGen.allCourses.length,
         'public.prs_colegios': schoolGen.getAllSchools().length,
       };
 
       const metadata = createSeedMetadata(seed, profile, cohortSize, startYear, endYear, counts);
       metadata.scenario = scenario.name;
-      const sqlContent = SqlEmitter.generateSql(simResult, academicGen, schoolGen, metadata, options.clean);
-
-      // Guardar a archivo si se solicitó o por defecto en out/
-      const exportDir = options.exportDir ? path.resolve(options.exportDir) : null;
-      const outputSqlPath = options.outputSql
-        || (exportDir ? path.join(exportDir, 'sql', 'seed_oltp.sql') : null)
-        || (options.dryRun ? null : path.resolve(process.cwd(), 'seed_uatf_repro.sql'));
-      if (outputSqlPath) {
-        SqlEmitter.saveToFile(outputSqlPath, sqlContent);
-        console.log(pc.green(`      ✓ Script SQL determinista emitido en: ${outputSqlPath} (${(Buffer.byteLength(sqlContent) / 1024 / 1024).toFixed(2)} MB)`));
+      metadata.simulation = { ...simOptions };
+      // --execute necesita el script en memoria; en los demás casos se escribe en
+      // streaming (millones de filas no caben en un único string).
+      let sqlContent: string | null = null;
+      if (options.execute) {
+        sqlContent = SqlEmitter.generateSql(simResult, academicGen, schoolGen, metadata, options.clean);
+        if (outputSqlPath) SqlEmitter.saveToFile(outputSqlPath, sqlContent);
+      } else if (outputSqlPath) {
+        const bytes = SqlEmitter.writeSqlFile(outputSqlPath, simResult, academicGen, schoolGen, metadata, options.clean);
+        console.log(pc.green(`      ✓ Script SQL determinista emitido en: ${outputSqlPath} (${(bytes / 1024 / 1024).toFixed(2)} MB)`));
       }
+      if (options.execute && outputSqlPath) {
+        console.log(pc.green(`      ✓ Script SQL determinista emitido en: ${outputSqlPath} (${(Buffer.byteLength(sqlContent!) / 1024 / 1024).toFixed(2)} MB)`));
+      }
+
+      if (spoolDir) fs.rmSync(spoolDir, { recursive: true, force: true });
 
       if (exportDir) {
         DatasetExporter.writeScenarioArtifacts(exportDir, simResult, scenario, metadata, startYear, endYear);
@@ -132,6 +180,7 @@ program
       // 5. Inserción en Base de Datos (si se especificó --execute)
       if (options.execute) {
         console.log(pc.blue('\n[5/5] Conectando a la base de datos OLTP simulada...'));
+        // Guarda estricta: solo jachasun_test (getSafeDatabaseConfig ya la valida; se repite a propósito).
         const dbConfig = getSafeDatabaseConfig();
         validateSafeEnvironment(dbConfig.dbHost, dbConfig.dbName);
         console.log(pc.gray(`      Host: ${dbConfig.dbHost}:${dbConfig.dbPort} | Base de Datos: ${dbConfig.dbName} | Usuario: ${dbConfig.dbUser}`));
@@ -144,8 +193,11 @@ program
           console.log(pc.yellow(`        Asegúrate de que el contenedor de PostgreSQL local esté activo (docker compose up -d).`));
           console.log(pc.cyan(`        El script SQL generado puede aplicarse manualmente cuando la BD esté arriba.`));
         } else {
+          if (!options.clean) {
+            await dbClient.assertTablesEmpty(NON_EMPTY_GUARD_TABLES);
+          }
           console.log(pc.green('      ✓ Conexión establecida. Ejecutando inserción transaccional en 8 niveles...'));
-          await dbClient.executeTransaction(sqlContent);
+          await dbClient.executeTransaction(sqlContent!);
           console.log(pc.green('      ✓ Carga completada exitosamente sin violación de claves foráneas.'));
         }
         await dbClient.close();
@@ -175,6 +227,7 @@ program
 
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(2);
       console.log(pc.bold(pc.green(`\n✔ GENERACIÓN COMPLETADA EXITOSAMENTE en ${elapsed}s.`)));
+      console.log(pc.gray(`  Memoria pico (RSS): ${(process.memoryUsage().rss / 1024 / 1024).toFixed(0)} MB`));
       console.log(pc.gray('----------------------------------------------------------------------'));
       console.log(pc.gray('Datos 100% ficticios generados de manera reproducible con @faker-js/faker v10.'));
       console.log(pc.gray('----------------------------------------------------------------------\n'));
