@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { getDatasetProfile, getDatasetSample } = vi.hoisted(() => ({
@@ -57,6 +57,42 @@ describe('ExploreStep', () => {
 
     expect(await screen.findByText('a1b2')).toBeTruthy();
     expect(screen.getByText(/^1 de 1\.?250 filas\. Los identificadores están seudonimizados\.$/)).toBeTruthy();
+  });
+
+  it('searches and sorts the feature statistics', async () => {
+    render(<ExploreStep datasetRef="custom:gpa" />);
+    const table = await screen.findByRole('table', { name: 'Estadísticas de las variables' });
+    const rows = () => [...table.querySelectorAll('tbody tr')].map((row) => row.textContent ?? '');
+    const initial = rows();
+    expect(initial.length).toBeGreaterThan(1);
+    fireEvent.click(within(table).getByRole('button', { name: /^Variable/ }));
+    fireEvent.click(within(table).getByRole('button', { name: /^Variable/ }));
+    fireEvent.change(screen.getByLabelText('Buscar en Estadísticas de las variables'), { target: { value: 'materias' } });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+  });
+
+  it('searches and sorts the sample', async () => {
+    getDatasetSample.mockResolvedValue({
+      row_count: 3,
+      columns: ['student_ref', 'ppa_acumulado'],
+      rows: [
+        { student_ref: 'a1b2', ppa_acumulado: 61.25 },
+        { student_ref: 'c3d4', ppa_acumulado: 70 },
+        { student_ref: 'e5f6', ppa_acumulado: 55 },
+      ],
+    });
+    render(<ExploreStep datasetRef="custom:gpa" />);
+    const table = await screen.findByRole('table', { name: 'Muestra de filas' });
+    const refs = () => [...table.querySelectorAll('tbody tr')].map((row) => row.textContent ?? '');
+    expect(refs()).toHaveLength(3);
+
+    fireEvent.click(within(table).getByRole('button', { name: /^ppa_acumulado/ }));
+    expect(refs()[0]).toContain('e5f6');
+    fireEvent.click(within(table).getByRole('button', { name: /^ppa_acumulado/ }));
+    expect(refs()[0]).toContain('c3d4');
+
+    fireEvent.change(screen.getByLabelText('Buscar en Muestra de filas'), { target: { value: 'a1b' } });
+    await waitFor(() => expect(refs()).toHaveLength(1));
   });
 
   it('reports a profile that cannot be read', async () => {

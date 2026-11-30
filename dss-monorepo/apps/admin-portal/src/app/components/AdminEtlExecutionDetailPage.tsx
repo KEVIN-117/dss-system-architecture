@@ -4,14 +4,8 @@ import * as React from 'react';
 import Link from 'next/link';
 import {
   Button,
+  DataTable,
   Loader,
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
 } from '@dss-monorepo/design-system';
 import {
   AlertTriangle,
@@ -22,10 +16,12 @@ import {
   RefreshCw,
 } from 'lucide-react';
 
+import type { TableColumn } from '../lib/table-types';
 import {
   getDwClosureCapabilities,
   getEtlExecution,
   type EtlExecutionDetail,
+  type EtlExecutionStep,
 } from '../data-access/dw-control';
 import {
   ACTIVE_STATUSES,
@@ -363,64 +359,7 @@ export function AdminEtlExecutionDetailPage({ runId }: { runId: string }) {
         {total === 0 ? (
           <p className="p-6 text-sm text-muted-foreground">No hay pasos registrados.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <Table className="[&_td]:font-sans">
-              <TableCaption className="sr-only">
-                Pasos de la ejecución en orden, con fase, estado, inicio y duración
-              </TableCaption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col" className="w-10">#</TableHead>
-                  <TableHead scope="col">Paso</TableHead>
-                  <TableHead scope="col">Estado</TableHead>
-                  <TableHead scope="col" className="min-w-56">
-                    Línea de tiempo
-                  </TableHead>
-                  <TableHead scope="col">Inicio</TableHead>
-                  <TableHead scope="col" className="text-right">Duración</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {steps.map((step) => {
-                  const sm = STEP_STATUS_META[step.status];
-                  const s = step.startedAt ? new Date(step.startedAt).getTime() : null;
-                  const e = step.endedAt ? new Date(step.endedAt).getTime() : s !== null ? now : null;
-                  const left = s !== null ? ((s - windowStart) / span) * 100 : 0;
-                  const width = s !== null && e !== null ? Math.max(1.2, ((e - s) / span) * 100) : 0;
-                  return (
-                    <TableRow key={`${step.stepOrder}-${step.stepCode}`}>
-                      <TableCell className="tabular-nums text-muted-foreground">{step.stepOrder}</TableCell>
-                      <TableCell>
-                        <div className="font-medium">{humanize(step.stepCode)}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {PHASE_LABEL[step.phase]} · <span className="font-mono">{step.stepCode}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <StatusPill tone={sm.tone} label={sm.label} size="sm" />
-                      </TableCell>
-                      <TableCell>
-                        <div className="relative h-2.5 rounded-full bg-muted" aria-hidden="true">
-                          {s !== null && (
-                            <span
-                              className={`absolute inset-y-0 rounded-full ${TONE_BAR[sm.tone]}`}
-                              style={{ left: `${Math.min(left, 98.8)}%`, width: `${Math.min(width, 100 - left)}%` }}
-                            />
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap tabular-nums">
-                        <time dateTime={step.startedAt ?? undefined}>{timeLabel(step.startedAt)}</time>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {durationLabel(step.startedAt, step.endedAt, now)}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+          <StepsTable steps={steps} now={now} windowStart={windowStart} span={span} />
         )}
       </section>
 
@@ -493,6 +432,113 @@ export function AdminEtlExecutionDetailPage({ runId }: { runId: string }) {
         </p>
       )}
     </article>
+  );
+}
+
+const getStepId = (step: EtlExecutionStep) => `${step.stepOrder}-${step.stepCode}`;
+const STEP_DEFAULT_SORT = [{ id: 'order', desc: false }];
+
+/** Steps of the run in order, each with its slice of the run's timeline. */
+function StepsTable({ steps, now, windowStart, span }: {
+  steps: EtlExecutionStep[];
+  now: number;
+  windowStart: number;
+  span: number;
+}) {
+  const columns = React.useMemo<TableColumn<EtlExecutionStep>[]>(
+    () => [
+      {
+        id: 'order',
+        accessorFn: (step) => step.stepOrder,
+        meta: { label: '#', mobile: 'meta' },
+        cell: ({ row }) => <span className="tabular-nums text-muted-foreground">{row.original.stepOrder}</span>,
+      },
+      {
+        id: 'step',
+        accessorFn: (step) => humanize(step.stepCode),
+        meta: {
+          label: 'Paso',
+          mobile: 'title',
+          searchText: (step) => `${humanize(step.stepCode)} ${step.stepCode} ${PHASE_LABEL[step.phase]}`,
+        },
+        cell: ({ row }) => (
+          <>
+            <div className="font-medium">{humanize(row.original.stepCode)}</div>
+            <div className="text-xs text-muted-foreground">
+              {PHASE_LABEL[row.original.phase]} · <span className="font-mono">{row.original.stepCode}</span>
+            </div>
+          </>
+        ),
+      },
+      {
+        id: 'status',
+        accessorFn: (step) => STEP_STATUS_META[step.status].label,
+        meta: { label: 'Estado', mobile: 'badge' },
+        cell: ({ row }) => {
+          const sm = STEP_STATUS_META[row.original.status];
+          return <StatusPill tone={sm.tone} label={sm.label} size="sm" />;
+        },
+      },
+      {
+        id: 'timeline',
+        meta: { label: 'Línea de tiempo', csv: false, mobile: 'hidden' },
+        cell: ({ row }) => {
+          const step = row.original;
+          const sm = STEP_STATUS_META[step.status];
+          const s = step.startedAt ? new Date(step.startedAt).getTime() : null;
+          const e = step.endedAt ? new Date(step.endedAt).getTime() : s !== null ? now : null;
+          const left = s !== null ? ((s - windowStart) / span) * 100 : 0;
+          const width = s !== null && e !== null ? Math.max(1.2, ((e - s) / span) * 100) : 0;
+          return (
+            <div className="relative h-2.5 min-w-56 rounded-full bg-muted" aria-hidden="true">
+              {s !== null && (
+                <span
+                  className={`absolute inset-y-0 rounded-full ${TONE_BAR[sm.tone]}`}
+                  style={{ left: `${Math.min(left, 98.8)}%`, width: `${Math.min(width, 100 - left)}%` }}
+                />
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'startedAt',
+        accessorFn: (step) => step.startedAt ?? '',
+        meta: {
+          label: 'Inicio',
+          mobile: 'meta',
+          searchText: (step) => timeLabel(step.startedAt),
+          csv: (step) => step.startedAt ?? '',
+        },
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap tabular-nums">
+            <time dateTime={row.original.startedAt ?? undefined}>{timeLabel(row.original.startedAt)}</time>
+          </span>
+        ),
+      },
+      {
+        id: 'duration',
+        accessorFn: (step) => durationMs(step.startedAt, step.endedAt, now) ?? -1,
+        meta: { label: 'Duración', align: 'right', mobile: 'meta', csv: (step) => durationLabel(step.startedAt, step.endedAt, now) },
+        cell: ({ row }) => (
+          <span className="tabular-nums">{durationLabel(row.original.startedAt, row.original.endedAt, now)}</span>
+        ),
+      },
+    ],
+    [now, windowStart, span],
+  );
+
+  return (
+    <DataTable<EtlExecutionStep>
+      className="rounded-none border-0 shadow-none [&_td]:font-sans"
+      caption="Pasos de la ejecución en orden, con fase, estado, inicio y duración"
+      columns={columns}
+      data={steps}
+      getRowId={getStepId}
+      defaultState={{ sorting: STEP_DEFAULT_SORT }}
+      search={{ placeholder: 'Buscar paso o fase' }}
+      pageSizeOptions={[10, 20, 50]}
+    />
   );
 }
 

@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock('../data-access/load-manager', () => api);
+vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/etl-schedules'));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...props }: { href: string; children: ReactNode }) => (
     <a href={href} {...props}>
@@ -94,8 +95,32 @@ describe('AdminEtlSchedulesPage', () => {
     render(<AdminEtlSchedulesPage />);
 
     expect(await screen.findByText('Carga nocturna')).toBeTruthy();
-    expect(screen.getByText('Activa')).toBeTruthy();
-    expect(screen.getByText('0 0 2 * * *')).toBeTruthy();
+    const table = screen.getByRole('table', { name: 'Programaciones ETL' });
+    expect(within(table).getAllByText('Activa').length).toBeGreaterThan(0);
+    expect(within(table).getByText('0 0 2 * * *')).toBeTruthy();
+  });
+
+  it('searches schedules, filters by state with the quick filter and sorts by name', async () => {
+    api.listEtlSchedules.mockResolvedValue([
+      schedule,
+      { ...schedule, id: 4, name: 'Antigua carga', enabled: false, nextFireAt: null },
+    ]);
+    render(<AdminEtlSchedulesPage />);
+    await screen.findByText('Carga nocturna');
+    const table = screen.getByRole('table', { name: 'Programaciones ETL' });
+    const names = () => [...table.querySelectorAll('tbody tr')].map((row) => row.textContent);
+
+    expect(names()).toHaveLength(2);
+    fireEvent.click(within(table).getByRole('button', { name: /^Nombre/ }));
+    expect(names()[0]).toContain('Antigua carga');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Pausada/ }));
+    expect(names()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /^Pausada/ }));
+
+    fireEvent.change(screen.getByLabelText('Buscar en Programaciones ETL'), { target: { value: 'nocturna' } });
+    await waitFor(() => expect(names()).toHaveLength(1));
+    expect(names()[0]).toContain('Carga nocturna');
   });
 
   it('blocks a schedule inside DSA hours and explains why', async () => {
@@ -172,7 +197,7 @@ describe('AdminEtlSchedulesPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Pausar Carga nocturna' }));
     await waitFor(() => expect(api.setEtlScheduleEnabled).toHaveBeenCalledWith(3, false, 4));
-    expect(await screen.findByText('Pausada')).toBeTruthy();
+    expect(await within(screen.getByRole('table', { name: 'Programaciones ETL' })).findAllByText('Pausada')).not.toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Historial de Carga nocturna' }));
     expect(await screen.findByText('No hay cierres académicos CERRADO pendientes de procesar')).toBeTruthy();

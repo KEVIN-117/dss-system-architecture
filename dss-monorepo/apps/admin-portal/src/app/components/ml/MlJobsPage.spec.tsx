@@ -9,6 +9,8 @@ vi.mock('../../data-access/ml-studio', async (importOriginal) => ({
   cancelMlJob,
 }));
 
+vi.mock('next/navigation', async () => (await import('../../lib/navigation-mock')).navigationMock('/ml-jobs'));
+
 import { MlJobsPage, jobSubject } from './MlJobsPage';
 import { job } from './studio/test-fixtures';
 
@@ -36,6 +38,23 @@ describe('MlJobsPage', () => {
     expect(screen.getByText('DW_NOT_CONFIGURED')).toBeTruthy();
     expect(listMlJobs).toHaveBeenCalledWith({ kind: undefined, status: undefined, limit: 100 });
     expect(jobSubject(forecast)).toBe('ENROLLED_BY_PROGRAM · SEMESTRAL');
+  });
+
+  it('searches the loaded jobs and sorts them by subject', async () => {
+    render(<MlJobsPage />);
+    await screen.findByText('COURSE_FAILURE');
+    const table = screen.getByRole('table', { name: 'Jobs de aprendizaje automático' });
+    const rows = () => [...table.querySelectorAll('tbody tr')].map((row) => row.textContent ?? '');
+    expect(rows()).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Trabajo/ }));
+    expect(rows()[0]).toContain('COURSE_FAILURE');
+    fireEvent.click(screen.getByRole('button', { name: /^Trabajo/ }));
+    expect(rows()[0]).toContain('ridge');
+
+    fireEvent.change(screen.getByLabelText('Buscar en Jobs de aprendizaje automático'), { target: { value: 'enrolled' } });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(rows()[0]).toContain('DW_NOT_CONFIGURED');
   });
 
   it('filters by kind and status', async () => {

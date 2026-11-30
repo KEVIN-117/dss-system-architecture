@@ -74,8 +74,8 @@ beforeEach(() => {
 describe('AdminModelValidationPage', () => {
   it('lists approved candidates with recall and F1 and compares them', async () => {
     render(<AdminModelValidationPage />);
-    const table = await screen.findByRole('table');
-    const rows = within(table).getAllByRole('row').slice(1);
+    const table = await screen.findByRole('table', { name: 'Candidatos de modelo' });
+    const rows = within(table).getAllByRole('row').filter((row) => within(row).queryAllByRole('checkbox').length > 0);
     expect(rows).toHaveLength(2); // the exploratory candidate is hidden by default
     expect(within(table).getAllByText('64,5 %').length).toBeGreaterThan(0);
     expect(within(table).getAllByText('56,2 %').length).toBeGreaterThan(0);
@@ -85,17 +85,17 @@ describe('AdminModelValidationPage', () => {
 
   it('shows unapproved candidates as not activatable, with the reason', async () => {
     render(<AdminModelValidationPage />);
-    await screen.findByRole('table');
+    await screen.findByRole('table', { name: 'Candidatos de modelo' });
     fireEvent.click(screen.getByLabelText('Solo candidatos con datos aprobados'));
-    const row = (await screen.findByText('Exploratorio')).closest('tr') as HTMLElement;
-    fireEvent.click(row);
+    const row = (await screen.findByText('Exploratorio', { selector: 'span' })).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: /XGBoost/i }));
     expect(await screen.findByText(/No se puede activar: Entrenado con datos exploratorios/)).toBeTruthy();
     expect(((await screen.findByRole('button', { name: /Activar este modelo/ })) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('activates the focused candidate with an audited reason and reloads', async () => {
     render(<AdminModelValidationPage />);
-    await screen.findByRole('table');
+    await screen.findByRole('table', { name: 'Candidatos de modelo' });
     fireEvent.click(await screen.findByRole('button', { name: /Activar este modelo/ }));
     const dialog = await screen.findByRole('dialog');
     const confirm = within(dialog).getByRole('button', { name: 'Activar modelo' }) as HTMLButtonElement;
@@ -125,5 +125,22 @@ describe('AdminModelValidationPage', () => {
         event_code: 'PROGRAM_DROPOUT_NEXT_EXPECTED_CLOSURE', cadence: 'SEMESTRAL', reason: 'Revisión',
       }),
     );
+  });
+
+  it('searches and sorts the candidates table', async () => {
+    render(<AdminModelValidationPage />);
+    const table = await screen.findByRole('table', { name: 'Candidatos de modelo' });
+    const bodyRows = () =>
+      within(table).getAllByRole('row').filter((row) => within(row).queryAllByRole('checkbox').length > 0);
+    expect(bodyRows()).toHaveLength(2);
+
+    fireEvent.click(within(table).getByRole('button', { name: /Recall/ }));
+    const ascending = bodyRows().map((row) => within(row).getAllByRole('cell')[3].textContent);
+    fireEvent.click(within(table).getByRole('button', { name: /Recall/ }));
+    const descending = bodyRows().map((row) => within(row).getAllByRole('cell')[3].textContent);
+    expect(descending).toEqual([...ascending].reverse());
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzzz' } });
+    await waitFor(() => expect(bodyRows()).toHaveLength(0));
   });
 });

@@ -13,6 +13,7 @@ vi.mock('../data-access/iam-access', async (importOriginal) => ({
   ...access,
 }));
 vi.mock('@dss-monorepo/rbac', () => ({ useHasPermission }));
+vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/roles'));
 
 import { IamRequestError } from '../data-access/iam-users';
 import { AdminRolesPage } from './AdminRolesPage';
@@ -26,11 +27,13 @@ beforeEach(() => {
   ]);
 });
 
+const bodyRows = (table: HTMLElement) => [...table.querySelectorAll('tbody tr')];
+
 describe('AdminRolesPage', () => {
   it('lists roles sorted, with their application and system badge', async () => {
     render(<AdminRolesPage />);
     const table = await screen.findByRole('table', { name: 'Roles del realm' });
-    const rows = within(table).getAllByRole('row').slice(1);
+    const rows = bodyRows(table);
 
     expect(rows[0].textContent).toContain('AUDITOR');
     expect(rows[0].textContent).toContain('Sin aplicación: nadie podrá entrar con este rol');
@@ -76,7 +79,7 @@ describe('AdminRolesPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Crear rol' }));
 
     await waitFor(() => expect(access.createRole).toHaveBeenCalledWith({ name: 'VICERRECTOR', description: 'Vice', portal: 'rector' }));
-    expect((await screen.findByRole('status')).textContent).toContain('Rol VICERRECTOR creado');
+    expect(await screen.findByText(/Rol VICERRECTOR creado/)).toBeTruthy();
     expect(access.listRoles).toHaveBeenCalledTimes(2);
   });
 
@@ -132,7 +135,27 @@ describe('AdminRolesPage', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar de todas formas' }));
     await waitFor(() => expect(access.deleteRole).toHaveBeenLastCalledWith('AUDITOR', true));
-    expect((await screen.findByRole('status')).textContent).toContain('Rol AUDITOR eliminado');
+    expect(await screen.findByText(/Rol AUDITOR eliminado/)).toBeTruthy();
     expect(screen.queryByText('Auditor externo')).toBeNull();
+  });
+
+  it('searches roles, sorts by name and filters by application', async () => {
+    access.listRoles.mockResolvedValue([
+      { name: 'RECTOR', description: 'Rector', portal: 'rector', system: true },
+      { name: 'AUDITOR', description: 'Auditor externo', portal: null, system: false },
+      { name: 'DECANO', description: 'Decano de facultad', portal: 'decano', system: false },
+    ]);
+    render(<AdminRolesPage />);
+    const table = await screen.findByRole('table', { name: 'Roles del realm' });
+    expect(bodyRows(table).map((row) => row.textContent)).toEqual([
+      expect.stringContaining('AUDITOR'), expect.stringContaining('DECANO'), expect.stringContaining('RECTOR'),
+    ]);
+
+    fireEvent.click(within(table).getByRole('button', { name: /^Rol/ }));
+    expect(bodyRows(table)[0].textContent).toContain('RECTOR');
+
+    fireEvent.change(screen.getByLabelText('Buscar en Roles del realm'), { target: { value: 'facultad' } });
+    await waitFor(() => expect(bodyRows(screen.getByRole('table', { name: 'Roles del realm' }))).toHaveLength(1));
+    expect(screen.getByRole('table', { name: 'Roles del realm' }).textContent).toContain('DECANO');
   });
 });

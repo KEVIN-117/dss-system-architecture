@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Button,
+  DataTable,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -13,12 +14,6 @@ import {
   DialogTitle,
   Input,
   Select,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
 } from '@dss-monorepo/design-system';
 import {
   CalendarRange,
@@ -53,6 +48,8 @@ import {
   type LoadManagerCapabilities,
   type LoadManagerHealth,
 } from '../data-access/load-manager';
+import type { TableColumn } from '../lib/table-types';
+import { useTableUrlState } from '../lib/use-table-url-state';
 import { STATUS_META, dateLabel, durationLabel, relativeLabel } from './etl/etl-format';
 import { KpiCard, StatusPill, useNow } from './etl/EtlUi';
 import {
@@ -75,6 +72,10 @@ type Overview = {
   active: EtlLaunch[];
   schedules: EtlSchedule[];
 };
+
+const LAUNCH_STATUS_OPTIONS = Object.values(LAUNCH_STATUS_META).map(({ label }) => ({ value: label, label }));
+const TRIGGER_OPTIONS = Object.values(TRIGGER_LABEL).map((label) => ({ value: label, label }));
+const getLaunchId = (launch: EtlLaunch) => launch.id;
 
 function message(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback;
@@ -154,6 +155,65 @@ export function AdminLoadManagerPage() {
       setStopping(false);
     }
   }
+
+  const tableUrlState = useTableUrlState({ prefix: 'recent.' });
+  const catalog = overview?.processes;
+  const launchColumns = React.useMemo<TableColumn<EtlLaunch>[]>(
+    () => [
+      {
+        id: 'process',
+        accessorFn: (launch) => processLabel(launch.processCode, catalog),
+        meta: { label: 'Proceso', mobile: 'title', filter: { type: 'text', placeholder: 'Filtrar proceso' } },
+        cell: ({ row }) => (
+          <Link href={`/etl/launches/${row.original.id}`} className="font-medium hover:underline">
+            {processLabel(row.original.processCode, catalog)}
+          </Link>
+        ),
+      },
+      {
+        id: 'status',
+        accessorFn: (launch) => LAUNCH_STATUS_META[launch.status].label,
+        meta: { label: 'Estado', mobile: 'badge', filter: { type: 'select', options: LAUNCH_STATUS_OPTIONS } },
+        cell: ({ row }) => <StatusPill size="sm" {...LAUNCH_STATUS_META[row.original.status]} />,
+      },
+      {
+        id: 'trigger',
+        accessorFn: (launch) => TRIGGER_LABEL[launch.trigger],
+        meta: { label: 'Origen', mobile: 'meta', filter: { type: 'select', options: TRIGGER_OPTIONS } },
+        cell: ({ row }) => <span className="text-sm">{TRIGGER_LABEL[row.original.trigger]}</span>,
+      },
+      {
+        id: 'requestedAt',
+        accessorFn: (launch) => launch.requestedAt,
+        meta: {
+          label: 'Solicitado',
+          mobile: 'meta',
+          filter: { type: 'date-range' },
+          searchText: (launch) => dateLabel(launch.requestedAt),
+          csv: (launch) => launch.requestedAt,
+        },
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-sm" title={dateLabel(row.original.requestedAt)}>
+            {relativeLabel(row.original.requestedAt)}
+          </span>
+        ),
+      },
+      {
+        id: 'result',
+        accessorFn: (launch) => launch.resultSummary ?? '',
+        meta: { label: 'Resultado', mobile: 'meta', csv: (launch) => launch.resultSummary ?? '' },
+        cell: ({ row }) => (
+          <span
+            className="block max-w-xs truncate text-sm text-muted-foreground"
+            title={row.original.resultSummary ?? undefined}
+          >
+            {row.original.resultSummary ?? '—'}
+          </span>
+        ),
+      },
+    ],
+    [catalog],
+  );
 
   if (accessError)
     return (
@@ -334,48 +394,18 @@ export function AdminLoadManagerPage() {
               Ver ejecuciones del DW
             </Link>
           </div>
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Proceso</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead>Origen</TableHead>
-                  <TableHead>Solicitado</TableHead>
-                  <TableHead>Resultado</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {(overview?.recent ?? []).length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
-                      {loading ? 'Cargando…' : 'Todavía no hay lanzamientos.'}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  overview?.recent.map((launch) => (
-                    <TableRow key={launch.id}>
-                      <TableCell className="font-sans">
-                        <Link href={`/etl/launches/${launch.id}`} className="font-medium hover:underline">
-                          {processLabel(launch.processCode, processes)}
-                        </Link>
-                      </TableCell>
-                      <TableCell className="font-sans">
-                        <StatusPill size="sm" {...LAUNCH_STATUS_META[launch.status]} />
-                      </TableCell>
-                      <TableCell className="font-sans text-sm">{TRIGGER_LABEL[launch.trigger]}</TableCell>
-                      <TableCell className="font-sans whitespace-nowrap text-sm" title={dateLabel(launch.requestedAt)}>
-                        {relativeLabel(launch.requestedAt)}
-                      </TableCell>
-                      <TableCell className="font-sans max-w-xs truncate text-sm text-muted-foreground" title={launch.resultSummary ?? undefined}>
-                        {launch.resultSummary ?? '—'}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+          <DataTable<EtlLaunch>
+            {...tableUrlState}
+            caption="Últimos lanzamientos"
+            columns={launchColumns}
+            data={overview?.recent ?? []}
+            getRowId={getLaunchId}
+            loading={loading && overview === null}
+            search={{ placeholder: 'Buscar por proceso, origen o resultado' }}
+            quickFilters={[{ columnId: 'trigger', label: 'Origen', options: TRIGGER_OPTIONS }]}
+            exportCsv={{ filename: 'ultimos-lanzamientos' }}
+            emptyMessage="Todavía no hay lanzamientos."
+          />
         </section>
 
         <section aria-labelledby="upcoming-title" className="space-y-3">

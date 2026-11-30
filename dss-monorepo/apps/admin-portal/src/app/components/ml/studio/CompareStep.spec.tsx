@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { getModelRegistry, compareModels } = vi.hoisted(() => ({
@@ -56,6 +56,17 @@ describe('CompareStep', () => {
     expect(screen.getByText('RMSE validación')).toBeTruthy();
     expect(screen.getAllByRole('radio')).toHaveLength(2);
     expect(screen.getByTestId('residuals-chart')).toBeTruthy();
+  });
+
+  it('sorts the candidates by a metric', async () => {
+    render(<CompareStep jobs={JOBS} selectedModelId="model-ridge" onSelect={vi.fn()} />);
+    const table = await screen.findByRole('table', { name: 'Candidatos del estudio' });
+    const first = () => table.querySelector('tbody tr')?.textContent ?? '';
+
+    fireEvent.click(within(table).getByRole('button', { name: /^RMSE prueba/ }));
+    expect(first()).toContain('5,600');
+    fireEvent.click(within(table).getByRole('button', { name: /^RMSE prueba/ }));
+    expect(first()).toContain('6,400');
   });
 
   it('lets the operator pick another candidate', async () => {

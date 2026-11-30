@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { listForecasts, getProgramForecast, submitForecastJob, getMlJob } = vi.hoisted(() => ({
@@ -55,6 +55,17 @@ describe('MlForecastsPage', () => {
     expect(screen.getByText('Postulaciones por carrera · INF')).toBeTruthy();
     expect(screen.getByText('Modelos evaluados')).toBeTruthy();
     expect(screen.getByText('Ingenuo estacional')).toBeTruthy();
+  });
+
+  it('sorts the evaluated models by MAE', async () => {
+    render(<MlForecastsPage />);
+    const table = await screen.findByRole('table', { name: 'Modelos evaluados en el backtest' });
+    const models = () => [...table.querySelectorAll('tbody tr')].map((row) => row.textContent ?? '');
+    expect(models()[0]).toContain('Tendencia lineal');
+
+    fireEvent.click(within(table).getByRole('button', { name: /^MAE/ }));
+    fireEvent.click(within(table).getByRole('button', { name: /^MAE/ }));
+    expect(models()[0]).toContain('Ingenuo estacional');
   });
 
   it('switches program and series', async () => {

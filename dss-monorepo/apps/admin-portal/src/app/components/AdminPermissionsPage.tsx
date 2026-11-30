@@ -10,14 +10,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DataTable,
   Input,
   Loader,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
 } from '@dss-monorepo/design-system';
 import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useHasPermission } from '@dss-monorepo/rbac';
@@ -30,6 +25,8 @@ import {
   updatePermission,
   type IamPermission,
 } from '../data-access/iam-access';
+import type { TableColumn } from '../lib/table-types';
+import { useTableUrlState } from '../lib/use-table-url-state';
 import { DeleteInUseDialog } from './DeleteInUseDialog';
 
 /**
@@ -117,47 +114,13 @@ export function AdminPermissionsPage() {
           <h2 id={`resource-${group.resource}`} className="border-b border-border px-4 py-3 font-mono text-sm font-semibold">
             {group.resource}
           </h2>
-          <Table aria-label={`Permisos de ${group.resource}`}>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Permiso</TableHead>
-                <TableHead>Descripción</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {group.permissions.map((permission) => (
-                <TableRow key={permission.name}>
-                  <TableCell className="font-mono text-sm">
-                    <span className="flex flex-wrap items-center gap-2">
-                      {permission.name}
-                      {permission.system && <Badge variant="outline">Sistema</Badge>}
-                    </span>
-                  </TableCell>
-                  <TableCell className="font-sans text-sm text-muted-foreground">{permission.description || '—'}</TableCell>
-                  <TableCell>
-                    {canWrite && (
-                      <div className="flex justify-end gap-1">
-                        <Button variant="ghost" size="sm" aria-label={`Editar ${permission.name}`} onClick={() => setEditing(permission)}>
-                          <Pencil aria-hidden="true" className="size-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Eliminar ${permission.name}`}
-                          disabled={permission.system}
-                          title={permission.system ? 'Los permisos del sistema no se pueden eliminar.' : undefined}
-                          onClick={() => setDeleting(permission.name)}
-                        >
-                          <Trash2 aria-hidden="true" className="size-4" />
-                        </Button>
-                      </div>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <PermissionGroupTable
+            resource={group.resource}
+            permissions={group.permissions}
+            canWrite={canWrite}
+            onEdit={setEditing}
+            onDelete={setDeleting}
+          />
         </section>
       ))}
 
@@ -184,6 +147,88 @@ export function AdminPermissionsPage() {
         onClose={() => setDeleting(null)}
       />
     </section>
+  );
+}
+
+const getPermissionId = (permission: IamPermission) => permission.name;
+const PERMISSION_DEFAULT_SORT = [{ id: 'name', desc: false }];
+
+/**
+ * One resource of the catalog. Each group keeps its own table state in the URL under `<resource>.`, so
+ * `dw:closure.q=cierre` searches only that group.
+ */
+function PermissionGroupTable({ resource, permissions, canWrite, onEdit, onDelete }: {
+  resource: string;
+  permissions: IamPermission[];
+  canWrite: boolean;
+  onEdit: (permission: IamPermission) => void;
+  onDelete: (name: string) => void;
+}) {
+  const tableUrlState = useTableUrlState({ prefix: `${resource}.`, defaults: { sorting: PERMISSION_DEFAULT_SORT } });
+  const columns = React.useMemo<TableColumn<IamPermission>[]>(() => {
+    const base: TableColumn<IamPermission>[] = [
+      {
+        id: 'name',
+        accessorFn: (permission) => permission.name,
+        meta: { label: 'Permiso', mobile: 'title' },
+        cell: ({ row }) => (
+          <span className="flex flex-wrap items-center gap-2 font-mono text-sm">
+            {row.original.name}
+            {row.original.system && <Badge variant="outline">Sistema</Badge>}
+          </span>
+        ),
+      },
+      {
+        id: 'description',
+        accessorFn: (permission) => permission.description ?? '',
+        meta: { label: 'Descripción', mobile: 'meta' },
+        cell: ({ row }) => (
+          <span className="font-sans text-sm text-muted-foreground">{row.original.description || '—'}</span>
+        ),
+      },
+    ];
+    if (!canWrite) return base;
+    return [
+      ...base,
+      {
+        id: 'actions',
+        header: () => <span className="sr-only">Acciones</span>,
+        meta: { label: 'Acciones', hideable: false, csv: false, align: 'right', mobile: 'action' },
+        cell: ({ row }) => {
+          const permission = row.original;
+          return (
+            <div className="flex justify-end gap-1">
+              <Button variant="ghost" size="sm" aria-label={`Editar ${permission.name}`} onClick={() => onEdit(permission)}>
+                <Pencil aria-hidden="true" className="size-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Eliminar ${permission.name}`}
+                disabled={permission.system}
+                title={permission.system ? 'Los permisos del sistema no se pueden eliminar.' : undefined}
+                onClick={() => onDelete(permission.name)}
+              >
+                <Trash2 aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+          );
+        },
+      },
+    ];
+  }, [canWrite, onEdit, onDelete]);
+
+  return (
+    <DataTable<IamPermission>
+      {...tableUrlState}
+      className="rounded-none border-0 shadow-none"
+      caption={`Permisos de ${resource}`}
+      columns={columns}
+      data={permissions}
+      getRowId={getPermissionId}
+      search={{ placeholder: 'Buscar permiso o descripción' }}
+      exportCsv={{ filename: `permisos-${resource.replace(/[^a-z0-9]+/gi, '-')}` }}
+    />
   );
 }
 
