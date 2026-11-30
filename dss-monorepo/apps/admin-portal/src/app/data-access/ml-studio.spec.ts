@@ -7,6 +7,7 @@ import {
   listForecasts,
   listMlJobs,
   parseGridValues,
+  queryMlJobs,
   rollbackModel,
   submitDatasetExtraction,
   submitTrainingStudy,
@@ -112,5 +113,23 @@ describe('ML Studio data access (PRED-107)', () => {
     expect(parseGridValues('')).toBeNull();
     expect(parseGridValues('1, abc')).toBeNull();
     expect(parseGridValues(Array.from({ length: 11 }, (_, i) => i).join(','))).toBeNull();
+  });
+});
+
+describe('queryMlJobs (TBL-104)', () => {
+  it('sends the table query and keeps the Page envelope', async () => {
+    const page = { items: [{ job_id: 'j-1', status: 'QUEUED' }], page: 2, size: 50, totalElements: 101, totalPages: 3, sort: [] };
+    const fetchMock = vi.fn().mockResolvedValue(respond(200, page));
+    vi.stubGlobal('fetch', fetchMock);
+    const signal = new AbortController().signal;
+
+    await expect(
+      queryMlJobs({ page: 2, size: 50, sort: [{ field: 'createdAt', direction: 'desc' }], filters: { status: 'QUEUED' } }, signal),
+    ).resolves.toEqual(page);
+
+    const [url, init] = call(fetchMock);
+    expect(url).toContain('/api/admin/ml/jobs?page=2&size=50&sort=createdAt%2Cdesc&status=QUEUED');
+    expect(init.credentials).toBe('include');
+    expect(init.signal).toBe(signal);
   });
 });

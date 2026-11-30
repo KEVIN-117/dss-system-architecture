@@ -2,7 +2,8 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 /**
  * IAM-018: the audit list (filters, paging, before/after detail) and registering an application whose
- * secret is shown once. The BFF is mocked at the network boundary (another origin), so the tests drive
+ * secret is shown once. TBL-104: the audit table runs in server mode, so sorting, filtering and paging are
+ * requests to the BFF. The BFF is mocked at the network boundary (another origin), so the tests drive
  * the real portal UI and check the queries and payloads it sends.
  */
 
@@ -81,16 +82,20 @@ async function mockBff(page: Page, origin: string, permissions: string[]): Promi
     const query = new URL(route.request().url()).searchParams;
     state.auditQueries.push(query);
     const type = query.get('targetType');
-    const matching = entries.filter((item) => !type || item.targetType === type);
+    const outcome = query.get('outcome');
+    const matching = entries.filter((item) => (!type || item.targetType === type) && (!outcome || item.outcome === outcome));
+    // `entries` come newest first; only the date can be sorted in this mock.
+    const [field, direction] = (query.get('sort') ?? 'occurredAt,desc').split(',');
+    const sorted = field === 'occurredAt' && direction === 'asc' ? [...matching].reverse() : matching;
     const number = Number(query.get('page') ?? 0);
     const size = Number(query.get('size') ?? 20);
     await answer(route, origin, 200, {
-      items: matching.slice(number * size, (number + 1) * size),
+      items: sorted.slice(number * size, (number + 1) * size),
       page: number,
       size,
       totalElements: matching.length,
       totalPages: Math.ceil(matching.length / size),
-      sort: [{ field: 'occurredAt', direction: 'desc' }],
+      sort: [{ field, direction }],
     });
   });
   await page.route('**/api/admin/iam/clients?*', (route) =>
@@ -118,23 +123,29 @@ test('an administrator reviews, filters and pages the audit log', async ({ page,
   await page.goto('/audit');
   await expect(page.getByRole('heading', { name: 'Auditoría', level: 1 })).toBeVisible({ timeout: 30_000 });
   const table = page.getByRole('table', { name: 'Registros de auditoría' });
-  await expect(table.getByRole('row')).toHaveCount(21);
+  // Server mode: the table shows exactly the page the BFF returned (the header has two rows, the body 20).
+  const body = table.locator('tbody tr');
+  await expect(body).toHaveCount(20);
   await expect(page.getByText('Mostrando 1–20 de 25')).toBeVisible();
-  await expect(table.getByRole('row').nth(1)).toContainText('Rol actualizado');
+  await expect(body.first()).toContainText('Rol actualizado');
+  expect(bff.auditQueries.at(0)?.get('page')).toBe('0');
+  expect(bff.auditQueries.at(0)?.get('size')).toBe('20');
 
   await page.getByRole('button', { name: 'Página siguiente' }).click();
   await expect(page.getByText('Mostrando 21–25 de 25')).toBeVisible();
+  await expect(body).toHaveCount(5);
   expect(bff.auditQueries.at(-1)?.get('page')).toBe('1');
 
-  await page.getByLabel('Tipo de objetivo').selectOption('CLIENT');
-  await page.getByRole('button', { name: 'Filtrar' }).click();
+  await page.getByLabel('Filtrar por Tipo de objetivo').selectOption('CLIENT');
   await expect(page.getByText('Mostrando 1–12 de 12')).toBeVisible();
   expect(bff.auditQueries.at(-1)?.get('targetType')).toBe('CLIENT');
   expect(bff.auditQueries.at(-1)?.get('page')).toBe('0');
-  await expect(table.getByText('Fallido')).toBeVisible();
+  await expect(body).toHaveCount(12);
+  await expect(body.getByText('Fallido')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Limpiar' }).click();
+  await page.getByRole('button', { name: /^Quitar Tipo de objetivo/ }).click();
   await expect(page.getByText('Mostrando 1–20 de 25')).toBeVisible();
+  expect(bff.auditQueries.at(-1)?.has('targetType')).toBe(false);
   await page.getByRole('button', { name: 'Ver detalle: Rol actualizado AUDITOR' }).click();
   const detail = page.getByRole('dialog', { name: 'Detalle de auditoría' });
   const changes = detail.getByRole('table', { name: 'Cambios registrados' });
@@ -143,6 +154,26 @@ test('an administrator reviews, filters and pages the audit log', async ({ page,
   await expect(changes.getByRole('row', { name: /portal/ })).toHaveAttribute('data-changed', 'false');
 
   await page.screenshot({ path: 'test-output/audit.png' });
+});
+
+test('sorting the audit log by a column sends the order to the BFF and renders what it returns', async ({ page, baseURL }) => {
+  const bff = await mockBff(page, originOf(baseURL), ['iam:audit:read']);
+
+  await page.goto('/audit');
+  const table = page.getByRole('table', { name: 'Registros de auditoría' });
+  const body = table.locator('tbody tr');
+  await expect(body).toHaveCount(20, { timeout: 30_000 });
+  await expect(body.first()).toContainText('AUDITOR');
+  expect(bff.auditQueries.at(0)?.getAll('sort')).toEqual(['occurredAt,desc']);
+
+  await table.getByRole('button', { name: 'Fecha' }).click();
+
+  await expect.poll(() => bff.auditQueries.at(-1)?.getAll('sort')).toEqual(['occurredAt,asc']);
+  // The oldest entry (index 24, a user-roles change) now comes first and the date header says so.
+  await expect(body.first()).toContainText('user-24');
+  await expect(body.first()).not.toContainText('AUDITOR');
+  await expect(table.locator('th[aria-sort]', { hasText: 'Fecha' })).toHaveAttribute('aria-sort', 'ascending');
+  await expect(page).toHaveURL(/sort=occurredAt\.asc/);
 });
 
 test('an administrator registers an application and sees its secret once', async ({ page, baseURL }) => {

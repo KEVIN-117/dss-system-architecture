@@ -6,6 +6,9 @@ import {
   getDwClosureCapabilities,
   listEtlExecutions,
   listAcademicClosures,
+  queryAcademicClosureEvents,
+  queryAcademicClosures,
+  queryEtlExecutions,
   reopenAcademicPeriod,
 } from './dw-control';
 
@@ -135,5 +138,33 @@ describe('DW control data access', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
       reason: 'Corrección autorizada',
     });
+  });
+});
+
+describe('dw-control list queries (TBL-104)', () => {
+  const emptyPage = { items: [], page: 1, size: 50, totalElements: 0, totalPages: 0, sort: [] };
+
+  it.each([
+    ['queryEtlExecutions', () => queryEtlExecutions({ page: 1, size: 50, sort: [{ field: 'status', direction: 'asc' }], filters: { status: 'FALLIDA' } }), '/api/admin/dw/etl/executions'],
+    ['queryAcademicClosures', () => queryAcademicClosures({ page: 1, size: 50, sort: [{ field: 'status', direction: 'asc' }], filters: { status: 'FALLIDA' } }), '/api/admin/dw/academic-closures'],
+    ['queryAcademicClosureEvents', () => queryAcademicClosureEvents(7, { page: 1, size: 50, sort: [{ field: 'status', direction: 'asc' }], filters: { status: 'FALLIDA' } }), '/api/admin/dw/academic-closures/7/events'],
+  ])('%s sends page, size, sort and filters to the BFF', async (_name, call, path) => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(emptyPage), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(call()).resolves.toEqual(emptyPage);
+
+    const url = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://portal');
+    expect(url.pathname).toBe(path);
+    expect(url.searchParams.toString()).toBe('page=1&size=50&sort=status%2Casc&status=FALLIDA');
+  });
+
+  it('shows the BFF message when the query is refused', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'Parámetros de consulta no válidos' }), { status: 400 })),
+    );
+
+    await expect(queryEtlExecutions({ page: 0, size: 20 })).rejects.toThrow('Parámetros de consulta no válidos');
   });
 });

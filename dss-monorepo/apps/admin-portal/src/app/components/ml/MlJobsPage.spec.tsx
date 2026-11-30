@@ -1,11 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { serializeListQuery } from '@dss-monorepo/list-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { listMlJobs, cancelMlJob } = vi.hoisted(() => ({ listMlJobs: vi.fn(), cancelMlJob: vi.fn() }));
+const { queryMlJobs, cancelMlJob } = vi.hoisted(() => ({ queryMlJobs: vi.fn(), cancelMlJob: vi.fn() }));
 
 vi.mock('../../data-access/ml-studio', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../data-access/ml-studio')>()),
-  listMlJobs,
+  queryMlJobs,
   cancelMlJob,
 }));
 
@@ -23,9 +24,24 @@ const forecast = job({
   params: { series_codes: ['ENROLLED_BY_PROGRAM'], cadence: 'SEMESTRAL' }, error: { title: 'DW_NOT_CONFIGURED' },
 });
 
+const jobsPage = (items = [extraction, job(), forecast], totalElements = items.length) => ({
+  items,
+  page: 0,
+  size: 50,
+  totalElements,
+  totalPages: Math.ceil(totalElements / 50),
+  sort: [{ field: 'createdAt', direction: 'desc' }],
+});
+
+/** The query string the page sent to the BFF in its latest call. */
+const lastQuery = () => {
+  const [query] = queryMlJobs.mock.calls.at(-1) as [Parameters<typeof serializeListQuery>[0]];
+  return serializeListQuery(query);
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
-  listMlJobs.mockResolvedValue([extraction, job(), forecast]);
+  queryMlJobs.mockResolvedValue(jobsPage());
 });
 
 describe('MlJobsPage', () => {
@@ -36,35 +52,71 @@ describe('MlJobsPage', () => {
     expect(screen.getByRole('cell', { name: 'Extracción de datos' })).toBeTruthy();
     expect(screen.getByText('Modelo model-ridge')).toBeTruthy();
     expect(screen.getByText('DW_NOT_CONFIGURED')).toBeTruthy();
-    expect(listMlJobs).toHaveBeenCalledWith({ kind: undefined, status: undefined, limit: 100 });
     expect(jobSubject(forecast)).toBe('ENROLLED_BY_PROGRAM · SEMESTRAL');
   });
 
-  it('searches the loaded jobs and sorts them by subject', async () => {
+  it('asks the server for the first page of 50, newest first, which is the only order it accepts', async () => {
     render(<MlJobsPage />);
     await screen.findByText('COURSE_FAILURE');
-    const table = screen.getByRole('table', { name: 'Jobs de aprendizaje automático' });
-    const rows = () => [...table.querySelectorAll('tbody tr')].map((row) => row.textContent ?? '');
-    expect(rows()).toHaveLength(3);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Trabajo/ }));
-    expect(rows()[0]).toContain('COURSE_FAILURE');
-    fireEvent.click(screen.getByRole('button', { name: /^Trabajo/ }));
-    expect(rows()[0]).toContain('ridge');
-
-    fireEvent.change(screen.getByLabelText('Buscar en Jobs de aprendizaje automático'), { target: { value: 'enrolled' } });
-    await waitFor(() => expect(rows()).toHaveLength(1));
-    expect(rows()[0]).toContain('DW_NOT_CONFIGURED');
+    expect(queryMlJobs).toHaveBeenCalledTimes(1);
+    expect(queryMlJobs).toHaveBeenCalledWith(expect.objectContaining({ page: 0, size: 50 }), expect.any(AbortSignal));
+    expect(lastQuery().getAll('sort')).toEqual(['createdAt,desc']);
+    expect(lastQuery().has('q')).toBe(false);
   });
 
-  it('filters by kind and status', async () => {
+  it('has no sort buttons, search box or export: the order is fixed and the endpoint has no search', async () => {
     render(<MlJobsPage />);
     await screen.findByText('COURSE_FAILURE');
 
-    fireEvent.change(screen.getByLabelText('Tipo de job'), { target: { value: 'FORECAST' } });
-    fireEvent.change(screen.getByLabelText('Estado del job'), { target: { value: 'FAILED' } });
+    expect(screen.queryByRole('button', { name: /^Trabajo/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Creado/ })).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+    expect(screen.queryByLabelText('Tipo de job')).toBeNull();
+  });
 
-    await waitFor(() => expect(listMlJobs).toHaveBeenLastCalledWith({ kind: 'FORECAST', status: 'FAILED', limit: 100 }));
+  it('filters by kind and status on the server, with the column filters and the quick filter', async () => {
+    render(<MlJobsPage />);
+    await screen.findByText('COURSE_FAILURE');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Tipo'), { target: { value: 'FORECAST' } });
+    await waitFor(() => expect(lastQuery().get('kind')).toBe('FORECAST'));
+    fireEvent.change(screen.getByLabelText('Filtrar por Estado'), { target: { value: 'FAILED' } });
+    await waitFor(() => expect(lastQuery().get('status')).toBe('FAILED'));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Estado' })).getByRole('button', { name: 'En cola' }));
+
+    await waitFor(() => expect(lastQuery().get('status')).toBe('QUEUED'));
+    expect(lastQuery().get('kind')).toBe('FORECAST');
+    expect(lastQuery().get('page')).toBe('0');
+  });
+
+  it('pages through the jobs', async () => {
+    queryMlJobs.mockResolvedValue(jobsPage([extraction, job(), forecast], 120));
+    render(<MlJobsPage />);
+    await screen.findByText('COURSE_FAILURE');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+
+    await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
+    expect(lastQuery().get('size')).toBe('50');
+  });
+
+  it('keeps the rows on screen while the next page loads', async () => {
+    queryMlJobs.mockResolvedValue(jobsPage([extraction, job(), forecast], 120));
+    render(<MlJobsPage />);
+    await screen.findByText('COURSE_FAILURE');
+    let release: (value: unknown) => void = () => undefined;
+    queryMlJobs.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+
+    const table = screen.getByRole('table', { name: 'Jobs de aprendizaje automático' });
+    await waitFor(() => expect(table.getAttribute('aria-busy')).toBe('true'));
+    expect(screen.getByText('COURSE_FAILURE')).toBeTruthy();
+
+    await act(async () => release(jobsPage([job({ job_id: 'later', params: {}, dataset_ref: 'custom:later' })], 120)));
+    expect(await screen.findByText(/custom:later/)).toBeTruthy();
   });
 
   it('cancels only active jobs', async () => {
@@ -79,10 +131,24 @@ describe('MlJobsPage', () => {
     expect(await screen.findByRole('cell', { name: 'Cancelado' })).toBeTruthy();
   });
 
-  it('reports a list that cannot be read', async () => {
-    listMlJobs.mockRejectedValue(new Error('La sesión no es válida o venció.'));
+  it('reports a failed cancellation without losing the list', async () => {
+    cancelMlJob.mockRejectedValue(new Error('El job ya terminó.'));
     render(<MlJobsPage />);
 
-    expect((await screen.findByRole('alert')).textContent).toBe('La sesión no es válida o venció.');
+    fireEvent.click(await screen.findByRole('button', { name: /Cancelar job/ }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('El job ya terminó.');
+    expect(screen.getByText('COURSE_FAILURE')).toBeTruthy();
+  });
+
+  it('reports a list that cannot be read and offers a retry', async () => {
+    queryMlJobs.mockRejectedValueOnce(new Error('La sesión no es válida o venció.'));
+    render(<MlJobsPage />);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('La sesión no es válida o venció.');
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    expect(await screen.findByText('COURSE_FAILURE')).toBeTruthy();
+    expect(queryMlJobs).toHaveBeenCalledTimes(2);
   });
 });

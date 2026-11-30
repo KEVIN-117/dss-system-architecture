@@ -1,4 +1,4 @@
-import { serializeListQuery, type Page } from '@dss-monorepo/list-query';
+import { serializeListQuery, type ListQuery, type Page } from '@dss-monorepo/list-query';
 
 import type { AcademicScope } from './iam-users';
 
@@ -82,11 +82,11 @@ async function requestError(
   return new Error(fallback);
 }
 
-export async function listAdminUsers(
-  query: AdminUserDirectoryQuery,
+async function fetchDirectory(
+  url: string,
   signal?: AbortSignal,
 ): Promise<AdminUserDirectoryPage> {
-  const response = await fetch(directoryUrl(query), {
+  const response = await fetch(url, {
     credentials: 'include',
     cache: 'no-store',
     headers: { Accept: 'application/json' },
@@ -98,6 +98,27 @@ export async function listAdminUsers(
       `No se pudo cargar el directorio (${response.status}).`,
     );
   return (await response.json()) as AdminUserDirectoryPage;
+}
+
+export function listAdminUsers(
+  query: AdminUserDirectoryQuery,
+  signal?: AbortSignal,
+): Promise<AdminUserDirectoryPage> {
+  return fetchDirectory(directoryUrl(query), signal);
+}
+
+/**
+ * One page of the directory for the server-mode table (TBL-104): `page`, `size`, `sort`, `q` and the `role` and
+ * `active` filters as the BFF list contract defines them.
+ */
+export function queryAdminUsers(
+  query: Partial<ListQuery>,
+  signal?: AbortSignal,
+): Promise<AdminUserDirectoryPage> {
+  return fetchDirectory(
+    `${BFF_BASE_URL}/api/admin/users?${serializeListQuery(query)}`,
+    signal,
+  );
 }
 
 export async function replaceAdminUserContexts(

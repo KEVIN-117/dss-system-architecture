@@ -1,4 +1,4 @@
-import type { Page } from '@dss-monorepo/list-query';
+import { serializeListQuery, type ListQuery, type Page } from '@dss-monorepo/list-query';
 
 export type ClosureStatus = 'PENDIENTE' | 'CERRADO' | 'REABIERTO' | 'PROCESADO';
 
@@ -193,6 +193,14 @@ export function listEtlExecutions(
   return getJson(`${EXECUTIONS_URL}?${params}`, signal);
 }
 
+/** One page of executions for the server-mode table (TBL-104): `page`, `size`, `sort` and the execution filters. */
+export function queryEtlExecutions(
+  query: Partial<ListQuery>,
+  signal?: AbortSignal,
+): Promise<Page<EtlExecutionSummary>> {
+  return getJson(`${EXECUTIONS_URL}?${serializeListQuery(query)}`, signal);
+}
+
 export function getEtlExecution(
   runId: string,
   signal?: AbortSignal,
@@ -216,6 +224,14 @@ export function listAcademicClosures(
   return getJson(`${CLOSURES_URL}?${params.toString()}`, signal);
 }
 
+/** One page of closures for the server-mode table (TBL-104): `page`, `size`, `sort` and `gestion`, `periodo`, `status`. */
+export function queryAcademicClosures(
+  query: Partial<ListQuery>,
+  signal?: AbortSignal,
+): Promise<Page<AcademicClosure>> {
+  return getJson(`${CLOSURES_URL}?${serializeListQuery(query)}`, signal);
+}
+
 export function getAcademicClosure(
   closureId: number,
   signal?: AbortSignal,
@@ -234,6 +250,15 @@ export function listAcademicClosureEvents(
     size: String(size),
   });
   return getJson(`${CLOSURES_URL}/${closureId}/events?${params}`, signal);
+}
+
+/** One page of the history of a closure (TBL-104): `page`, `size` and `sort`; the endpoint has no filters. */
+export function queryAcademicClosureEvents(
+  closureId: number,
+  query: Partial<ListQuery>,
+  signal?: AbortSignal,
+): Promise<Page<AcademicClosureEvent>> {
+  return getJson(`${CLOSURES_URL}/${closureId}/events?${serializeListQuery(query)}`, signal);
 }
 
 export function createAcademicClosure(input: {

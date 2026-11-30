@@ -37,8 +37,8 @@ import {
   getLoadManagerCapabilities,
   getLoadManagerHealth,
   launchEtlProcess,
-  listEtlLaunches,
   listEtlProcesses,
+  queryEtlLaunches,
   listEtlSchedules,
   stopEtlLaunch,
   type EtlLaunch,
@@ -49,7 +49,8 @@ import {
   type LoadManagerHealth,
 } from '../data-access/load-manager';
 import type { TableColumn } from '../lib/table-types';
-import { useTableUrlState } from '../lib/use-table-url-state';
+import { useTableUrlState, type TableUrlStateOptions } from '../lib/use-table-url-state';
+import { useServerTable } from '../lib/use-server-table';
 import { STATUS_META, dateLabel, durationLabel, relativeLabel } from './etl/etl-format';
 import { KpiCard, StatusPill, useNow } from './etl/EtlUi';
 import {
@@ -62,19 +63,24 @@ import {
 } from './etl/load-manager-format';
 
 const REFRESH_SECONDS = 10;
-const RECENT_SIZE = 10;
 const HOP_WEB_URL = process.env.NEXT_PUBLIC_HOP_WEB_URL?.trim() || null;
 
 type Overview = {
   health: LoadManagerHealth | null;
   processes: EtlProcess[];
-  recent: EtlLaunch[];
   active: EtlLaunch[];
   schedules: EtlSchedule[];
 };
 
-const LAUNCH_STATUS_OPTIONS = Object.values(LAUNCH_STATUS_META).map(({ label }) => ({ value: label, label }));
-const TRIGGER_OPTIONS = Object.values(TRIGGER_LABEL).map((label) => ({ value: label, label }));
+/** Option values are the BFF codes (`status`, `trigger`), not the labels. */
+const LAUNCH_STATUS_OPTIONS = Object.entries(LAUNCH_STATUS_META).map(([value, { label }]) => ({ value, label }));
+const TRIGGER_OPTIONS = Object.entries(TRIGGER_LABEL).map(([value, label]) => ({ value, label }));
+const QUICK_FILTERS = [
+  { columnId: 'status', label: 'Estado', options: LAUNCH_STATUS_OPTIONS },
+  { columnId: 'trigger', label: 'Origen', options: TRIGGER_OPTIONS },
+];
+/** Same as the BFF policy default (`GET /api/admin/dw/etl/launches`: most recently requested first). */
+const LAUNCH_DEFAULTS: TableUrlStateOptions['defaults'] = { pageSize: 10, sorting: [{ id: 'requestedAt', desc: true }] };
 const getLaunchId = (launch: EtlLaunch) => launch.id;
 
 function message(cause: unknown, fallback: string): string {
@@ -110,14 +116,13 @@ export function AdminLoadManagerPage() {
     if (!quiet) setLoading(true);
     setError(null);
     try {
-      const [health, processes, recent, status, schedules] = await Promise.all([
+      const [health, processes, status, schedules] = await Promise.all([
         getLoadManagerHealth().catch(() => null),
         listEtlProcesses(),
-        listEtlLaunches({ page: 0, size: RECENT_SIZE }),
         getEtlStatus(),
         listEtlSchedules(),
       ]);
-      setOverview({ health, processes, recent: recent.items, active: status.active, schedules });
+      setOverview({ health, processes, active: status.active, schedules });
     } catch (cause) {
       setError(message(cause, 'No se pudo cargar el Load Manager.'));
     } finally {
@@ -131,6 +136,16 @@ export function AdminLoadManagerPage() {
 
   const active = overview?.active ?? [];
   const hasActive = active.length > 0;
+
+  // TBL-104: the recent launches are a server-side table; its state lives in the URL under `recent.`.
+  const tableUrlState = useTableUrlState({ prefix: 'recent.', defaults: LAUNCH_DEFAULTS });
+  const launches = useServerTable<EtlLaunch>({
+    state: tableUrlState.state,
+    fetcher: queryEtlLaunches,
+    enabled: canRead,
+    pollMs: hasActive ? REFRESH_SECONDS * 1000 : null,
+    fallbackError: 'No se pudieron cargar los lanzamientos.',
+  });
 
   React.useEffect(() => {
     if (!canRead || !hasActive) return;
@@ -148,6 +163,7 @@ export function AdminLoadManagerPage() {
       setNotice(`Se pidió detener «${processLabel(stopTarget.processCode, overview?.processes)}».`);
       setStopTarget(null);
       void load(true);
+      launches.retry();
     } catch (cause) {
       setError(message(cause, 'No se pudo detener la ejecución.'));
       setStopTarget(null);
@@ -156,14 +172,17 @@ export function AdminLoadManagerPage() {
     }
   }
 
-  const tableUrlState = useTableUrlState({ prefix: 'recent.' });
   const catalog = overview?.processes;
+  const processOptions = React.useMemo(
+    () => (catalog ?? []).map((process) => ({ value: process.code, label: process.displayName })),
+    [catalog],
+  );
   const launchColumns = React.useMemo<TableColumn<EtlLaunch>[]>(
     () => [
       {
-        id: 'process',
+        id: 'processCode',
         accessorFn: (launch) => processLabel(launch.processCode, catalog),
-        meta: { label: 'Proceso', mobile: 'title', filter: { type: 'text', placeholder: 'Filtrar proceso' } },
+        meta: { label: 'Proceso', mobile: 'title', filter: { type: 'select', options: processOptions } },
         cell: ({ row }) => (
           <Link href={`/etl/launches/${row.original.id}`} className="font-medium hover:underline">
             {processLabel(row.original.processCode, catalog)}
@@ -172,26 +191,20 @@ export function AdminLoadManagerPage() {
       },
       {
         id: 'status',
-        accessorFn: (launch) => LAUNCH_STATUS_META[launch.status].label,
+        accessorFn: (launch) => launch.status,
         meta: { label: 'Estado', mobile: 'badge', filter: { type: 'select', options: LAUNCH_STATUS_OPTIONS } },
         cell: ({ row }) => <StatusPill size="sm" {...LAUNCH_STATUS_META[row.original.status]} />,
       },
       {
         id: 'trigger',
-        accessorFn: (launch) => TRIGGER_LABEL[launch.trigger],
+        accessorFn: (launch) => launch.trigger,
         meta: { label: 'Origen', mobile: 'meta', filter: { type: 'select', options: TRIGGER_OPTIONS } },
         cell: ({ row }) => <span className="text-sm">{TRIGGER_LABEL[row.original.trigger]}</span>,
       },
       {
         id: 'requestedAt',
         accessorFn: (launch) => launch.requestedAt,
-        meta: {
-          label: 'Solicitado',
-          mobile: 'meta',
-          filter: { type: 'date-range' },
-          searchText: (launch) => dateLabel(launch.requestedAt),
-          csv: (launch) => launch.requestedAt,
-        },
+        meta: { label: 'Solicitado', mobile: 'meta' },
         cell: ({ row }) => (
           <span className="whitespace-nowrap text-sm" title={dateLabel(row.original.requestedAt)}>
             {relativeLabel(row.original.requestedAt)}
@@ -201,7 +214,8 @@ export function AdminLoadManagerPage() {
       {
         id: 'result',
         accessorFn: (launch) => launch.resultSummary ?? '',
-        meta: { label: 'Resultado', mobile: 'meta', csv: (launch) => launch.resultSummary ?? '' },
+        enableSorting: false,
+        meta: { label: 'Resultado', mobile: 'meta' },
         cell: ({ row }) => (
           <span
             className="block max-w-xs truncate text-sm text-muted-foreground"
@@ -212,7 +226,7 @@ export function AdminLoadManagerPage() {
         ),
       },
     ],
-    [catalog],
+    [catalog, processOptions],
   );
 
   if (accessError)
@@ -264,7 +278,10 @@ export function AdminLoadManagerPage() {
               Editar workflows en Hop Web
             </Button>
           ) : null}
-          <Button variant="outline" disabled={loading} onClick={() => void load()}>
+          <Button variant="outline" disabled={loading} onClick={() => {
+            void load();
+            launches.retry();
+          }}>
             <RefreshCw aria-hidden="true" className={`mr-2 size-4 ${loading ? 'motion-safe:animate-spin' : ''}`} />
             Actualizar
           </Button>
@@ -396,14 +413,17 @@ export function AdminLoadManagerPage() {
           </div>
           <DataTable<EtlLaunch>
             {...tableUrlState}
+            mode="server"
             caption="Últimos lanzamientos"
             columns={launchColumns}
-            data={overview?.recent ?? []}
+            data={launches.rows}
             getRowId={getLaunchId}
-            loading={loading && overview === null}
-            search={{ placeholder: 'Buscar por proceso, origen o resultado' }}
-            quickFilters={[{ columnId: 'trigger', label: 'Origen', options: TRIGGER_OPTIONS }]}
-            exportCsv={{ filename: 'ultimos-lanzamientos' }}
+            totalRows={launches.totalRows}
+            loading={launches.loading}
+            error={launches.error}
+            onRetry={launches.retry}
+            search={false}
+            quickFilters={QUICK_FILTERS}
             emptyMessage="Todavía no hay lanzamientos."
           />
         </section>

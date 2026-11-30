@@ -8,13 +8,24 @@ afterEach(() => {
 });
 
 describe('export URLs', () => {
-  it('carries the filters of the users table and never page or size', () => {
-    const url = new URL(usersExportUrl({ q: ' ana ', role: 'DECANO', active: false }), 'http://portal');
+  it('carries the filters, search and order of the users table and never page or size', () => {
+    const url = new URL(
+      usersExportUrl({
+        page: 3,
+        size: 50,
+        sort: [{ field: 'email', direction: 'desc' }],
+        q: 'ana',
+        filters: { role: 'DECANO', active: 'false' },
+      }),
+      'http://portal',
+    );
     expect(url.pathname).toBe('/api/admin/users/export');
     expect(url.searchParams.get('q')).toBe('ana');
     expect(url.searchParams.get('role')).toBe('DECANO');
     expect(url.searchParams.get('active')).toBe('false');
+    expect(url.searchParams.get('sort')).toBe('email,desc');
     expect(url.searchParams.has('page')).toBe(false);
+    expect(url.searchParams.has('size')).toBe(false);
     expect(usersExportUrl({})).toMatch(/\/api\/admin\/users\/export$/);
   });
 });

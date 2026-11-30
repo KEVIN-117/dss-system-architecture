@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { serializeListQuery } from '@dss-monorepo/list-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({
   getAcademicCatalog: vi.fn(),
-  listAdminUsers: vi.fn(),
+  queryAdminUsers: vi.fn(),
   replaceAdminUserContexts: vi.fn(),
 }));
 const iam = vi.hoisted(() => ({
@@ -26,6 +27,7 @@ vi.mock('../data-access/iam-users', async (importOriginal) => ({
   ...iam,
 }));
 vi.mock('@dss-monorepo/rbac', () => ({ useHasPermission }));
+vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/users'));
 vi.mock('../data-access/csv-export', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data-access/csv-export')>()),
   downloadCsvExport,
@@ -88,11 +90,17 @@ function pageResult(
   };
 }
 
+/** The query string the page sent to the BFF in its latest call. */
+const lastQuery = () => {
+  const [query] = auth.queryAdminUsers.mock.calls.at(-1) as [Parameters<typeof serializeListQuery>[0]];
+  return serializeListQuery(query);
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   useHasPermission.mockReturnValue(true);
   downloadCsvExport.mockResolvedValue(undefined);
-  auth.listAdminUsers.mockResolvedValue(pageResult());
+  auth.queryAdminUsers.mockResolvedValue(pageResult());
   auth.getAcademicCatalog.mockResolvedValue(catalog);
   iam.listIamRoles.mockResolvedValue([
     { name: 'DECANO', description: 'Decano', portal: 'decano', system: true },
@@ -103,7 +111,7 @@ beforeEach(() => {
 
 describe('AdminUsersPage', () => {
   it('loads users, every academic context and actions in a paginated table', async () => {
-    auth.listAdminUsers.mockResolvedValue(pageResult([director, decano], { totalElements: 27, totalPages: 2 }));
+    auth.queryAdminUsers.mockResolvedValue(pageResult([director, decano], { totalElements: 27, totalPages: 2 }));
     render(<AdminUsersPage />);
 
     expect(await screen.findByText('Ana García')).toBeTruthy();
@@ -118,19 +126,104 @@ describe('AdminUsersPage', () => {
     expect(screen.getByRole('button', { name: 'Gestionar a ana.directora' })).toBeTruthy();
   });
 
-  it('applies search and role filters, then resets to the first page', async () => {
+  it('asks the server for the first page sorted by username', async () => {
     render(<AdminUsersPage />);
     await screen.findByText('Ana García');
-    fireEvent.change(screen.getByLabelText('Buscar usuarios'), { target: { value: 'luis' } });
-    fireEvent.change(screen.getByLabelText('Rol'), { target: { value: 'DECANO' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
 
-    await waitFor(() =>
-      expect(auth.listAdminUsers).toHaveBeenLastCalledWith(
-        { q: 'luis', role: 'DECANO', active: undefined, page: 0, size: 20 },
-        expect.any(AbortSignal),
-      ),
-    );
+    expect(auth.queryAdminUsers).toHaveBeenCalledTimes(1);
+    const params = lastQuery();
+    expect(params.get('page')).toBe('0');
+    expect(params.get('size')).toBe('20');
+    expect(params.get('sort')).toBe('username,asc');
+    expect(params.has('q')).toBe(false);
+  });
+
+  it('searches on the server and filters by role, going back to the first page', async () => {
+    auth.queryAdminUsers.mockResolvedValue(pageResult([director], { totalElements: 45, totalPages: 3 }));
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
+
+    fireEvent.change(screen.getByLabelText('Buscar usuarios'), { target: { value: 'luis' } });
+    await waitFor(() => expect(lastQuery().get('q')).toBe('luis'));
+    expect(lastQuery().get('page')).toBe('0');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Roles'), { target: { value: 'DECANO' } });
+    await waitFor(() => expect(lastQuery().get('role')).toBe('DECANO'));
+    expect(lastQuery().get('q')).toBe('luis');
+  });
+
+  it('filters by account state from the column and from the quick filter', async () => {
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Estado'), { target: { value: 'false' } });
+    await waitFor(() => expect(lastQuery().get('active')).toBe('false'));
+
+    fireEvent.click(within(screen.getByRole('group', { name: 'Estado' })).getByRole('button', { name: 'Activo' }));
+    await waitFor(() => expect(lastQuery().get('active')).toBe('true'));
+  });
+
+  it('sorts on the server by the columns the BFF allows and not by the others', async () => {
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Usuario' }));
+    await waitFor(() => expect(lastQuery().getAll('sort')).toEqual(['username,desc']));
+    fireEvent.click(screen.getByRole('button', { name: 'Correo electrónico' }));
+    await waitFor(() => expect(lastQuery().getAll('sort')).toEqual(['email,asc']));
+    fireEvent.click(screen.getByRole('button', { name: 'Estado' }));
+    await waitFor(() => expect(lastQuery().getAll('sort')).toEqual(['active,asc']));
+
+    expect(screen.queryByRole('button', { name: 'Roles' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Contexto académico' })).toBeNull();
+  });
+
+  it('pages through the directory', async () => {
+    auth.queryAdminUsers.mockResolvedValue(pageResult([director], { totalElements: 45, totalPages: 3 }));
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Página 3' }));
+
+    await waitFor(() => expect(lastQuery().get('page')).toBe('2'));
+  });
+
+  it('keeps the rows on screen while the next page loads', async () => {
+    auth.queryAdminUsers.mockResolvedValue(pageResult([director], { totalElements: 45, totalPages: 3 }));
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+    let release: (value: unknown) => void = () => undefined;
+    auth.queryAdminUsers.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+
+    const table = screen.getByRole('table', { name: 'Directorio de usuarios' });
+    await waitFor(() => expect(table.getAttribute('aria-busy')).toBe('true'));
+    expect(screen.getByText('Ana García')).toBeTruthy();
+
+    await act(async () => release(pageResult([decano], { totalElements: 45, totalPages: 3 })));
+    expect(await screen.findByText('Luis Mamani')).toBeTruthy();
+  });
+
+  it('offers a retry that reads the same query again', async () => {
+    auth.queryAdminUsers.mockRejectedValueOnce(new Error('Auth Service no disponible'));
+    render(<AdminUsersPage />);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Auth Service no disponible');
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    expect(await screen.findByText('Ana García')).toBeTruthy();
+    expect(auth.queryAdminUsers).toHaveBeenCalledTimes(2);
+  });
+
+  it('no longer has the standalone search form', async () => {
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+
+    expect(screen.queryByRole('button', { name: 'Buscar' })).toBeNull();
+    expect(screen.queryByLabelText('Rol')).toBeNull();
   });
 
   it('hides every write action without iam:users:write', async () => {
@@ -167,7 +260,7 @@ describe('AdminUsersPage', () => {
     expect(await screen.findByText('Usuario @nuevo.usuario creado. Se le envió la invitación por correo.')).toBeTruthy();
     expect(await screen.findByRole('checkbox', { name: 'DIRECTOR' })).toBeTruthy();
     expect(iam.getIamUserRoles).toHaveBeenCalledWith('323e4567-e89b-42d3-a456-426614174000', expect.any(AbortSignal));
-    expect(auth.listAdminUsers).toHaveBeenCalledTimes(2);
+    expect(auth.queryAdminUsers).toHaveBeenCalledTimes(2);
   });
 
   it('warns when the user was created but the invitation could not be sent', async () => {
@@ -237,12 +330,12 @@ describe('AdminUsersPage', () => {
   });
 
   it('shows empty and error states accessibly', async () => {
-    auth.listAdminUsers.mockResolvedValueOnce(pageResult([], { totalElements: 0, totalPages: 0 }));
+    auth.queryAdminUsers.mockResolvedValueOnce(pageResult([], { totalElements: 0, totalPages: 0 }));
     const { unmount } = render(<AdminUsersPage />);
     expect(await screen.findByText('No hay usuarios que coincidan con estos filtros.')).toBeTruthy();
     unmount();
 
-    auth.listAdminUsers.mockRejectedValueOnce(new Error('Auth Service no disponible'));
+    auth.queryAdminUsers.mockRejectedValueOnce(new Error('Auth Service no disponible'));
     render(<AdminUsersPage />);
     expect((await screen.findByRole('alert')).textContent).toContain('Auth Service no disponible');
   });
@@ -257,15 +350,20 @@ describe('AdminUsersPage', () => {
       expect(useHasPermission).toHaveBeenCalledWith('iam:users:export');
     });
 
-    it('is shown with iam:users:export and downloads with the current filters, not the page', async () => {
+    it('is shown once, in the table, with iam:users:export and downloads with the current state, not the page', async () => {
+      auth.queryAdminUsers.mockResolvedValue(pageResult([director], { totalElements: 45, totalPages: 3 }));
       render(<AdminUsersPage />);
       await screen.findByText('Ana García');
       fireEvent.change(screen.getByLabelText('Buscar usuarios'), { target: { value: 'luis' } });
-      fireEvent.change(screen.getByLabelText('Rol'), { target: { value: 'DECANO' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
-      await waitFor(() => expect(auth.listAdminUsers).toHaveBeenLastCalledWith(
-        { q: 'luis', role: 'DECANO', active: undefined, page: 0, size: 20 }, expect.any(AbortSignal)));
+      await waitFor(() => expect(lastQuery().get('q')).toBe('luis'));
+      fireEvent.change(screen.getByLabelText('Filtrar por Roles'), { target: { value: 'DECANO' } });
+      await waitFor(() => expect(lastQuery().get('role')).toBe('DECANO'));
+      fireEvent.click(screen.getByRole('button', { name: 'Correo electrónico' }));
+      await waitFor(() => expect(lastQuery().get('sort')).toBe('email,asc'));
+      fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+      await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
 
+      expect(screen.getAllByRole('button', { name: 'Exportar CSV' })).toHaveLength(1);
       fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
 
       await waitFor(() => expect(downloadCsvExport).toHaveBeenCalledTimes(1));
@@ -274,6 +372,7 @@ describe('AdminUsersPage', () => {
       expect(new URL(url, 'http://portal').pathname).toBe('/api/admin/users/export');
       expect(params.get('q')).toBe('luis');
       expect(params.get('role')).toBe('DECANO');
+      expect(params.get('sort')).toBe('email,asc');
       expect(params.has('page')).toBe(false);
       expect(params.has('size')).toBe(false);
       expect(filename).toBe('usuarios.csv');

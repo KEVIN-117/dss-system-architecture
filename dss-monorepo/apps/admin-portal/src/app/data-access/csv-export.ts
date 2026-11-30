@@ -3,27 +3,18 @@
  * capped); the browser only downloads it from the BFF with the session cookie. A refusal (403 without the export
  * permission, 422 over the row cap, 400...) is shown with the server's own message.
  */
-import { serializeListQuery } from '@dss-monorepo/list-query';
+import { serializeListQuery, type ListQuery } from '@dss-monorepo/list-query';
 
 const BFF_BASE_URL = process.env.NEXT_PUBLIC_BFF_URL?.trim().replace(/\/$/, '') ?? '';
 
-export interface UsersExportFilters {
-  q?: string;
-  role?: string;
-  active?: boolean;
-}
-
-/** `GET /api/admin/users/export` with the filters of the table; no page or size, the export is not paged. */
-export function usersExportUrl(filters: UsersExportFilters): string {
-  const params = serializeListQuery({
-    q: filters.q?.trim(),
-    filters: {
-      ...(filters.role ? { role: filters.role } : {}),
-      ...(filters.active === undefined ? {} : { active: String(filters.active) }),
-    },
-  });
-  const query = params.toString();
-  return `${BFF_BASE_URL}/api/admin/users/export${query ? `?${query}` : ''}`;
+/**
+ * `GET /api/admin/users/export` with the filters, search and order of the table; never page or size, the export is
+ * not paged.
+ */
+export function usersExportUrl(query: Partial<ListQuery>): string {
+  const params = serializeListQuery({ sort: query.sort, q: query.q, filters: query.filters });
+  const text = params.toString();
+  return `${BFF_BASE_URL}/api/admin/users/export${text ? `?${text}` : ''}`;
 }
 
 /** `GET /api/admin/iam/audit/export` for already-serialized audit filters. */

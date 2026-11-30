@@ -2,7 +2,7 @@
  * Administrative audit (`admin_audit_log`, IAM-005) through the BFF IAM routes (IAM-015/IAM-018). Secrets,
  * passwords and tokens already arrive as `[REDACTED]`.
  */
-import { serializeListQuery, type Page } from '@dss-monorepo/list-query';
+import { serializeListQuery, type ListQuery, type Page } from '@dss-monorepo/list-query';
 
 import { auditExportUrlFrom } from './csv-export';
 import { iamRequest } from './iam-users';
@@ -25,18 +25,6 @@ export interface AuditEntry {
 }
 
 export type AuditPage = Page<AuditEntry>;
-
-export interface AuditFilters {
-  actor?: string;
-  action?: string;
-  targetType?: AuditTargetType | '';
-  targetId?: string;
-  outcome?: AuditOutcome | '';
-  /** `YYYY-MM-DD`, local day, included. */
-  from?: string;
-  /** `YYYY-MM-DD`, local day, included (sent as the next day, excluded). */
-  to?: string;
-}
 
 /** Actions auth-service records (contract `x-audit-action`), with readable labels. */
 export const AUDIT_ACTIONS: Readonly<Record<string, string>> = {
@@ -75,36 +63,14 @@ export const OUTCOMES: Readonly<Record<AuditOutcome, string>> = {
   PENDING: 'Pendiente',
 };
 
-/** Local midnight of a `YYYY-MM-DD` day as an ISO instant, optionally shifted by whole days. */
-function dayStart(day: string, shift = 0): string {
-  const [year, month, date] = day.split('-').map(Number);
-  return new Date(year, month - 1, date + shift).toISOString();
+/** Same filters, search and order as the table, without page or size: the export is not paged (TBL-103.4). */
+export function auditExportUrl(query: Partial<ListQuery>): string {
+  return auditExportUrlFrom(serializeListQuery({ sort: query.sort, q: query.q, filters: query.filters }));
 }
 
-function auditFilterParams(filters: AuditFilters): Record<string, string> {
-  const query: Record<string, string> = {};
-  for (const key of ['actor', 'action', 'targetId'] as const) {
-    const value = filters[key]?.trim();
-    if (value) query[key] = value;
-  }
-  if (filters.targetType) query['targetType'] = filters.targetType;
-  if (filters.outcome) query['outcome'] = filters.outcome;
-  if (filters.from) query['from'] = dayStart(filters.from);
-  if (filters.to) query['to'] = dayStart(filters.to, 1);
-  return query;
-}
-
-export function auditQuery(filters: AuditFilters, page: number, size: number): URLSearchParams {
-  return serializeListQuery({ page, size, filters: auditFilterParams(filters) });
-}
-
-/** Same filters as the table, without page or size: the export is not paged (TBL-103.4). */
-export function auditExportUrl(filters: AuditFilters): string {
-  return auditExportUrlFrom(serializeListQuery({ filters: auditFilterParams(filters) }));
-}
-
-export function listAudit(filters: AuditFilters, page: number, size: number, signal?: AbortSignal): Promise<AuditPage> {
-  return iamRequest('GET', `audit?${auditQuery(filters, page, size)}`, 'No se pudo cargar la auditoría', undefined, signal);
+/** One page of the audit log (TBL-104): `page`, `size`, `sort`, `q` and the audit filters as the list contract defines them. */
+export function listAudit(query: Partial<ListQuery>, signal?: AbortSignal): Promise<AuditPage> {
+  return iamRequest('GET', `audit?${serializeListQuery(query)}`, 'No se pudo cargar la auditoría', undefined, signal);
 }
 
 export interface AuditDiffRow {
