@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.10.0...rector-dashboard-v1.11.0) (2026-11-30)
+
+
+### Features
+
+* **landing:** paleta oscura seleccionable en la landing y la selección de portal ([#499](https://github.com/KEVIN-117/dss-system-architecture/issues/499)) ([8dae6b5](https://github.com/KEVIN-117/dss-system-architecture/commit/8dae6b53298e4b7732dd8ea175c627554168a8a2)), closes [#478](https://github.com/KEVIN-117/dss-system-architecture/issues/478)
+
 ## [1.10.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.9.0...rector-dashboard-v1.10.0) (2026-11-29)
 
 
