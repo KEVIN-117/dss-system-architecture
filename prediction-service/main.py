@@ -1330,22 +1330,46 @@ def submit_dataset_extraction(
     return _training_job_response(record)
 
 
+def _parse_query_instant(raw: str | None, name: str) -> datetime | None:
+    """ISO-8601 datetime with an explicit offset (``Z`` allowed); anything else is a ValueError."""
+    if raw is None or not raw.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        raise ValueError(f"{name} must be an ISO-8601 datetime with a UTC offset.") from None
+    if parsed.tzinfo is None:
+        raise ValueError(f"{name} must include a UTC offset.")
+    return parsed.astimezone(timezone.utc)
+
+
 @app.get(
     "/v1/jobs",
     response_model=TrainingJobPage,
     summary="Listar los jobs de ML (entrenamiento, extracción y pronóstico)",
     description=(
         "Requiere el permiso prediction:train. Jobs de todos los operadores, del más reciente al más antiguo "
-        "(desempate estable por job_id). Los filtros kind, status y study_id se aplican en la base de datos y se "
-        "combinan con AND. Responde una página { items, total, limit, offset }; total cuenta todos los jobs que "
-        "cumplen los filtros."
+        "(desempate estable por job_id). Los filtros kind, status, study_id, q, submitted_by, created_from y "
+        "created_to se aplican en la base de datos y se combinan con AND. q busca (contiene, sin distinguir "
+        "mayúsculas) en dataset_ref, algorithm y los params task_code y cadence; submitted_by busca por operador "
+        "(contiene, sin distinguir mayúsculas); en ambos los comodines % y _ se toman literalmente. created_from "
+        "(inclusivo) y created_to (exclusivo) son fechas ISO-8601 con zona horaria; un valor inválido, sin zona "
+        "o created_from >= created_to responde 422. Responde una página { items, total, limit, offset }; total "
+        "cuenta todos los jobs que cumplen los filtros."
     ),
-    responses={401: COMMON_ERROR_RESPONSES[401], 403: COMMON_ERROR_RESPONSES[403], 503: COMMON_ERROR_RESPONSES[503]},
+    responses={
+        401: COMMON_ERROR_RESPONSES[401], 403: COMMON_ERROR_RESPONSES[403], 422: COMMON_ERROR_RESPONSES[422],
+        503: COMMON_ERROR_RESPONSES[503],
+    },
 )
 def list_jobs(
     kind: str | None = Query(default=None, pattern=r"^(TRAIN|EXTRACT_DATASET|FORECAST)$"),
     status: str | None = Query(default=None, pattern=r"^(QUEUED|RUNNING|SUCCEEDED|FAILED|CANCELLED)$"),
     study_id: str | None = Query(default=None, pattern=r"^[0-9a-f]{32}$"),
+    q: str | None = Query(default=None, max_length=120),
+    submitted_by: str | None = Query(default=None, max_length=255),
+    created_from: str | None = Query(default=None, max_length=64),
+    created_to: str | None = Query(default=None, max_length=64),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0, le=25000),
     authorization: str | None = Header(default=None, alias="Authorization"),
@@ -1356,7 +1380,18 @@ def list_jobs(
         _authenticate_ml_operator(authorization)
     except InferenceFailure as exc:
         return _failure_response(exc, request_id, "Job list request rejected")
-    records, total = JobStore().list_page(kind, status, study_id, limit, offset)
+    try:
+        created_after = _parse_query_instant(created_from, "created_from")
+        created_before = _parse_query_instant(created_to, "created_to")
+        if created_after and created_before and created_after >= created_before:
+            raise ValueError("created_from must be earlier than created_to.")
+    except ValueError as exc:
+        return _make_problem(422, "Invalid jobs query", "INVALID_JOBS_QUERY", request_id, detail=str(exc))
+    records, total = JobStore().list_page(
+        kind, status, study_id, limit, offset,
+        q=q.strip() or None if q else None, submitted_by=submitted_by.strip() or None if submitted_by else None,
+        created_from=created_after, created_to=created_before,
+    )
     return TrainingJobPage(
         items=[_training_job_response(record) for record in records], total=total, limit=limit, offset=offset,
     )

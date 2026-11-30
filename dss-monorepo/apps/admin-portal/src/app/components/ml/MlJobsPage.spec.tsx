@@ -65,7 +65,7 @@ describe('MlJobsPage', () => {
     expect(lastQuery().has('q')).toBe(false);
   });
 
-  it('shows the fixed newest-first order on Creado and has no search box or export', async () => {
+  it('shows the fixed newest-first order on Creado and has no export', async () => {
     render(<MlJobsPage />);
     await screen.findByText('COURSE_FAILURE');
 
@@ -73,7 +73,6 @@ describe('MlJobsPage', () => {
     expect(screen.getByRole('columnheader', { name: /^Creado/ }).getAttribute('aria-sort')).toBe('descending');
     fireEvent.click(screen.getByRole('button', { name: /^Creado/ }));
     expect(screen.getByRole('columnheader', { name: /^Creado/ }).getAttribute('aria-sort')).toBe('descending');
-    expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
     expect(screen.queryByLabelText('Tipo de job')).toBeNull();
   });
@@ -91,6 +90,59 @@ describe('MlJobsPage', () => {
     await waitFor(() => expect(lastQuery().get('status')).toBe('QUEUED'));
     expect(lastQuery().get('kind')).toBe('FORECAST');
     expect(lastQuery().get('page')).toBe('0');
+  });
+
+  it('searches the subject on the server as q and goes back to the first page', async () => {
+    render(<MlJobsPage />);
+    await screen.findByText('COURSE_FAILURE');
+
+    fireEvent.change(screen.getByLabelText('Buscar en Jobs de aprendizaje automático'), { target: { value: 'dropout' } });
+
+    await waitFor(() => expect(lastQuery().get('q')).toBe('dropout'));
+    expect(lastQuery().get('page')).toBe('0');
+  });
+
+  it('filters by operator as submitted_by on the server', async () => {
+    render(<MlJobsPage />);
+    await screen.findByText('COURSE_FAILURE');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Operador'), { target: { value: 'ana' } });
+
+    await waitFor(() => expect(lastQuery().get('submitted_by')).toBe('ana'));
+    expect(lastQuery().has('operator')).toBe(false);
+  });
+
+  it('sends the creation range as local day boundaries with the last day included', async () => {
+    render(<MlJobsPage />);
+    await screen.findByText('COURSE_FAILURE');
+
+    fireEvent.change(screen.getByLabelText('Filtrar por Creado: desde'), { target: { value: '2026-11-01' } });
+    await waitFor(() => expect(lastQuery().get('created_from')).toBe(new Date(2026, 10, 1).toISOString()));
+    fireEvent.change(screen.getByLabelText('Filtrar por Creado: hasta'), { target: { value: '2026-11-20' } });
+
+    await waitFor(() => expect(lastQuery().get('created_to')).toBe(new Date(2026, 10, 21).toISOString()));
+    expect(lastQuery().get('created_from')).toBe(new Date(2026, 10, 1).toISOString());
+    expect(lastQuery().getAll('sort')).toEqual(['createdAt,desc']);
+  });
+
+  it('keeps the search, operator and range in the URL so a reload asks for the same page', async () => {
+    const first = render(<MlJobsPage />);
+    await screen.findByText('COURSE_FAILURE');
+    fireEvent.change(screen.getByLabelText('Buscar en Jobs de aprendizaje automático'), { target: { value: 'dropout' } });
+    fireEvent.change(screen.getByLabelText('Filtrar por Operador'), { target: { value: 'ana' } });
+    fireEvent.change(screen.getByLabelText('Filtrar por Creado: desde'), { target: { value: '2026-11-01' } });
+    await waitFor(() => expect(lastQuery().get('created_from')).not.toBeNull());
+    await waitFor(() => expect(lastQuery().get('submitted_by')).toBe('ana'));
+    await waitFor(() => expect(lastQuery().get('q')).toBe('dropout'));
+    first.unmount();
+    queryMlJobs.mockClear();
+
+    render(<MlJobsPage />);
+
+    await waitFor(() => expect(queryMlJobs).toHaveBeenCalled());
+    expect(lastQuery().get('q')).toBe('dropout');
+    expect(lastQuery().get('submitted_by')).toBe('ana');
+    expect(lastQuery().get('created_from')).toBe(new Date(2026, 10, 1).toISOString());
   });
 
   it('pages through the jobs', async () => {

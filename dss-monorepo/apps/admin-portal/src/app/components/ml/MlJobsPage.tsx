@@ -14,7 +14,7 @@ import {
 } from '../../data-access/ml-studio';
 import type { TableColumn } from '../../lib/table-types';
 import { useTableUrlState, type TableUrlStateOptions } from '@dss-monorepo/next-table-state';
-import { useServerTable } from '../../lib/use-server-table';
+import { dayRangeFilter, useServerTable, type ListQueryOptions } from '../../lib/use-server-table';
 import { algorithmName, dateTime } from './model-charts';
 import { ErrorAlert, JOB_KIND_LABELS, JOB_STATUS_LABELS, JobStatusBadge, errorMessage, jobError } from './studio-ui';
 
@@ -23,6 +23,10 @@ const KIND_OPTIONS = (Object.keys(JOB_KIND_LABELS) as MlJobKind[]).map((value) =
 const STATUS_OPTIONS = (Object.keys(JOB_STATUS_LABELS) as MlJobStatus[]).map((value) => ({ value, label: JOB_STATUS_LABELS[value] }));
 const QUICK_FILTERS = [{ columnId: 'status', label: 'Estado', options: STATUS_OPTIONS }];
 /** prediction-service always answers newest first, so this is the only order the BFF accepts (`createdAt,desc`). */
+/** Column ids are the BFF names except `operator` (`submitted_by`) and the creation range (`created_from`/`created_to`). */
+const JOB_QUERY: ListQueryOptions = {
+  filters: { operator: 'submitted_by', createdAt: dayRangeFilter('created_from', 'created_to') },
+};
 const JOB_DEFAULTS: TableUrlStateOptions['defaults'] = { pageSize: 50, sorting: [{ id: 'createdAt', desc: true }] };
 const JOB_PAGE_SIZES = [20, 50, 100, 200];
 
@@ -58,6 +62,7 @@ export function MlJobsPage() {
   const { rows: jobs, totalRows, loading, error, retry, setRows: setJobs } = useServerTable<MlJob>({
     state: tableUrlState.state,
     fetcher: queryMlJobs,
+    ...JOB_QUERY,
     fallbackError: 'No se pudo listar los jobs.',
     pollMs: REFRESH_MS,
     pollWhen: (rows) => rows.some(isJobActive),
@@ -107,14 +112,14 @@ export function MlJobsPage() {
         id: 'createdAt',
         accessorFn: (job) => job.created_at,
         // The service only answers newest first: the header shows the order but cannot change it.
-        meta: { label: 'Creado', mobile: 'meta', sortDirections: ['desc'] },
+        meta: { label: 'Creado', mobile: 'meta', sortDirections: ['desc'], filter: { type: 'date-range' } },
         cell: ({ row }) => <span className="text-muted-foreground">{dateTime(row.original.created_at)}</span>,
       },
       {
         id: 'operator',
         accessorFn: (job) => job.submitted_by ?? '',
         enableSorting: false,
-        meta: { label: 'Operador', mobile: 'meta' },
+        meta: { label: 'Operador', mobile: 'meta', filter: { type: 'text', placeholder: 'Filtrar operador' } },
         cell: ({ row }) => <span className="text-muted-foreground">{row.original.submitted_by}</span>,
       },
       {
@@ -184,7 +189,7 @@ export function MlJobsPage() {
         loading={loading}
         error={error}
         onRetry={retry}
-        search={false}
+        search={{ placeholder: 'Buscar por trabajo, conjunto de datos o algoritmo' }}
         quickFilters={QUICK_FILTERS}
         pageSizeOptions={JOB_PAGE_SIZES}
         emptyMessage="No hay jobs con estos filtros."

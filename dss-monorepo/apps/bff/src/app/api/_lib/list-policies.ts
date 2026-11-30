@@ -82,7 +82,7 @@ export const ETL_EXECUTIONS_LIST_POLICY: BffListPolicy = {
   rejectUnknownParams: true,
 };
 
-/** GET /api/admin/dw/etl/launches (dw-control: sort allowlist requestedAt, startedAt, finishedAt, status, processCode, trigger; ties by launch_id; NULLS LAST). */
+/** GET /api/admin/dw/etl/launches (dw-control: sort allowlist requestedAt, startedAt, finishedAt, status, processCode, trigger; ties by launch_id; NULLS LAST; `requestedFrom` inclusive and `requestedTo` exclusive over the request instant). */
 export const ETL_LAUNCHES_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
   maxSize: 100,
@@ -94,6 +94,8 @@ export const ETL_LAUNCHES_LIST_POLICY: BffListPolicy = {
     status: { kind: 'enum', values: ETL_LAUNCH_STATUSES },
     trigger: { kind: 'enum', values: ETL_LAUNCH_TRIGGERS },
     scheduleId: { kind: 'id', pattern: SAFE_INTEGER },
+    requestedFrom: { kind: 'date', format: 'datetime' },
+    requestedTo: { kind: 'date', format: 'datetime' },
   },
   upstreamSort: 'forwarded',
   rejectUnknownParams: true,
@@ -130,17 +132,24 @@ export const CLOSURE_EVENTS_LIST_POLICY: BffListPolicy = {
   rejectUnknownParams: true,
 };
 
-/** GET /api/admin/ml/jobs (prediction-service: always newest first, ties by job_id, so only createdAt,desc is accepted; the BFF maps page/size to limit/offset). */
+/**
+ * GET /api/admin/ml/jobs (prediction-service: always newest first, ties by job_id, so only createdAt,desc is accepted; the
+ * BFF maps page/size to limit/offset). Server filters: `q` (subject: dataset, algorithm, task, cadence), `submitted_by`
+ * (operator, contains) and `created_from` inclusive / `created_to` exclusive.
+ */
 export const ML_JOBS_LIST_POLICY: BffListPolicy = {
   defaultSize: 50,
   maxSize: 200,
   sortable: ['createdAt'],
   defaultSort: [{ field: 'createdAt', direction: 'desc' }],
-  search: false,
+  search: { maxLength: 120 },
   filters: {
     kind: { kind: 'enum', values: ['TRAIN', 'EXTRACT_DATASET', 'FORECAST'] },
     status: { kind: 'enum', values: ['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'] },
     study_id: { kind: 'id', pattern: /^[0-9a-f]{32}$/ },
+    submitted_by: { kind: 'text', maxLength: 255 },
+    created_from: { kind: 'date', format: 'datetime' },
+    created_to: { kind: 'date', format: 'datetime' },
   },
   upstreamSort: 'fixed',
   rejectUnknownParams: true,

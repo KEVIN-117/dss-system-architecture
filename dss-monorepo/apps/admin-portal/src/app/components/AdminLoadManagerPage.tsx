@@ -50,7 +50,7 @@ import {
 } from '../data-access/load-manager';
 import type { TableColumn } from '../lib/table-types';
 import { useTableUrlState, type TableUrlStateOptions } from '@dss-monorepo/next-table-state';
-import { useServerTable } from '../lib/use-server-table';
+import { dayRangeFilter, useServerTable, type ListQueryOptions } from '../lib/use-server-table';
 import { STATUS_META, dateLabel, durationLabel, relativeLabel } from './etl/etl-format';
 import { KpiCard, StatusPill, useNow } from './etl/EtlUi';
 import {
@@ -80,6 +80,8 @@ const QUICK_FILTERS = [
   { columnId: 'trigger', label: 'Origen', options: TRIGGER_OPTIONS },
 ];
 /** Same as the BFF policy default (`GET /api/admin/dw/etl/launches`: most recently requested first). */
+/** Column ids are the BFF names; only the request date range needs translating (`requestedFrom`/`requestedTo`). */
+const LAUNCH_QUERY: ListQueryOptions = { filters: { requestedAt: dayRangeFilter('requestedFrom', 'requestedTo') } };
 const LAUNCH_DEFAULTS: TableUrlStateOptions['defaults'] = { pageSize: 10, sorting: [{ id: 'requestedAt', desc: true }] };
 const getLaunchId = (launch: EtlLaunch) => launch.id;
 
@@ -142,6 +144,7 @@ export function AdminLoadManagerPage() {
   const launches = useServerTable<EtlLaunch>({
     state: tableUrlState.state,
     fetcher: queryEtlLaunches,
+    ...LAUNCH_QUERY,
     enabled: canRead,
     pollMs: hasActive ? REFRESH_SECONDS * 1000 : null,
     fallbackError: 'No se pudieron cargar los lanzamientos.',
@@ -204,7 +207,7 @@ export function AdminLoadManagerPage() {
       {
         id: 'requestedAt',
         accessorFn: (launch) => launch.requestedAt,
-        meta: { label: 'Solicitado', mobile: 'meta' },
+        meta: { label: 'Solicitado', mobile: 'meta', filter: { type: 'date-range' } },
         cell: ({ row }) => (
           <span className="whitespace-nowrap text-sm" title={dateLabel(row.original.requestedAt)}>
             {relativeLabel(row.original.requestedAt)}

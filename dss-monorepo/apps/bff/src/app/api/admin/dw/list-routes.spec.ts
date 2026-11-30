@@ -56,6 +56,28 @@ describe('DW list routes answer Page<T>', () => {
     });
   });
 
+  it('launches: forwards the requested date range to the connector', async () => {
+    const response = await listLaunches(
+      new Request(
+        'http://bff/api/admin/dw/etl/launches?requestedFrom=2026-01-01T04:00:00.000Z&requestedTo=2026-01-02T04:00:00.000Z',
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(connector.listEtlLaunches.mock.calls[0][1]).toMatchObject({
+      requestedFrom: '2026-01-01T04:00:00.000Z',
+      requestedTo: '2026-01-02T04:00:00.000Z',
+    });
+  });
+
+  it('launches: a bad date answers 400 INVALID_QUERY without calling the connector', async () => {
+    const response = await listLaunches(new Request('http://bff/api/admin/dw/etl/launches?requestedFrom=nope'));
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).code).toBe('INVALID_QUERY');
+    expect(connector.listEtlLaunches).not.toHaveBeenCalled();
+  });
+
   it('closures: forwards filters and echoes gestion/periodo order', async () => {
     const response = await listClosures(
       new Request('http://bff/api/admin/dw/academic-closures?gestion=2026&status=CERRADO&page=1'),

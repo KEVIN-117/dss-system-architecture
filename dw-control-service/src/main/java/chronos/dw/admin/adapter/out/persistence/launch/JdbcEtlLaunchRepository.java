@@ -144,6 +144,25 @@ public class JdbcEtlLaunchRepository implements EtlLaunchPort, QueryEtlLaunchesP
     @Transactional(readOnly = true)
     public ExecutionPage<EtlLaunch> find(EtlLaunchSearchCriteria criteria, int page, int size) {
         List<Object> parameters = new ArrayList<>();
+        String where = whereClause(criteria, parameters);
+        Long total = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM etl_control.etl_launch" + where, Long.class, parameters.toArray());
+        long totalElements = total == null ? 0 : total;
+
+        List<Object> pageParameters = new ArrayList<>(parameters);
+        pageParameters.add(size);
+        pageParameters.add((long) page * size);
+        List<EtlLaunch> items = jdbcTemplate.query(
+                "SELECT " + COLUMNS + " FROM etl_control.etl_launch" + where + " ORDER BY " + orderBy(criteria.sort())
+                        + " LIMIT ? OFFSET ?",
+                rowMapper,
+                pageParameters.toArray());
+        long totalPages = totalElements / size + (totalElements % size == 0 ? 0 : 1);
+        return new ExecutionPage<>(items, page, size, totalElements, totalPages);
+    }
+
+    /** WHERE of the history (list and count share it); values are only ever bound as parameters. */
+    static String whereClause(EtlLaunchSearchCriteria criteria, List<Object> parameters) {
         StringBuilder where = new StringBuilder(" WHERE TRUE");
         if (criteria.processCode() != null) {
             where.append(" AND process_code = ?");
@@ -161,20 +180,15 @@ public class JdbcEtlLaunchRepository implements EtlLaunchPort, QueryEtlLaunchesP
             where.append(" AND schedule_id = ?");
             parameters.add(criteria.scheduleId());
         }
-        Long total = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM etl_control.etl_launch" + where, Long.class, parameters.toArray());
-        long totalElements = total == null ? 0 : total;
-
-        List<Object> pageParameters = new ArrayList<>(parameters);
-        pageParameters.add(size);
-        pageParameters.add((long) page * size);
-        List<EtlLaunch> items = jdbcTemplate.query(
-                "SELECT " + COLUMNS + " FROM etl_control.etl_launch" + where + " ORDER BY " + orderBy(criteria.sort())
-                        + " LIMIT ? OFFSET ?",
-                rowMapper,
-                pageParameters.toArray());
-        long totalPages = totalElements / size + (totalElements % size == 0 ? 0 : 1);
-        return new ExecutionPage<>(items, page, size, totalElements, totalPages);
+        if (criteria.requestedFrom() != null) {
+            where.append(" AND requested_at >= ?");
+            parameters.add(Timestamp.from(criteria.requestedFrom()));
+        }
+        if (criteria.requestedTo() != null) {
+            where.append(" AND requested_at < ?");
+            parameters.add(Timestamp.from(criteria.requestedTo()));
+        }
+        return where.toString();
     }
 
     private static final String DEFAULT_ORDER = "requested_at DESC, launch_id DESC";

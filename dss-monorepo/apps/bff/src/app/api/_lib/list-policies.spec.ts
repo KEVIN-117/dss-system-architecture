@@ -90,6 +90,13 @@ describe('list policies reproduce what each route accepted', () => {
     expect(accepts(ETL_LAUNCHES_LIST_POLICY, 'trigger=CRON')).toBe(false);
   });
 
+  it('ETL launches: requestedFrom and requestedTo take ISO datetimes only', () => {
+    expect(accepts(ETL_LAUNCHES_LIST_POLICY, 'requestedFrom=2026-01-01T04:00:00.000Z&requestedTo=2026-01-02T04:00:00.000Z')).toBe(true);
+    expect(accepts(ETL_LAUNCHES_LIST_POLICY, 'requestedFrom=yesterday')).toBe(false);
+    expect(accepts(ETL_LAUNCHES_LIST_POLICY, 'requestedTo=2026-13-45T00:00:00Z')).toBe(false);
+    expect(accepts(ETL_LAUNCHES_LIST_POLICY, 'requestedFrom=2026-01-01')).toBe(false);
+  });
+
   it('academic closures: gestion, periodo, status filters', () => {
     expect(accepts(ACADEMIC_CLOSURES_LIST_POLICY, 'gestion=2026&periodo=2&status=CERRADO&sort=gestion,desc&sort=periodo,desc')).toBe(true);
     expect(accepts(ACADEMIC_CLOSURES_LIST_POLICY, 'status=OPEN')).toBe(false);
@@ -142,7 +149,15 @@ describe('list policies reproduce what each route accepted', () => {
     expect(accepts(ML_JOBS_LIST_POLICY, 'size=201')).toBe(false);
     expect(accepts(ML_JOBS_LIST_POLICY, 'sort=createdAt,asc')).toBe(false);
     expect(accepts(ML_JOBS_LIST_POLICY, 'sort=status,desc')).toBe(false);
-    expect(accepts(ML_JOBS_LIST_POLICY, 'q=x')).toBe(false);
     expect(accepts(ML_JOBS_LIST_POLICY, 'limit=10')).toBe(false);
+  });
+
+  it('ML jobs: q (120), submitted_by (255) and created_from/created_to datetimes', () => {
+    expect(accepts(ML_JOBS_LIST_POLICY, `q=${'a'.repeat(120)}&submitted_by=${'b'.repeat(255)}`)).toBe(true);
+    expect(accepts(ML_JOBS_LIST_POLICY, `q=${'a'.repeat(121)}`)).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, `submitted_by=${'b'.repeat(256)}`)).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, 'created_from=2026-01-01T04:00:00.000Z&created_to=2026-01-02T04:00:00.000Z')).toBe(true);
+    expect(accepts(ML_JOBS_LIST_POLICY, 'created_from=nope')).toBe(false);
+    expect(accepts(ML_JOBS_LIST_POLICY, 'created_to=2026-01-01')).toBe(false);
   });
 });

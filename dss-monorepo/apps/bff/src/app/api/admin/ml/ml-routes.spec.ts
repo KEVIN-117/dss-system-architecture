@@ -108,6 +108,19 @@ describe('ML Studio BFF routes (PRED-106)', () => {
     expect(await listed.json()).toMatchObject({ items: [], page: 0, size: 50, totalElements: 0, totalPages: 0 });
   });
 
+  it('forwards the subject search, operator and creation range to prediction-service', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ items: [], total: 0, limit: 50, offset: 0 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await listJobs(new Request(
+      'http://bff/api/admin/ml/jobs?q=100%25_x&submitted_by=ana&created_from=2026-01-01T04:00:00.000Z&created_to=2026-01-02T04:00:00.000Z',
+    ));
+    const url = upstream(fetchMock)[0] as URL;
+    expect(url.searchParams.get('q')).toBe('100%_x');
+    expect(url.searchParams.get('submitted_by')).toBe('ana');
+    expect(url.searchParams.get('created_from')).toBe('2026-01-01T04:00:00.000Z');
+    expect(url.searchParams.get('created_to')).toBe('2026-01-02T04:00:00.000Z');
+  });
+
   it('rejects invalid input with 400 before calling prediction-service', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
@@ -120,7 +133,7 @@ describe('ML Studio BFF routes (PRED-106)', () => {
       method: 'POST', headers: { 'Idempotency-Key': 'extract-key-000001' }, body: '{',
     }));
     expect(badJson.status).toBe(400);
-    for (const query of ['size=abc', 'size=201', 'page=-1', 'limit=10', 'kind=OTHER', 'status=DONE', 'study_id=../x', 'sort=status,asc', 'sort=createdAt,asc']) {
+    for (const query of ['size=abc', 'size=201', 'page=-1', 'limit=10', 'kind=OTHER', 'status=DONE', 'study_id=../x', 'sort=status,asc', 'sort=createdAt,asc', 'created_from=nope', 'created_to=2026-01-01', `q=${'a'.repeat(121)}`, `submitted_by=${'a'.repeat(256)}`]) {
       const rejected = await listJobs(new Request(`http://bff/api/admin/ml/jobs?${query}`));
       expect(rejected.status, query).toBe(400);
       expect((await rejected.json()).code).toBe('INVALID_QUERY');

@@ -46,12 +46,14 @@ export async function POST(request: Request): Promise<Response> {
 }
 
 function toLaunchQuery(query: ListQuery): LaunchListQuery {
-  const { processCode, status, trigger, scheduleId } = query.filters as Record<string, string | undefined>;
+  const { processCode, status, trigger, scheduleId, requestedFrom, requestedTo } = query.filters as Record<string, string | undefined>;
   return {
     ...(processCode === undefined ? {} : { processCode }),
     ...(status === undefined ? {} : { status: status as EtlLaunchStatus }),
     ...(trigger === undefined ? {} : { trigger: trigger as EtlLaunchTrigger }),
     ...(scheduleId === undefined ? {} : { scheduleId: Number(scheduleId) }),
+    ...(requestedFrom === undefined ? {} : { requestedFrom }),
+    ...(requestedTo === undefined ? {} : { requestedTo }),
     sort: query.sort,
     page: query.page,
     size: query.size,
