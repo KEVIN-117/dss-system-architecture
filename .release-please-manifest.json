@@ -9,7 +9,7 @@
   "dss-monorepo/apps/bff": "1.19.0",
   "dss-monorepo/apps/docs-portal": "1.15.0",
   "dw-control-service": "1.7.0",
-  "dss-monorepo/apps/rector-dashboard": "1.12.0",
+  "dss-monorepo/apps/rector-dashboard": "1.13.0",
   "dss-monorepo/apps/admin-portal": "1.22.0",
   "dss-monorepo/apps/director-dashboard": "1.10.0",
   "dss-monorepo/apps/decano-dashboard": "1.10.0",
