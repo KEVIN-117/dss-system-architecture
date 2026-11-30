@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.21.0...admin-portal-v1.22.0) (2026-11-30)
+
+
+### Features
+
+* **admin-portal:** tablas grandes en modo servidor con DataTable y Closes ([#550](https://github.com/KEVIN-117/dss-system-architecture/issues/550)) ([0c90aff](https://github.com/KEVIN-117/dss-system-architecture/commit/0c90aff7bf9649a4092396b1d51cff0272b13ef5))
+
 ## [1.21.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.20.0...admin-portal-v1.21.0) (2026-11-30)
 
 
