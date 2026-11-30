@@ -6,6 +6,8 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry;
 import uatf.dss.authservice.application.port.in.AdminUserDirectoryPage;
+import uatf.dss.authservice.application.port.in.AdminUserSortField;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.in.GetAdminUserByIdUseCase;
 import uatf.dss.authservice.application.port.in.ListAdminUsersQuery;
 import uatf.dss.authservice.application.port.in.ListAdminUsersUseCase;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -78,6 +81,36 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
                 .andExpect(jsonPath("$.content[0].password").doesNotExist());
 
         verify(listUsers).execute(new ListAdminUsersQuery("selene", true, "SUPERADMIN", 4, "INF", 1, 10));
+    }
+
+    @Test
+    void listForwardsEveryAllowedOrderRepeatedAndInTheCommaForm() throws Exception {
+        when(listUsers.execute(any(ListAdminUsersQuery.class))).thenReturn(new AdminUserDirectoryPage(List.of(), 0, 20, 0, 0));
+
+        mockMvc.perform(get("/admin/users").param("sort", "name,desc").param("sort", "email,asc").with(superadmin()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/admin/users").param("sort", "username").with(superadmin())).andExpect(status().isOk());
+        mockMvc.perform(get("/admin/users").param("sort", "active,desc").with(superadmin())).andExpect(status().isOk());
+
+        verify(listUsers).execute(new ListAdminUsersQuery(null, null, null, null, null,
+                List.of(new SortOrder<>(AdminUserSortField.NAME, false), new SortOrder<>(AdminUserSortField.EMAIL, true)), 0, 20));
+        verify(listUsers).execute(new ListAdminUsersQuery(null, null, null, null, null,
+                List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)), 0, 20));
+        verify(listUsers).execute(new ListAdminUsersQuery(null, null, null, null, null,
+                List.of(new SortOrder<>(AdminUserSortField.ACTIVE, false)), 0, 20));
+    }
+
+    @Test
+    void listRejectsUnknownSortFieldsAndBadDirectionsWith400() throws Exception {
+        mockMvc.perform(get("/admin/users").param("sort", "password,asc").with(superadmin()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/admin/users").param("sort", "username,sideways").with(superadmin()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/admin/users").param("sort", "username,asc").param("sort", "username,desc").with(superadmin()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/admin/users").param("sort", "username; DROP TABLE users").with(superadmin()))
+                .andExpect(status().isBadRequest());
+        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class));
     }
 
     @Test

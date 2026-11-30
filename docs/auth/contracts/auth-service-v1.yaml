@@ -47,7 +47,9 @@ paths:
       operationId: listAdminUsers
       summary: Lista el directorio de usuarios
       x-required-permission: iam:users:read
-      description: Directorio paginado con filtros opcionales por texto, estado, rol y ámbito académico.
+      description: >-
+        Directorio paginado con filtros opcionales por texto, estado, rol y ámbito académico. Orden por defecto:
+        `username` ascendente; siempre se desempata por `id`.
       parameters:
         - name: q
           in: query
@@ -73,6 +75,7 @@ paths:
         - name: size
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Un campo o dirección no permitidos responden 400. Campos: username, name (apellido y nombre), email, active.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(username|name|email|active)(,(asc|desc))?$' } } }
       responses:
         '200':
           description: Página del directorio.
@@ -155,18 +158,21 @@ paths:
       summary: Consulta la auditoría de operaciones administrativas
       x-required-permission: iam:audit:read
       description: >-
-        Registros de `admin_audit_log`, del más reciente al más antiguo. Todos los filtros son opcionales.
-        Responde con `Cache-Control: no-store`.
+        Registros de `admin_audit_log`; por defecto del más reciente al más antiguo (`occurredAt` descendente) y
+        siempre desempatados por `id` descendente. Todos los filtros son opcionales. Responde con
+        `Cache-Control: no-store`.
       parameters:
         - { name: actor, in: query, description: Keycloak id o username exacto del actor, schema: { type: string, maxLength: 255 } }
         - { name: action, in: query, description: 'Acción exacta, por ejemplo USER_ACADEMIC_CONTEXTS_REPLACED', schema: { type: string, maxLength: 100 } }
-        - { name: targetType, in: query, schema: { type: string, enum: [USER, ROLE, PERMISSION, CLIENT] } }
+        - { name: q, in: query, description: 'Búsqueda parcial sin distinguir mayúsculas en actor (username o Keycloak id), acción e id del objetivo', schema: { type: string, maxLength: 120 } }
+        - { name: targetType, in: query, description: Tipo de objetivo; repetible para admitir varios, style: form, explode: true, schema: { type: array, items: { type: string, enum: [USER, ROLE, PERMISSION, CLIENT] } } }
         - { name: targetId, in: query, schema: { type: string, maxLength: 255 } }
         - { name: outcome, in: query, schema: { type: string, enum: [PENDING, SUCCESS, FAILURE] } }
         - { name: from, in: query, description: Desde (incluido), ISO-8601, schema: { type: string, format: date-time } }
         - { name: to, in: query, description: Hasta (excluido), ISO-8601, schema: { type: string, format: date-time } }
         - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
         - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Un campo o dirección no permitidos responden 400. Campos: occurredAt, actor, action, outcome.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(occurredAt|actor|action|outcome)(,(asc|desc))?$' } } }
       responses:
         '200':
           description: Página de registros de auditoría.
@@ -693,16 +699,21 @@ paths:
       operationId: listIamClients
       summary: Lista las aplicaciones registradas
       x-required-permission: iam:clients:read
+      description: >-
+        Respuesta paginada. Keycloak no cuenta clientes: se leen hasta 1000 y se ordenan y paginan en memoria.
+        Orden por defecto: `clientId` ascendente; `clientId` siempre desempata.
       parameters:
-        - { name: search, in: query, description: Filtra por clientId (contiene), schema: { type: string, maxLength: 64 } }
+        - { name: search, in: query, description: Filtra por clientId (contiene, sin distinguir mayúsculas), schema: { type: string, maxLength: 64 } }
         - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
         - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Un campo o dirección no permitidos responden 400. Campos: clientId, name, type, enabled.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(clientId|name|type|enabled)(,(asc|desc))?$' } } }
       responses:
         '200':
-          description: Aplicaciones.
+          description: Página de aplicaciones.
           content:
             application/json:
-              schema: { type: array, items: { $ref: '#/components/schemas/IamClient' } }
+              schema: { $ref: '#/components/schemas/IamClientPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
@@ -1105,6 +1116,17 @@ components:
           description: PENDING solo en operaciones ejecutadas en Keycloak cuyo resultado aún no se confirmó.
         failureReason: { type: [string, 'null'] }
         completedAt: { type: [string, 'null'], format: date-time }
+    IamClientPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/IamClient' }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
     AdminAuditPage:
       type: object
       required: [content, page, size, totalElements, totalPages]
