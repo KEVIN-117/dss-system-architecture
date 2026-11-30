@@ -56,13 +56,18 @@ print(m['dataset_id'])
 PYEOF
 
 DATASET_ID="$(sed -n 's/^DATASET_ID=//p' "$STAGE/payload/dataset.env")"
+MANIFEST_SHA256="$(sed -n 's/^MANIFEST_SHA256=//p' "$STAGE/payload/dataset.env")"
+# El tag incluye el sha del manifest: el mismo dataset_id regenerado produce otro tag,
+# así nunca se pisa un tag ya publicado ni la VPS usa una imagen vieja en caché.
+TAG="$DATASET_ID-${MANIFEST_SHA256:0:8}"
 cp "$HERE/load.sh" "$STAGE/load.sh"
 cp "$HERE/Dockerfile" "$STAGE/Dockerfile"
 
-echo "Construyendo $REPO:$DATASET_ID ..."
-docker build --build-arg "DATASET_ID=$DATASET_ID" -t "$REPO:$DATASET_ID" -t "$REPO:latest" "$STAGE"
+echo "Construyendo $REPO:$TAG ..."
+docker build --build-arg "DATASET_ID=$DATASET_ID" -t "$REPO:$TAG" -t "$REPO:latest" "$STAGE"
 rm -rf "$STAGE"
 
-size="$(docker image inspect --format '{{.Size}}' "$REPO:$DATASET_ID")"
-echo "Imagen: $REPO:$DATASET_ID (y :latest) - $((size / 1024 / 1024)) MB. NO se hizo push."
-echo "Publicar (decisión del usuario): docker push $REPO:$DATASET_ID"
+size="$(docker image inspect --format '{{.Size}}' "$REPO:$TAG")"
+echo "Imagen: $REPO:$TAG (y :latest local) - $((size / 1024 / 1024)) MB. NO se hizo push."
+echo "Publicar (decisión del usuario): docker push $REPO:$TAG"
+echo "En compose.dokploy.yml use image: $REPO:$TAG"

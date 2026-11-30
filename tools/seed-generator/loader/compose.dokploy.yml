@@ -10,7 +10,7 @@
 # Ejecutar una sola vez (README.md): al terminar el contenedor queda en "Completed"; NO debe reiniciarse.
 services:
   seed-loader:
-    image: kevin117rodriguez/dss-oltp-seed-loader:uatf-seed-decline-growth-s20260101-medium   # tag fijo, nunca :latest
+    image: kevin117rodriguez/dss-oltp-seed-loader:uatf-seed-decline-growth-s20260101-medium-45c4efba   # tag fijo (dataset + sha del manifest), nunca :latest
     environment:
       PGHOST: ${OLTP_HOST}
       PGPORT: "5432"

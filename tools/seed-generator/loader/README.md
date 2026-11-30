@@ -19,7 +19,7 @@ bun run loader:build                                   # si hay un único datase
 bash loader/build.sh uatf-seed-decline-growth-s20260101-medium
 ```
 
-`build.sh` verifica el sha256 de **cada CSV contra el manifest** (falla si no coincide) y que las tablas del manifest coincidan con `load-order.txt`; luego comprime y construye `kevin117rodriguez/dss-oltp-seed-loader:<dataset_id>` y `:latest`. El `Dockerfile` vuelve a verificar el payload (`zcat | sha256sum` por archivo y el sha del manifest). **No hace push**: publicar es una decisión explícita (`docker push kevin117rodriguez/dss-oltp-seed-loader:<dataset_id>`). En la VPS solo se hace pull.
+`build.sh` verifica el sha256 de **cada CSV contra el manifest** (falla si no coincide) y que las tablas del manifest coincidan con `load-order.txt`; luego comprime y construye `kevin117rodriguez/dss-oltp-seed-loader:<dataset_id>-<sha8 del manifest>` y `:latest` (solo local). El sufijo del sha hace que regenerar el mismo `dataset_id` produzca otro tag: nunca se pisa un tag publicado ni la VPS reutiliza una imagen vieja en caché. El `Dockerfile` vuelve a verificar el payload (`zcat | sha256sum` por archivo y el sha del manifest). **No hace push**: publicar es una decisión explícita (`docker push kevin117rodriguez/dss-oltp-seed-loader:<dataset_id>-<sha8>`). En la VPS solo se hace pull.
 
 ## Qué hace `load.sh`
 
