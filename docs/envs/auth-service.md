@@ -55,11 +55,11 @@ Traducción de errores de Keycloak a excepciones de dominio:
 
 ### Aplicaciones (IAM-008)
 
-`/api/v1/admin/iam/clients` registra y edita aplicaciones (clientes OAuth) y rota sus secretos (`iam:clients:read` / `iam:clients:write`). Usa la cuenta de servicio de IAM-001, con `manage-clients`. Los secretos se muestran una sola vez y nunca se guardan en la auditoría ni en los logs.
+`/api/v1/admin/iam/clients` lista (respuesta paginada `content`, `page`, `size`, `totalElements`, `totalPages`; `search`, `size` máx. 200 y `sort`), registra y edita aplicaciones (clientes OAuth) y rota sus secretos (`iam:clients:read` / `iam:clients:write`). Usa la cuenta de servicio de IAM-001, con `manage-clients`. Keycloak no cuenta clientes: el listado lee hasta 1000 (con aviso en el log si se alcanza el tope) y ordena y pagina en memoria; `sort` admite `clientId`, `name`, `type`, `enabled` (por defecto `clientId,asc`). Los secretos se muestran una sola vez y nunca se guardan en la auditoría ni en los logs.
 
 ### Auditoría administrativa
 
-`GET /api/v1/admin/iam/audit` (permiso `iam:audit:read`) consulta `admin_audit_log`, de lo más reciente a lo más antiguo, con filtros opcionales `actor` (Keycloak id o username), `action`, `targetType`, `targetId`, `outcome`, `from`/`to` (ISO-8601; `from` incluido, `to` excluido) y paginación `page`/`size` (máximo 100). No requiere variables nuevas. El detalle de cómo se registra cada operación está en `auth-service/docs/auth-service-funcionamiento.md`.
+`GET /api/v1/admin/iam/audit` (permiso `iam:audit:read`) consulta `admin_audit_log`, de lo más reciente a lo más antiguo por defecto, con filtros opcionales `actor` (Keycloak id o username), `action`, `q` (búsqueda parcial sin distinguir mayúsculas en actor, acción y objetivo, máx. 120), `targetType` (repetible), `targetId`, `outcome`, `from`/`to` (ISO-8601; `from` incluido, `to` excluido) y paginación `page`/`size` (máximo 100). `sort=campo,asc|desc` (repetible, máx. 3) admite `occurredAt`, `actor`, `action`, `outcome`; siempre desempata por `id desc`. Un campo o dirección no permitidos responden 400. No requiere variables nuevas. El detalle de cómo se registra cada operación está en `auth-service/docs/auth-service-funcionamiento.md`.
 
 ### Endpoint interno de alcance académico
 
