@@ -1,4 +1,4 @@
--- 0072: OLAP-103 expose grupo, docente and a distinct-failed-student key in the
+-- 0073: OLAP-103 expose grupo, docente and a distinct-failed-student key in the
 -- OLAP coursework base. The first 16 columns keep name, type and order (0051);
 -- the new ones are appended. The refresh in mature_hop_retention_labels refers to
 -- dw.mv_fact_cursado_olap by name, so names stay identical.
@@ -9,7 +9,7 @@ BEGIN
        OR NOT EXISTS (SELECT 1 FROM information_schema.columns
                       WHERE table_schema = 'dw' AND table_name = 'fact_cursado'
                         AND column_name = 'docente_sk') THEN
-        RAISE EXCEPTION '0072 requires 0051 and 0071';
+        RAISE EXCEPTION '0073 requires 0051 and 0072';
     END IF;
 END;
 $$;
@@ -35,7 +35,7 @@ SELECT f.fact_cursado_id,
     CASE WHEN GREATEST(f.nota_final, f.nota_complementaria, f.nota_examen_mesa) > 0
          THEN GREATEST(f.nota_final, f.nota_complementaria, f.nota_examen_mesa) END AS nota_efectiva,
     (CASE WHEN f.es_aprobado IS NOT NULL THEN f.conteo_intento::integer ELSE 0 END)::smallint AS conteo_con_resultado,
-    -- 0072
+    -- 0073
     f.grupo_degenerado,
     f.docente_sk,
     CASE WHEN f.es_reprobado IS TRUE THEN f.estudiante_sk END AS estudiante_reprobado_sk
@@ -61,8 +61,8 @@ REVOKE ALL ON dw.mv_fact_cursado_olap, dw.vw_fact_cursado_olap FROM PUBLIC;
 GRANT SELECT ON dw.mv_fact_cursado_olap, dw.vw_fact_cursado_olap TO dw_reader;
 
 COMMENT ON MATERIALIZED VIEW dw.mv_fact_cursado_olap IS
-    '0072: narrow OLAP base of fact_cursado (adds grupo, docente and failed-student key); refreshed by mature_hop_retention_labels at each publication.';
+    '0073: narrow OLAP base of fact_cursado (adds grupo, docente and failed-student key); refreshed by mature_hop_retention_labels at each publication.';
 COMMENT ON VIEW dw.vw_fact_cursado_olap IS
-    '0072: OLAP coursework fact over mv_fact_cursado_olap, with grupo_degenerado, docente_sk and estudiante_reprobado_sk.';
+    '0073: OLAP coursework fact over mv_fact_cursado_olap, with grupo_degenerado, docente_sk and estudiante_reprobado_sk.';
 
 RESET ROLE;

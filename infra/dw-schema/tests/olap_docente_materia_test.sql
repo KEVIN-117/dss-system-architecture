@@ -121,8 +121,8 @@ BEGIN
 
     -- Migraciones registradas.
     IF (SELECT COUNT(*) FROM etl_control.schema_migration
-        WHERE version IN ('0070', '0071', '0072', '0073', '0074')) <> 5 THEN
-        RAISE EXCEPTION 'Las migraciones 0070-0074 no fueron registradas por el runner';
+        WHERE version IN ('0071', '0072', '0073', '0074', '0075')) <> 5 THEN
+        RAISE EXCEPTION 'Las migraciones 0071-0075 no fueron registradas por el runner';
     END IF;
 
     -- dw_reader puede leer las vistas nuevas.

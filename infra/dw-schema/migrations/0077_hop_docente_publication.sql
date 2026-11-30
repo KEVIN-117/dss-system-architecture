@@ -1,10 +1,10 @@
--- 0076: OLAP-104 (#454) Hop loads dw.dim_docente and resolves docente_sk / programa_oferta_sk
+-- 0077: OLAP-104 (#454) Hop loads dw.dim_docente and resolves docente_sk / programa_oferta_sk
 -- on dw.fact_cursado (contratos 10 y 11 v2).
 --
 -- What changes, always by redefining the current objects (applied migrations are never edited):
 --   * DIM_DOCENTE becomes a ninth publication batch (publication table check, staging
 --     whitelist, sealing whitelist) placed with the dimensions, before the facts.
---   * reserve/resolve_hop_dimension_key know the 'docente' dimension (identity sequence of 0070).
+--   * reserve/resolve_hop_dimension_key know the 'docente' dimension (identity sequence of 0071).
 --   * assert_hop_source_manifests / mark_hop_run_staging_ready require eleven manifests
 --     (the nine of DW-001 plus academico.docentes and academico.dct_asignaciones) and nine batches.
 --   * publish_hop_staged_run upserts DIM_DOCENTE (SCD1, contrato 10) and inserts
@@ -14,7 +14,7 @@
 --     logic (0039/0042/0044/0060) ran. The assignment lookup itself (contrato 11 v2: owner
 --     program, then student program, then -1) runs in Hop's OLTP read, because the DW database
 --     cannot read academico.*; the DW only maps natural keys to surrogate keys and never raises.
---   * 0070 comments cited public.docentes; the OLTP table is academico.docentes.
+--   * 0071 comments cited public.docentes; the OLTP table is academico.docentes.
 --
 -- Existing definitions are patched from pg_get_functiondef (same technique as 0045/0056/0058) so
 -- every earlier patch of those functions is kept.
@@ -33,7 +33,7 @@ BEGIN
        OR to_regprocedure('etl_control.mark_hop_run_staging_ready(uuid)') IS NULL
        OR to_regprocedure('etl_control.assert_hop_source_manifests(uuid)') IS NULL
        OR to_regprocedure('etl_control.stage_hop_fact_coursework_batch(uuid,jsonb)') IS NULL THEN
-        RAISE EXCEPTION '0076 requires 0011, 0016, 0060, 0070, 0071 and 0075';
+        RAISE EXCEPTION '0077 requires 0011, 0016, 0060, 0071, 0072 and 0076';
     END IF;
 END;
 $$;
@@ -126,7 +126,7 @@ BEGIN
             END CASE;$q$,
                     $q$es_reprobado, es_abandono, es_repeticion, conteo_intento, run_id$q$,
                     $q$es_reprobado, es_abandono, es_repeticion, conteo_intento, run_id,
-        docente_sk, programa_oferta_sk /* 0076 */$q$,
+        docente_sk, programa_oferta_sk /* 0077 */$q$,
                     $q$x.es_abandono, x.es_repeticion, x.conteo_intento, p_run_id$q$,
                     $q$x.es_abandono, x.es_repeticion, x.conteo_intento, p_run_id,
         coalesce(x.docente_sk, -1), coalesce(x.programa_oferta_sk, -1)$q$
@@ -137,7 +137,7 @@ BEGIN
             v_needle := v_patches[v_i];
             v_occurrences := (length(v_def) - length(replace(v_def, v_needle, ''))) / length(v_needle);
             IF v_occurrences <> 1 THEN
-                RAISE EXCEPTION '0076 expected exactly one occurrence of % in %, found %',
+                RAISE EXCEPTION '0077 expected exactly one occurrence of % in %, found %',
                     left(v_needle, 60), v_fn, v_occurrences;
             END IF;
             v_def := replace(v_def, v_needle, v_patches[v_i + 1]);
@@ -349,11 +349,11 @@ ALTER FUNCTION etl_control.assert_hop_source_manifests(UUID) OWNER TO dw_owner;
 ALTER FUNCTION etl_control.stage_hop_fact_coursework_batch(UUID, JSONB) OWNER TO dw_owner;
 ALTER FUNCTION etl_control.stage_hop_fact_coursework_batch_partials(UUID, JSONB) OWNER TO dw_owner;
 
--- 6. 0070 cited public.docentes; the contract source is academico.docentes.
+-- 6. 0071 cited public.docentes; the contract source is academico.docentes.
 COMMENT ON TABLE dw.dim_docente IS
-    '0070/0076: dimensión de docente (contrato 10, academico.docentes). Dato personal: el nombre solo se muestra dentro del alcance académico con k>=5, regla aplicada por el BFF. docente_sk = -1 significa sin asignación docente.';
+    '0071/0077: dimensión de docente (contrato 10, academico.docentes). Dato personal: el nombre solo se muestra dentro del alcance académico con k>=5, regla aplicada por el BFF. docente_sk = -1 significa sin asignación docente.';
 COMMENT ON COLUMN dw.dim_docente.id_docente IS
-    '0070/0076: clave natural academico.docentes.id_docente (miembros STANDARD).';
+    '0071/0077: clave natural academico.docentes.id_docente (miembros STANDARD).';
 
 RESET ROLE;
 
@@ -366,13 +366,13 @@ REVOKE ALL ON FUNCTION etl_control.stage_hop_fact_coursework_batch_partials(UUID
 GRANT EXECUTE ON FUNCTION etl_control.stage_hop_fact_coursework_batch(UUID, JSONB) TO dw_hop_runtime;
 
 COMMENT ON FUNCTION etl_control.resolve_hop_fact_docente_key(UUID, INTEGER) IS
-    '0076: surrogate key of the teacher staged in this run (DIM_DOCENTE) or published in dw.dim_docente; -1 when absent, 0 or unknown. Never raises.';
+    '0077: surrogate key of the teacher staged in this run (DIM_DOCENTE) or published in dw.dim_docente; -1 when absent, 0 or unknown. Never raises.';
 COMMENT ON FUNCTION etl_control.resolve_hop_fact_programa_oferta_key(UUID, TEXT) IS
-    '0076: programa_sk of the program that owns the materia (staged DIM_PROGRAMA first, then dw.dim_programa); -1 when absent or unknown. Never raises.';
+    '0077: programa_sk of the program that owns the materia (staged DIM_PROGRAMA first, then dw.dim_programa); -1 when absent or unknown. Never raises.';
 COMMENT ON FUNCTION etl_control.stage_hop_fact_coursework_batch_partials(UUID, JSONB) IS
     'FACT_CURSADO batch staging with partial-grade sanitation (0060). Called only by stage_hop_fact_coursework_batch().';
 COMMENT ON FUNCTION etl_control.stage_hop_fact_coursework_batch(UUID, JSONB) IS
-    'Stages a chunk of FACT_CURSADO rows (0039-0060) and merges docente_sk (source id_docente_asignado, resolved by contrato 11 v2 in Hop) and programa_oferta_sk (source id_programa_materia); both default to -1 (0076).';
+    'Stages a chunk of FACT_CURSADO rows (0039-0060) and merges docente_sk (source id_docente_asignado, resolved by contrato 11 v2 in Hop) and programa_oferta_sk (source id_programa_materia); both default to -1 (0077).';
 COMMENT ON FUNCTION etl_control.assert_hop_source_manifests(UUID) IS
     'Internal gate requiring the exact eleven approved contracts (nine DW-001 plus docentes and dct_asignaciones), complete with counts and source schema hashes.';
 COMMENT ON FUNCTION etl_control.publish_hop_staged_run(UUID, UUID, TEXT) IS
@@ -383,7 +383,7 @@ BEGIN
     IF has_function_privilege('dw_hop_runtime', 'etl_control.stage_hop_fact_coursework_batch_partials(uuid,jsonb)', 'EXECUTE')
        OR NOT has_function_privilege('dw_hop_runtime', 'etl_control.stage_hop_fact_coursework_batch(uuid,jsonb)', 'EXECUTE')
        OR has_function_privilege('dw_hop_runtime', 'etl_control.resolve_hop_fact_docente_key(uuid,integer)', 'EXECUTE') THEN
-        RAISE EXCEPTION '0076 privileges are not as expected';
+        RAISE EXCEPTION '0077 privileges are not as expected';
     END IF;
 END;
 $$;

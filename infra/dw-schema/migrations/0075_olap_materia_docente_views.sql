@@ -1,10 +1,10 @@
--- 0074: OLAP-103 subject and teacher dimension views for Mondrian.
+-- 0075: OLAP-103 subject and teacher dimension views for Mondrian.
 -- No etl_control calls: dw_reader has no USAGE on that schema.
 
 DO $$
 BEGIN
     IF to_regclass('dw.dim_docente') IS NULL THEN
-        RAISE EXCEPTION '0074 requires 0070 (dw.dim_docente)';
+        RAISE EXCEPTION '0075 requires 0071 (dw.dim_docente)';
     END IF;
 END;
 $$;
@@ -56,8 +56,8 @@ REVOKE ALL ON dw.vw_dim_materia_olap, dw.vw_dim_docente_olap FROM PUBLIC;
 GRANT SELECT ON dw.vw_dim_materia_olap, dw.vw_dim_docente_olap TO dw_reader;
 
 COMMENT ON VIEW dw.vw_dim_materia_olap IS
-    '0074: OLAP subject dimension, one row per dim_materia member with its owning program/faculty.';
+    '0075: OLAP subject dimension, one row per dim_materia member with its owning program/faculty.';
 COMMENT ON VIEW dw.vw_dim_docente_olap IS
-    '0074: OLAP teacher dimension. Names are exposed to dw_reader/Mondrian; the academic scope and k>=5 rule are enforced in the BFF.';
+    '0075: OLAP teacher dimension. Names are exposed to dw_reader/Mondrian; the academic scope and k>=5 rule are enforced in the BFF.';
 
 RESET ROLE;

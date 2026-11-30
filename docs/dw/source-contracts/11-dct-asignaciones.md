@@ -180,7 +180,7 @@ Cobertura docente utilizable desde 2005: 8 docentes en 2000, 12 en 2001, 475-711
 
 Si M1 ≈ 0 % en Jachasun real, no se crea la dimensión "Oferta académica". En caso contrario se crea `programa_oferta_sk` en OLAP-103/105.
 
-**Decisión (aprobada, épica #458):** M1 = 3,82 % no es ≈ 0 %, por lo que se crea "Oferta académica": `fact_cursado.programa_oferta_sk` = `pln_materias.id_programa` (migración `0075`, role-playing de `dim_programa`). El join docente usa el fallback descrito arriba.
+**Decisión (aprobada, épica #458):** M1 = 3,82 % no es ≈ 0 %, por lo que se crea "Oferta académica": `fact_cursado.programa_oferta_sk` = `pln_materias.id_programa` (migración `0076`, role-playing de `dim_programa`). El join docente usa el fallback descrito arriba.
 
 ## Snapshot y controles
 

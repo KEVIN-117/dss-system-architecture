@@ -42,7 +42,7 @@ Solo como relación de contrato, sin ejecutarse en la extracción: `docentes.tie
 
 ## Extracción en Hop (OLAP-104)
 
-`pipelines/source/sql/select_docentes.sql` lee solo `academico.docentes` con las columnas del contrato (sin `SELECT *` ni join, regla del validador de fuentes) y se manifiesta como `academico.docentes`. El lookup de dedicación lo resuelve `pl_dim_docente_mvp`, que lee el OLTP directamente (como `pl_dim_materia_mvp`) y une `docentes_tiempo` con `LEFT JOIN`; un código sin correspondencia deja `dedicacion` nula. `nombre_completo` se construye como `nombres paterno materno`. La clave surrogate sale de `resolve_hop_dimension_key('docente', id_docente)` y el lote `DIM_DOCENTE` se publica con SCD1 (`ON CONFLICT (docente_sk) DO UPDATE`, migración `0076`).
+`pipelines/source/sql/select_docentes.sql` lee solo `academico.docentes` con las columnas del contrato (sin `SELECT *` ni join, regla del validador de fuentes) y se manifiesta como `academico.docentes`. El lookup de dedicación lo resuelve `pl_dim_docente_mvp`, que lee el OLTP directamente (como `pl_dim_materia_mvp`) y une `docentes_tiempo` con `LEFT JOIN`; un código sin correspondencia deja `dedicacion` nula. `nombre_completo` se construye como `nombres paterno materno`. La clave surrogate sale de `resolve_hop_dimension_key('docente', id_docente)` y el lote `DIM_DOCENTE` se publica con SCD1 (`ON CONFLICT (docente_sk) DO UPDATE`, migración `0077`).
 
 ## Snapshot y controles
 

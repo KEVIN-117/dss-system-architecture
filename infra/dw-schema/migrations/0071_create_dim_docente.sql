@@ -1,4 +1,4 @@
--- 0070: OLAP-103 conformed teacher dimension (contrato 10, public.docentes).
+-- 0071: OLAP-103 conformed teacher dimension (contrato 10, public.docentes).
 -- Metadata only: Hop loads it in OLAP-104. The member -1 ("sin asignación docente")
 -- is what every fact_cursado row points to until the teacher assignment is loaded.
 
@@ -7,7 +7,7 @@ BEGIN
     IF to_regclass('dw.dim_materia') IS NULL
        OR to_regclass('etl_control.etl_execution') IS NULL
        OR to_regprocedure('dw.protect_technical_dimension_member()') IS NULL THEN
-        RAISE EXCEPTION '0070 requires 0004 (dimensiones conformadas)';
+        RAISE EXCEPTION '0071 requires 0004 (dimensiones conformadas)';
     END IF;
 END;
 $$;
@@ -91,8 +91,8 @@ GRANT SELECT ON TABLE dw.dim_docente TO dw_reader;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA dw TO dw_publisher;
 
 COMMENT ON TABLE dw.dim_docente IS
-    '0070: dimensión de docente (contrato 10, public.docentes). Dato personal: el nombre solo se muestra dentro del alcance académico con k>=5, regla aplicada por el BFF. docente_sk = -1 significa sin asignación docente.';
+    '0071: dimensión de docente (contrato 10, public.docentes). Dato personal: el nombre solo se muestra dentro del alcance académico con k>=5, regla aplicada por el BFF. docente_sk = -1 significa sin asignación docente.';
 COMMENT ON COLUMN dw.dim_docente.id_docente IS
-    '0070: clave natural public.docentes.id_docente (miembros STANDARD).';
+    '0071: clave natural public.docentes.id_docente (miembros STANDARD).';
 COMMENT ON COLUMN dw.dim_docente.id_programa_adscripcion IS
-    '0070: programa de adscripción del docente según contrato 10; no implica que dicte solo en ese programa.';
+    '0071: programa de adscripción del docente según contrato 10; no implica que dicte solo en ese programa.';

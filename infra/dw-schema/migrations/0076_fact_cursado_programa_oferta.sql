@@ -1,10 +1,10 @@
--- 0075: OLAP oferta académica. dw.fact_cursado.programa_oferta_sk is the program that
+-- 0076: OLAP oferta académica. dw.fact_cursado.programa_oferta_sk is the program that
 -- owns the materia (pln_materias.id_programa), a role-playing use of dw.dim_programa
 -- next to programa_sk (the student's program). Real-data measurement M1: 3.82 % of
 -- clean cursados belong to a materia owned by another program (shared service
 -- program OJO). DEFAULT -1 (technical UNKNOWN member of dim_programa) keeps
 -- etl_control.publish_hop_staged_run valid; Hop fills the real key in OLAP-104.
--- The OLAP base is recreated with the same 19 columns as 0072 plus the new key last.
+-- The OLAP base is recreated with the same 19 columns as 0073 plus the new key last.
 
 DO $$
 BEGIN
@@ -13,7 +13,7 @@ BEGIN
        OR NOT EXISTS (SELECT 1 FROM information_schema.columns
                       WHERE table_schema = 'dw' AND table_name = 'fact_cursado'
                         AND column_name = 'docente_sk') THEN
-        RAISE EXCEPTION '0075 requires 0004, 0071 and 0072';
+        RAISE EXCEPTION '0076 requires 0004, 0072 and 0073';
     END IF;
 END;
 $$;
@@ -42,7 +42,7 @@ ALTER TABLE dw.fact_cursado VALIDATE CONSTRAINT fk_fact_cursado_programa_oferta;
 CREATE INDEX IF NOT EXISTS idx_fact_cursado_programa_oferta_sk ON dw.fact_cursado (programa_oferta_sk);
 
 COMMENT ON COLUMN dw.fact_cursado.programa_oferta_sk IS
-    '0075: programa dueño de la materia (pln_materias.id_programa), distinto de programa_sk cuando el estudiante cursa una materia de otro programa; -1 hasta que OLAP-104 (Hop) lo cargue.';
+    '0076: programa dueño de la materia (pln_materias.id_programa), distinto de programa_sk cuando el estudiante cursa una materia de otro programa; -1 hasta que OLAP-104 (Hop) lo cargue.';
 
 DROP MATERIALIZED VIEW IF EXISTS dw.mv_fact_cursado_olap CASCADE;
 CREATE MATERIALIZED VIEW dw.mv_fact_cursado_olap AS
@@ -63,11 +63,11 @@ SELECT f.fact_cursado_id,
     CASE WHEN GREATEST(f.nota_final, f.nota_complementaria, f.nota_examen_mesa) > 0
          THEN GREATEST(f.nota_final, f.nota_complementaria, f.nota_examen_mesa) END AS nota_efectiva,
     (CASE WHEN f.es_aprobado IS NOT NULL THEN f.conteo_intento::integer ELSE 0 END)::smallint AS conteo_con_resultado,
-    -- 0072
+    -- 0073
     f.grupo_degenerado,
     f.docente_sk,
     CASE WHEN f.es_reprobado IS TRUE THEN f.estudiante_sk END AS estudiante_reprobado_sk,
-    -- 0075
+    -- 0076
     f.programa_oferta_sk
 FROM dw.fact_cursado f;
 
@@ -92,8 +92,8 @@ REVOKE ALL ON dw.mv_fact_cursado_olap, dw.vw_fact_cursado_olap FROM PUBLIC;
 GRANT SELECT ON dw.mv_fact_cursado_olap, dw.vw_fact_cursado_olap TO dw_reader;
 
 COMMENT ON MATERIALIZED VIEW dw.mv_fact_cursado_olap IS
-    '0075: narrow OLAP base of fact_cursado (adds programa_oferta_sk to the 0072 columns); refreshed by mature_hop_retention_labels at each publication.';
+    '0076: narrow OLAP base of fact_cursado (adds programa_oferta_sk to the 0073 columns); refreshed by mature_hop_retention_labels at each publication.';
 COMMENT ON VIEW dw.vw_fact_cursado_olap IS
-    '0075: OLAP coursework fact over mv_fact_cursado_olap, with grupo_degenerado, docente_sk, estudiante_reprobado_sk and programa_oferta_sk.';
+    '0076: OLAP coursework fact over mv_fact_cursado_olap, with grupo_degenerado, docente_sk, estudiante_reprobado_sk and programa_oferta_sk.';
 
 RESET ROLE;

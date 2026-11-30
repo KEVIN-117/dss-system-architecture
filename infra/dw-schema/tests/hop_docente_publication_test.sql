@@ -1,4 +1,4 @@
--- OLAP-104 / 0076: Hop publication of dim_docente and of fact_cursado.docente_sk /
+-- OLAP-104 / 0077: Hop publication of dim_docente and of fact_cursado.docente_sk /
 -- programa_oferta_sk. Covers the DIM_DOCENTE whitelists and key reservation, the non-raising
 -- resolvers, the chunk API merging the keys, and the atomic publisher inserting them.
 -- Synthetic rows only; the whole test rolls back.
