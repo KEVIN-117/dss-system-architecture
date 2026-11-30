@@ -33,6 +33,11 @@ export function matchesDateRange(value: unknown, range: DataTableDateRange): boo
   return true;
 }
 
+/** Keeps only the digits of `value` (numeric column filter). */
+export function digitsOnly(value: string): string {
+  return value.replace(/\D+/g, '');
+}
+
 export function isDateRange(value: unknown): value is DataTableDateRange {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -60,14 +65,26 @@ export function setColumnFilter(
 
 /**
  * Sort cycle: asc → desc → none. The default-sort column only flips between
- * its two directions (starting at its default direction).
+ * its two directions (starting at its default direction). A column limited to
+ * one direction (`directions`) always resolves to that direction.
  */
 export function nextSorting(
   current: SortingState,
   id: string,
   defaultSort?: DataTableSort,
+  directions?: ('asc' | 'desc')[],
 ): DataTableSort[] {
+  if (directions && directions.length === 1) {
+    return [{ id, desc: directions[0] === 'desc' }];
+  }
   const active = current.find((s) => s.id === id);
+  if (directions && directions.length > 1 && !defaultSort) {
+    // Cycle only within the allowed directions, then back to none.
+    if (!active) return [{ id, desc: directions[0] === 'desc' }];
+    const index = directions.indexOf(active.desc ? 'desc' : 'asc');
+    const next = directions[index + 1];
+    return next ? [{ id, desc: next === 'desc' }] : [];
+  }
   if (defaultSort && defaultSort.id === id) {
     return [{ id, desc: active ? !active.desc : defaultSort.desc }];
   }

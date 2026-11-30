@@ -4,7 +4,7 @@ import { Input } from '../../atoms/input';
 import { Select } from '../../atoms/select';
 import { TableHead, TableRow } from '../../molecules/table';
 import { DebouncedInput } from './debounced-input';
-import { isDateRange } from './filters';
+import { digitsOnly, isDateRange } from './filters';
 import type { DataTableDateRange, DataTableState } from './types';
 
 interface Props<T> {
@@ -35,6 +35,21 @@ export function FilterRow<T>({ table, state, onFilterChange }: Props<T>) {
               placeholder={filter.placeholder ?? `Filtrar ${label.toLowerCase()}`}
               aria-label={`Filtrar por ${label}`}
               value={typeof current === 'string' ? current : ''}
+              onCommit={(next) => onFilterChange(column.id, next)}
+            />
+          );
+        } else if (filter?.type === 'number') {
+          control = (
+            <DebouncedInput
+              size="sm"
+              className="h-9 min-w-24 text-sm"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder={filter.placeholder ?? `Filtrar ${label.toLowerCase()}`}
+              aria-label={`Filtrar por ${label}`}
+              value={typeof current === 'string' ? current : ''}
+              sanitize={digitsOnly}
               onCommit={(next) => onFilterChange(column.id, next)}
             />
           );

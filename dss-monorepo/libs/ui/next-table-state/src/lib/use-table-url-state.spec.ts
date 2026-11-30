@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 import type { DataTableState } from '@dss-monorepo/design-system';
-import { useTableUrlState } from './use-table-url-state';
+import { useTableUrlState } from './use-table-url-state.js';
 
 const tableState = (patch: Partial<DataTableState> = {}): DataTableState => ({
   pageIndex: 0,

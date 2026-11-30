@@ -13,7 +13,7 @@ import {
 import { downloadCsvExport, usersExportUrl } from '../data-access/csv-export';
 import type { IamUser } from '../data-access/iam-users';
 import type { TableColumn } from '../lib/table-types';
-import { useTableUrlState } from '../lib/use-table-url-state';
+import { useTableUrlState } from '@dss-monorepo/next-table-state';
 import { buildListQuery, useServerTable } from '../lib/use-server-table';
 import { CreateUserDialog } from './CreateUserDialog';
 import { UserManagementSheet, type UserManagementTab } from './UserManagementSheet';
@@ -281,7 +281,7 @@ export function AdminUsersPage() {
         quickFilters={QUICK_FILTERS}
         exportCsv={
           canExport
-            ? { filename: 'usuarios', onServerExport: (state) => void exportUsers(state) }
+            ? { filename: 'usuarios', onServerExport: (state) => exportUsers(state) }
             : false
         }
         emptyMessage="No hay usuarios que coincidan con estos filtros."

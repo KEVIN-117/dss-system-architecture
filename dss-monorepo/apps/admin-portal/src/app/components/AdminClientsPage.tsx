@@ -33,7 +33,7 @@ import {
   type IamClientType,
 } from '../data-access/iam-clients';
 import type { TableColumn } from '../lib/table-types';
-import { useTableUrlState } from '../lib/use-table-url-state';
+import { useTableUrlState } from '@dss-monorepo/next-table-state';
 import { SecretRevealDialog } from './SecretRevealDialog';
 
 const TYPE_LABELS: Readonly<Record<IamClientType, string>> = {

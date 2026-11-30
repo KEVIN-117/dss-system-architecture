@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.22.0...admin-portal-v1.23.0) (2026-11-30)
+
+
+### Features
+
+* limpieza de tablas, mejoras del DataTable y adaptador de URL compartido ([#557](https://github.com/KEVIN-117/dss-system-architecture/issues/557)) ([c3af4ee](https://github.com/KEVIN-117/dss-system-architecture/commit/c3af4ee1d7bd7f0f95b3fcb8cf1ebd6ef92b6e97))
+
 ## [1.22.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.21.0...admin-portal-v1.22.0) (2026-11-30)
 
 

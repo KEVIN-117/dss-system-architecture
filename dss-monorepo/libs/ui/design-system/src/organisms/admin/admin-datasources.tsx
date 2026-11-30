@@ -1,21 +1,13 @@
 'use client';
 
 import * as React from 'react';
-import {
-  Cable,
-  Database,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Search,
-  Trash2,
-} from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
+import { Cable, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 
 import { Badge } from '../../atoms/badge';
 import { Button } from '../../atoms/button';
 import { Input } from '../../atoms/input';
 import { Label } from '../../atoms/label';
-import { Loader } from '../../atoms/loader';
 import { Select } from '../../atoms/select';
 import {
   Dialog,
@@ -25,14 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../../molecules/dialog';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../../molecules/table';
+import { DataTable, HighlightText } from '../data-table';
 import type {
   AdminDatasourceConnectionType,
   AdminDatasourceDraft,
@@ -83,6 +68,9 @@ function safeErrorMessage(error: unknown): string {
     : 'Ocurrió un error inesperado.';
 }
 
+const getDatasourceId = (datasource: AdminDatasourceRecord) =>
+  datasource.id || datasource.name;
+
 function emptyDraft(): AdminDatasourceDraft {
   return {
     id: '',
@@ -107,7 +95,6 @@ export function AdminDatasources({
   onDelete,
   onReconnect,
 }: AdminDatasourcesProps) {
-  const [query, setQuery] = React.useState('');
   const [draft, setDraft] = React.useState<AdminDatasourceDraft | null>(null);
   const [deleting, setDeleting] = React.useState<AdminDatasourceRecord | null>(
     null,
@@ -122,19 +109,6 @@ export function AdminDatasources({
   const formId = React.useId();
   const isNew = draft?.id === '';
   const connectionType = draft?.connectiontype ?? 'MONDRIAN';
-  const filteredDatasources = datasources.filter((datasource) =>
-    [
-      datasource.name,
-      datasource.connectiontype,
-      datasource.schemaName,
-      datasource.location,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
-
   const closeEditor = () => {
     if (saving) return;
     setDraft(null);
@@ -199,6 +173,121 @@ export function AdminDatasources({
     }
   };
 
+  const typeOptions = React.useMemo(
+    () =>
+      [...new Set(datasources.map((d) => connectionTypeLabel(d.connectiontype)))]
+        .sort()
+        .map((value) => ({ value, label: value })),
+    [datasources],
+  );
+  const columns = React.useMemo<ColumnDef<AdminDatasourceRecord>[]>(
+    () => [
+      {
+        id: 'name',
+        accessorFn: (datasource) => datasource.name,
+        meta: { label: 'Conexión', filter: { type: 'text' }, mobile: 'title' },
+        cell: ({ row }) => (
+          <span className="font-medium">
+            <HighlightText text={row.original.name} columnId="name" />
+          </span>
+        ),
+      },
+      {
+        id: 'type',
+        accessorFn: (datasource) => connectionTypeLabel(datasource.connectiontype),
+        meta: { label: 'Tipo', filter: { type: 'select', options: typeOptions }, mobile: 'badge' },
+        cell: ({ row }) => (
+          <Badge variant="outline">{connectionTypeLabel(row.original.connectiontype)}</Badge>
+        ),
+      },
+      {
+        id: 'schema',
+        accessorFn: (datasource) => datasource.schemaName ?? '',
+        meta: { label: 'Esquema / modelo', filter: { type: 'text' }, mobile: 'meta' },
+        cell: ({ row }) => (
+          <span
+            className="block max-w-48 truncate text-muted-foreground"
+            title={row.original.schemaName ?? undefined}
+          >
+            {row.original.schemaName ? (
+              <HighlightText text={row.original.schemaName} columnId="schema" />
+            ) : (
+              'Sin esquema asociado'
+            )}
+          </span>
+        ),
+      },
+      {
+        // Search and CSV only ever see the masked endpoint, never credentials.
+        id: 'location',
+        accessorFn: (datasource) => safeEndpoint(datasource.location),
+        meta: { label: 'Dirección de conexión', mobile: 'meta' },
+        cell: ({ row }) => (
+          <span
+            className="block max-w-64 truncate font-mono text-xs text-muted-foreground"
+            title={safeEndpoint(row.original.location)}
+          >
+            {safeEndpoint(row.original.location)}
+          </span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: 'Acciones',
+        enableSorting: false,
+        meta: { label: 'Acciones', align: 'right', hideable: false, csv: false, mobile: 'action' },
+        cell: ({ row }) => {
+          const datasource = row.original;
+          return (
+            <div className="flex justify-end gap-1">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Actualizar conexión ${datasource.name}`}
+                title="Restablecer conexión"
+                onClick={() => void reconnect(datasource)}
+                disabled={reconnectingId !== null || loading}
+              >
+                <RefreshCw
+                  className={`size-4 ${reconnectingId === datasource.id ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Editar conexión ${datasource.name}`}
+                title="Editar conexión"
+                onClick={() => {
+                  setMutationError(null);
+                  setDraft({ ...datasource, password: '' });
+                }}
+              >
+                <Pencil className="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-destructive hover:text-destructive"
+                aria-label={`Eliminar conexión ${datasource.name}`}
+                title="Eliminar conexión"
+                onClick={() => {
+                  setMutationError(null);
+                  setDeleting(datasource);
+                }}
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+          );
+        },
+      },
+    ],
+    // `reconnect` only closes over the stable props and setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [typeOptions, reconnectingId, loading, onReconnect],
+  );
+
   return (
     <section className="space-y-6" aria-labelledby="admin-datasources-title">
       <header className="flex flex-wrap items-end justify-between gap-4">
@@ -245,23 +334,6 @@ export function AdminDatasources({
         campo vacío para conservarla.
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
-        >
-          <p className="font-medium">No se pudieron cargar las conexiones</p>
-          <p className="mt-1">{error}</p>
-          <Button
-            className="mt-3"
-            variant="outline"
-            size="sm"
-            onClick={onRefresh}
-          >
-            Reintentar
-          </Button>
-        </div>
-      )}
       {mutationError && !draft && !deleting && (
         <div
           role="alert"
@@ -276,143 +348,21 @@ export function AdminDatasources({
         </p>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
-          <div>
-            <h2 className="font-medium">Fuentes registradas</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {loading
-                ? 'Cargando conexiones…'
-                : `${filteredDatasources.length} ${filteredDatasources.length === 1 ? 'conexión' : 'conexiones'}`}
-            </p>
-          </div>
-          <div className="w-full sm:w-80">
-            <Input
-              aria-label="Buscar conexiones OLAP"
-              iconLeft={<Search className="size-4" aria-hidden="true" />}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar por nombre, tipo o esquema"
-            />
-          </div>
-        </div>
-
-        {loading ? (
-          <Loader text="Cargando conexiones…" fullScreen={false} className="rounded-lg" />
-        ) : filteredDatasources.length > 0 ? (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Conexión</TableHead>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Esquema / modelo</TableHead>
-                  <TableHead>Dirección de conexión</TableHead>
-                  <TableHead className="w-36 text-right">Acciones</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredDatasources.map((datasource) => (
-                  <TableRow key={datasource.id || datasource.name}>
-                    <TableCell className="min-w-40 font-medium">
-                      {datasource.name}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline">
-                        {connectionTypeLabel(datasource.connectiontype)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell
-                      className="max-w-48 truncate text-muted-foreground"
-                      title={datasource.schemaName ?? undefined}
-                    >
-                      {datasource.schemaName || 'Sin esquema asociado'}
-                    </TableCell>
-                    <TableCell
-                      className="max-w-64 truncate font-mono text-xs text-muted-foreground"
-                      title={safeEndpoint(datasource.location)}
-                    >
-                      {safeEndpoint(datasource.location)}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Actualizar conexión ${datasource.name}`}
-                          title="Restablecer conexión"
-                          onClick={() => void reconnect(datasource)}
-                          disabled={reconnectingId !== null || loading}
-                        >
-                          <RefreshCw
-                            className={`size-4 ${reconnectingId === datasource.id ? 'animate-spin' : ''}`}
-                            aria-hidden="true"
-                          />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Editar conexión ${datasource.name}`}
-                          title="Editar conexión"
-                          onClick={() => {
-                            setMutationError(null);
-                            setDraft({ ...datasource, password: '' });
-                          }}
-                        >
-                          <Pencil className="size-4" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="text-destructive hover:text-destructive"
-                          aria-label={`Eliminar conexión ${datasource.name}`}
-                          title="Eliminar conexión"
-                          onClick={() => {
-                            setMutationError(null);
-                            setDeleting(datasource);
-                          }}
-                        >
-                          <Trash2 className="size-4" aria-hidden="true" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        ) : (
-          <div className="flex min-h-56 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-            <div className="flex size-11 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
-              <Database className="size-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h3 className="font-medium">
-                {datasources.length === 0
-                  ? 'Aún no hay conexiones'
-                  : 'Sin resultados'}
-              </h3>
-              <p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">
-                {datasources.length === 0
-                  ? 'Registra una fuente analítica para poder asociarla a esquemas y cubos.'
-                  : 'Prueba con otro nombre, tipo de conexión o esquema.'}
-              </p>
-            </div>
-            {datasources.length === 0 && (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setMutationError(null);
-                  setDraft(emptyDraft());
-                }}
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                Registrar conexión
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
+      <DataTable<AdminDatasourceRecord>
+        caption="Fuentes registradas"
+        columns={columns}
+        data={datasources}
+        getRowId={getDatasourceId}
+        loading={loading}
+        error={error}
+        onRetry={onRefresh}
+        search={{
+          label: 'Buscar conexiones OLAP',
+          placeholder: 'Buscar por nombre, tipo o esquema',
+        }}
+        exportCsv={{ filename: 'conexiones-olap' }}
+        emptyMessage="Aún no hay conexiones. Registra una fuente analítica para poder asociarla a esquemas y cubos."
+      />
 
       <Dialog
         open={draft !== null}

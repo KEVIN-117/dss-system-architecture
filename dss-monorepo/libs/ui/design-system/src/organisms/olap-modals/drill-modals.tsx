@@ -327,6 +327,8 @@ function DrillthroughTable({
       showColumnFilters={false}
       exportCsv={{ filename: 'detalle-de-celda' }}
       emptyMessage="No hay filas para mostrar."
+      stickyHeader
+      maxHeight="50vh"
     />
   );
 }

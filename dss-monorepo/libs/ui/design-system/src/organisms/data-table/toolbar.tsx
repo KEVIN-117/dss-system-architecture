@@ -29,6 +29,7 @@ interface Props<T> {
   onQuickFilter: (columnId: string, value: string) => void;
   onColumnVisibility: (columnId: string, visible: boolean) => void;
   onExport?: () => void;
+  exporting?: boolean;
   actions?: React.ReactNode;
 }
 
@@ -46,6 +47,7 @@ export function Toolbar<T>({
   onQuickFilter,
   onColumnVisibility,
   onExport,
+  exporting = false,
   actions,
 }: Props<T>) {
   const hideable = table
@@ -161,6 +163,7 @@ export function Toolbar<T>({
           variant="outline"
           size="lg"
           iconLeft={<Download aria-hidden="true" />}
+          loading={exporting}
           onClick={onExport}
         >
           Exportar CSV
