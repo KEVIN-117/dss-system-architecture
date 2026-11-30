@@ -45,6 +45,7 @@ jobs:
           NEXT_PUBLIC_RECTOR_DASHBOARD_URL: ${{ vars.NEXT_PUBLIC_RECTOR_DASHBOARD_URL }}
           NEXT_PUBLIC_DECANO_DASHBOARD_URL: ${{ vars.NEXT_PUBLIC_DECANO_DASHBOARD_URL }}
           NEXT_PUBLIC_DIRECTOR_DASHBOARD_URL: ${{ vars.NEXT_PUBLIC_DIRECTOR_DASHBOARD_URL }}
+          NEXT_PUBLIC_LANDING_URL: ${{ vars.NEXT_PUBLIC_LANDING_URL }}
         run: |
           require_url() {
             local name="$1"
@@ -56,7 +57,12 @@ jobs:
           }
 
           case "$APP_NAME" in
-            admin-portal|director-dashboard|decano-dashboard|rector-dashboard|olap-workspace)
+            admin-portal|director-dashboard|decano-dashboard|rector-dashboard)
+              require_url NEXT_PUBLIC_BFF_URL "$NEXT_PUBLIC_BFF_URL"
+              # Login redirect target (LandingLoginRedirect); inlined at build time.
+              require_url NEXT_PUBLIC_LANDING_URL "$NEXT_PUBLIC_LANDING_URL"
+              ;;
+            olap-workspace)
               require_url NEXT_PUBLIC_BFF_URL "$NEXT_PUBLIC_BFF_URL"
               ;;
             landing)
@@ -109,6 +115,7 @@ jobs:
             NEXT_PUBLIC_RECTOR_DASHBOARD_URL=${{ vars.NEXT_PUBLIC_RECTOR_DASHBOARD_URL }}
             NEXT_PUBLIC_DECANO_DASHBOARD_URL=${{ vars.NEXT_PUBLIC_DECANO_DASHBOARD_URL }}
             NEXT_PUBLIC_DIRECTOR_DASHBOARD_URL=${{ vars.NEXT_PUBLIC_DIRECTOR_DASHBOARD_URL }}
+            NEXT_PUBLIC_LANDING_URL=${{ vars.NEXT_PUBLIC_LANDING_URL }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
