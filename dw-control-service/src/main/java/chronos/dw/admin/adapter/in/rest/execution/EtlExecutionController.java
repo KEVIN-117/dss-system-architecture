@@ -1,10 +1,18 @@
 package chronos.dw.admin.adapter.in.rest.execution;
 
+import chronos.dw.admin.adapter.in.rest.SortParams;
 import chronos.dw.admin.application.port.in.GetEtlExecutionUseCase;
 import chronos.dw.admin.application.port.in.ListEtlExecutionsUseCase;
 import chronos.dw.admin.domain.model.EtlExecutionKind;
 import chronos.dw.admin.domain.model.EtlExecutionSearchCriteria;
+import chronos.dw.admin.domain.model.EtlExecutionSortField;
 import chronos.dw.admin.domain.model.EtlExecutionStatus;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
@@ -31,6 +39,18 @@ public class EtlExecutionController {
         this.getExecution = getExecution;
     }
 
+    @Operation(
+            summary = "Lista las ejecuciones ETL",
+            description = "Historial paginado. Orden por defecto: más reciente primero (requestedAt desc). "
+                    + "Parámetro repetible sort=campo,asc|desc (máximo 3, sin repetir campo); campos permitidos: "
+                    + "requestedAt, startedAt, endedAt, status, executionKind, gestion, periodo. Las fechas nulas "
+                    + "van al final en ambos sentidos y runId desempata siempre. Un campo, dirección o formato "
+                    + "no permitido responde 400 BAD_REQUEST.")
+    @Parameter(
+            name = "sort",
+            in = ParameterIn.QUERY,
+            array = @ArraySchema(schema = @Schema(type = "string")),
+            description = "Criterios de orden campo,asc|desc; repetible (máximo 3).")
     @GetMapping
     public EtlExecutionPageResponse list(
             @RequestParam(required = false) EtlExecutionStatus status,
@@ -39,8 +59,10 @@ public class EtlExecutionController {
             @RequestParam(required = false) @Min(1) @Max(32767) Integer periodo,
             @RequestParam(required = false) @Positive Long closureId,
             @RequestParam(defaultValue = "0") @Min(0) Integer page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size) {
-        var criteria = new EtlExecutionSearchCriteria(status, executionKind, gestion, periodo, closureId);
+            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size,
+            HttpServletRequest request) {
+        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), EtlExecutionSortField.class);
+        var criteria = new EtlExecutionSearchCriteria(status, executionKind, gestion, periodo, closureId, sort);
         return EtlExecutionPageResponse.from(listExecutions.list(criteria, page, size));
     }
 

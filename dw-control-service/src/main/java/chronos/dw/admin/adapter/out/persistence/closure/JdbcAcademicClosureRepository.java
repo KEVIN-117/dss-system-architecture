@@ -1,20 +1,25 @@
 package chronos.dw.admin.adapter.out.persistence.closure;
 
+import chronos.dw.admin.adapter.out.persistence.SqlOrderBy;
 import chronos.dw.admin.application.model.ClosurePage;
 import chronos.dw.admin.application.port.out.FindPendingClosurePort;
 import chronos.dw.admin.application.port.out.LoadAcademicClosuresPort;
 import chronos.dw.admin.application.port.out.ManageAcademicClosuresPort;
 import chronos.dw.admin.application.port.out.QueryAcademicClosurePort;
+import chronos.dw.admin.domain.model.AcademicClosureEventSortField;
 import chronos.dw.admin.domain.model.AcademicClosureSearchCriteria;
+import chronos.dw.admin.domain.model.AcademicClosureSortField;
 import chronos.dw.admin.domain.model.AcademicPeriodClosure;
 import chronos.dw.admin.domain.model.AcademicPeriodClosureEvent;
 import chronos.dw.admin.domain.model.ClosureStatus;
+import chronos.dw.admin.domain.model.SortOrder;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,7 +64,7 @@ public class JdbcAcademicClosureRepository
         pageParameters.add(size);
         pageParameters.add((long) page * size);
         List<AcademicPeriodClosure> items = jdbcTemplate.query(
-                SELECT_COLUMNS + whereClause + " ORDER BY gestion DESC, periodo DESC, closure_id DESC LIMIT ? OFFSET ?",
+                SELECT_COLUMNS + whereClause + " ORDER BY " + closureOrderBy(criteria.sort()) + " LIMIT ? OFFSET ?",
                 rowMapper,
                 pageParameters.toArray());
 
@@ -123,26 +128,67 @@ public class JdbcAcademicClosureRepository
 
     @Override
     @Transactional(readOnly = true)
-    public ClosurePage<AcademicPeriodClosureEvent> loadEvents(long closureId, int page, int size) {
+    public ClosurePage<AcademicPeriodClosureEvent> loadEvents(
+            long closureId, List<SortOrder<AcademicClosureEventSortField>> sort, int page, int size) {
         Long totalResult = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM etl_control.academic_period_closure_event WHERE closure_id = ?",
                 Long.class,
                 closureId);
         long totalElements = totalResult == null ? 0 : totalResult;
         List<AcademicPeriodClosureEvent> items = jdbcTemplate.query(
-                """
-                        SELECT event_id, closure_id, from_status, to_status, actor_subject, reason, run_id, occurred_at
-                        FROM etl_control.academic_period_closure_event
-                        WHERE closure_id = ?
-                        ORDER BY occurred_at DESC, event_id DESC
-                        LIMIT ? OFFSET ?
-                        """,
+                "SELECT event_id, closure_id, from_status, to_status, actor_subject, reason, run_id, occurred_at"
+                        + " FROM etl_control.academic_period_closure_event WHERE closure_id = ?"
+                        + " ORDER BY " + eventOrderBy(sort) + " LIMIT ? OFFSET ?",
                 eventRowMapper,
                 closureId,
                 size,
                 (long) page * size);
         long totalPages = totalElements / size + (totalElements % size == 0 ? 0 : 1);
         return new ClosurePage<>(items, page, size, totalElements, totalPages);
+    }
+
+    private static final String DEFAULT_CLOSURE_ORDER = "gestion DESC, periodo DESC, closure_id DESC";
+    private static final Set<String> NULLABLE_CLOSURE_COLUMNS = Set.of("effective_at");
+    private static final String DEFAULT_EVENT_ORDER = "occurred_at DESC, event_id DESC";
+    private static final Set<String> NULLABLE_EVENT_COLUMNS = Set.of("from_status");
+
+    /**
+     * ORDER BY of the closure calendar, assembled only from the allowlist. Default (no sort): newest period first.
+     * Sorting by {@code gestion} keeps {@code periodo} as its secondary criterion in the same direction (a period is
+     * the pair gestion/periodo); {@code effective_at} sorts NULLS LAST; {@code closure_id} is the final tie-breaker.
+     */
+    static String closureOrderBy(List<SortOrder<AcademicClosureSortField>> sort) {
+        return SqlOrderBy.build(
+                sort,
+                field -> switch (field) {
+                    case GESTION -> List.of("gestion", "periodo");
+                    case PERIODO -> List.of("periodo");
+                    case STATUS -> List.of("status");
+                    case EFFECTIVE_AT -> List.of("effective_at");
+                    case UPDATED_AT -> List.of("updated_at");
+                },
+                NULLABLE_CLOSURE_COLUMNS,
+                DEFAULT_CLOSURE_ORDER,
+                "closure_id");
+    }
+
+    /**
+     * ORDER BY of the events of one closure, assembled only from the allowlist. Default: newest event first;
+     * {@code from_status} (null for the first event) sorts NULLS LAST; {@code event_id} is the final tie-breaker.
+     */
+    static String eventOrderBy(List<SortOrder<AcademicClosureEventSortField>> sort) {
+        return SqlOrderBy.build(
+                sort,
+                field -> List.of(
+                        switch (field) {
+                            case OCCURRED_AT -> "occurred_at";
+                            case FROM_STATUS -> "from_status";
+                            case TO_STATUS -> "to_status";
+                            case ACTOR_SUBJECT -> "actor_subject";
+                        }),
+                NULLABLE_EVENT_COLUMNS,
+                DEFAULT_EVENT_ORDER,
+                "event_id");
     }
 
     private static String whereClause(AcademicClosureSearchCriteria criteria, List<Object> parameters) {

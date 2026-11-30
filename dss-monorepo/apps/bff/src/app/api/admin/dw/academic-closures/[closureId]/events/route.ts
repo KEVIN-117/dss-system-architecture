@@ -27,7 +27,12 @@ export async function GET(
     'DW_CLOSURE_READ',
     async (config, _authentication, signal) =>
       toPage(
-        await listAcademicClosureEvents(config, closureId, { page: query.page, size: query.size }, signal),
+        await listAcademicClosureEvents(
+          config,
+          closureId,
+          { sort: query.sort, page: query.page, size: query.size },
+          signal,
+        ),
         query.sort,
       ),
   );

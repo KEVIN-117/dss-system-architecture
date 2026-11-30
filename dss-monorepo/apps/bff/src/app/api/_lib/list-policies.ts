@@ -6,8 +6,8 @@ import type { BffListPolicy } from './list-query';
  * One policy per list resource, reproducing what each route accepted before the shared contract.
  * Services that sort with a fixed ORDER BY use `upstreamSort: 'fixed'`, so `sortable` and `defaultSort`
  * describe that order. TBL-103 widens a resource by listing more fields in `sortable` and switching
- * `upstreamSort` to `'forwarded'` (done for users, audit and IAM clients in TBL-103.1; the `sortable`
- * names are the allowlist auth-service enforces).
+ * `upstreamSort` to `'forwarded'` (done for users, audit and IAM clients in TBL-103.1 and for the four
+ * dw-control listings in TBL-103.2; the `sortable` names are the allowlist each service enforces).
  */
 
 const SAFE_INTEGER = /^\d{1,15}$/;
@@ -61,11 +61,11 @@ export const IAM_CLIENTS_LIST_POLICY: BffListPolicy = {
   upstreamSearchParam: 'search',
 };
 
-/** GET /api/admin/dw/etl/executions (dw-control: requested_at DESC, run_id DESC). */
+/** GET /api/admin/dw/etl/executions (dw-control: sort allowlist requestedAt, startedAt, endedAt, status, executionKind, gestion, periodo; ties by run_id; NULLS LAST). */
 export const ETL_EXECUTIONS_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
   maxSize: 100,
-  sortable: ['requestedAt'],
+  sortable: ['requestedAt', 'startedAt', 'endedAt', 'status', 'executionKind', 'gestion', 'periodo'],
   defaultSort: [{ field: 'requestedAt', direction: 'desc' }],
   search: false,
   filters: {
@@ -78,15 +78,15 @@ export const ETL_EXECUTIONS_LIST_POLICY: BffListPolicy = {
     periodo: { kind: 'id', pattern: SAFE_INTEGER },
     closureId: { kind: 'id', pattern: SAFE_INTEGER },
   },
-  upstreamSort: 'fixed',
+  upstreamSort: 'forwarded',
   rejectUnknownParams: true,
 };
 
-/** GET /api/admin/dw/etl/launches (dw-control: requested_at DESC, launch_id DESC). */
+/** GET /api/admin/dw/etl/launches (dw-control: sort allowlist requestedAt, startedAt, finishedAt, status, processCode, trigger; ties by launch_id; NULLS LAST). */
 export const ETL_LAUNCHES_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
   maxSize: 100,
-  sortable: ['requestedAt'],
+  sortable: ['requestedAt', 'startedAt', 'finishedAt', 'status', 'processCode', 'trigger'],
   defaultSort: [{ field: 'requestedAt', direction: 'desc' }],
   search: false,
   filters: {
@@ -95,15 +95,15 @@ export const ETL_LAUNCHES_LIST_POLICY: BffListPolicy = {
     trigger: { kind: 'enum', values: ETL_LAUNCH_TRIGGERS },
     scheduleId: { kind: 'id', pattern: SAFE_INTEGER },
   },
-  upstreamSort: 'fixed',
+  upstreamSort: 'forwarded',
   rejectUnknownParams: true,
 };
 
-/** GET /api/admin/dw/academic-closures (dw-control: gestion DESC, periodo DESC, closure_id DESC). */
+/** GET /api/admin/dw/academic-closures (dw-control: sort allowlist gestion, periodo, status, effectiveAt, updatedAt; gestion implies periodo as secondary; ties by closure_id). */
 export const ACADEMIC_CLOSURES_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
   maxSize: 100,
-  sortable: ['gestion', 'periodo'],
+  sortable: ['gestion', 'periodo', 'status', 'effectiveAt', 'updatedAt'],
   defaultSort: [
     { field: 'gestion', direction: 'desc' },
     { field: 'periodo', direction: 'desc' },
@@ -114,18 +114,18 @@ export const ACADEMIC_CLOSURES_LIST_POLICY: BffListPolicy = {
     periodo: { kind: 'id', pattern: SAFE_INTEGER },
     status: { kind: 'enum', values: ['PENDIENTE', 'CERRADO', 'REABIERTO', 'PROCESADO'] },
   },
-  upstreamSort: 'fixed',
+  upstreamSort: 'forwarded',
   rejectUnknownParams: true,
 };
 
-/** GET /api/admin/dw/academic-closures/{id}/events (dw-control: occurred_at DESC, event_id DESC). */
+/** GET /api/admin/dw/academic-closures/{id}/events (dw-control: sort allowlist occurredAt, fromStatus, toStatus, actorSubject; ties by event_id). */
 export const CLOSURE_EVENTS_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
   maxSize: 100,
-  sortable: ['occurredAt'],
+  sortable: ['occurredAt', 'fromStatus', 'toStatus', 'actorSubject'],
   defaultSort: [{ field: 'occurredAt', direction: 'desc' }],
   search: false,
   filters: {},
-  upstreamSort: 'fixed',
+  upstreamSort: 'forwarded',
   rejectUnknownParams: true,
 };

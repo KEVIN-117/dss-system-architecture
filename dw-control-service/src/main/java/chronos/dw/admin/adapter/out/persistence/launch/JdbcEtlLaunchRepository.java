@@ -1,13 +1,16 @@
 package chronos.dw.admin.adapter.out.persistence.launch;
 
+import chronos.dw.admin.adapter.out.persistence.SqlOrderBy;
 import chronos.dw.admin.application.model.ExecutionPage;
 import chronos.dw.admin.application.port.out.EtlLaunchPort;
 import chronos.dw.admin.application.port.out.QueryEtlLaunchesPort;
 import chronos.dw.admin.domain.exception.EtlLaunchConflictException;
 import chronos.dw.admin.domain.model.EtlLaunch;
 import chronos.dw.admin.domain.model.EtlLaunchSearchCriteria;
+import chronos.dw.admin.domain.model.EtlLaunchSortField;
 import chronos.dw.admin.domain.model.EtlLaunchStatus;
 import chronos.dw.admin.domain.model.EtlLaunchTrigger;
+import chronos.dw.admin.domain.model.SortOrder;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -20,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -165,12 +169,37 @@ public class JdbcEtlLaunchRepository implements EtlLaunchPort, QueryEtlLaunchesP
         pageParameters.add(size);
         pageParameters.add((long) page * size);
         List<EtlLaunch> items = jdbcTemplate.query(
-                "SELECT " + COLUMNS + " FROM etl_control.etl_launch" + where
-                        + " ORDER BY requested_at DESC, launch_id DESC LIMIT ? OFFSET ?",
+                "SELECT " + COLUMNS + " FROM etl_control.etl_launch" + where + " ORDER BY " + orderBy(criteria.sort())
+                        + " LIMIT ? OFFSET ?",
                 rowMapper,
                 pageParameters.toArray());
         long totalPages = totalElements / size + (totalElements % size == 0 ? 0 : 1);
         return new ExecutionPage<>(items, page, size, totalElements, totalPages);
+    }
+
+    private static final String DEFAULT_ORDER = "requested_at DESC, launch_id DESC";
+    private static final Set<String> NULLABLE_ORDER_COLUMNS = Set.of("started_at", "finished_at");
+
+    /**
+     * ORDER BY of the history, assembled only from the allowlist. Default (no sort): newest request first. Nullable
+     * timestamps sort NULLS LAST in both directions; {@code launch_id} is always the final tie-breaker. Only for the
+     * public history: the worker queue ({@link #findActive}) keeps its own fixed claim order.
+     */
+    static String orderBy(List<SortOrder<EtlLaunchSortField>> sort) {
+        return SqlOrderBy.build(
+                sort,
+                field -> List.of(
+                        switch (field) {
+                            case REQUESTED_AT -> "requested_at";
+                            case STARTED_AT -> "started_at";
+                            case FINISHED_AT -> "finished_at";
+                            case STATUS -> "status";
+                            case PROCESS_CODE -> "process_code";
+                            case TRIGGER -> "trigger_kind";
+                        }),
+                NULLABLE_ORDER_COLUMNS,
+                DEFAULT_ORDER,
+                "launch_id");
     }
 
     private void recordFinished(EtlLaunch launch) {

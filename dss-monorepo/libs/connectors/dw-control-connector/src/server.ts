@@ -57,10 +57,19 @@ export interface AcademicClosureEvent {
   runId: string | null;
   occurredAt: string;
 }
+/**
+ * One `sort=field,direction` criterion. dw-control-service enforces its own per-resource allowlist
+ * (answering 400); the connector only checks the shape, at most {@link MAX_SORT_CRITERIA} criteria.
+ */
+export interface SortCriterion {
+  field: string;
+  direction: 'asc' | 'desc';
+}
 export interface ClosureListQuery {
   gestion?: number;
   periodo?: number;
   status?: ClosureStatus;
+  sort?: ReadonlyArray<SortCriterion>;
   page?: number;
   size?: number;
 }
@@ -70,6 +79,7 @@ export interface ExecutionListQuery {
   gestion?: number;
   periodo?: number;
   closureId?: number;
+  sort?: ReadonlyArray<SortCriterion>;
   page?: number;
   size?: number;
 }
@@ -143,6 +153,7 @@ export function listAcademicClosures(
   signal?: AbortSignal,
 ): Promise<Page<AcademicClosure>> {
   validatePage(query);
+  validateSort(query.sort);
   if (
     query.gestion !== undefined &&
     !integerBetween(query.gestion, 2000, 32767)
@@ -179,11 +190,12 @@ export function getAcademicClosure(
 export function listAcademicClosureEvents(
   config: DwControlServiceConfig,
   closureId: number,
-  query: Pick<ClosureListQuery, 'page' | 'size'> = {},
+  query: Pick<ClosureListQuery, 'page' | 'size' | 'sort'> = {},
   signal?: AbortSignal,
 ): Promise<Page<AcademicClosureEvent>> {
   validateClosureId(closureId);
   validatePage(query);
+  validateSort(query.sort);
   return getPage(
     config,
     `/api/v1/academic-closures/${closureId}/events`,
@@ -255,6 +267,7 @@ export function listEtlExecutions(
   signal?: AbortSignal,
 ): Promise<Page<EtlExecutionSummary>> {
   validatePage(query);
+  validateSort(query.sort);
   if (
     query.gestion !== undefined &&
     !integerBetween(query.gestion, 2000, 32767)
@@ -319,8 +332,13 @@ function getPage<T, Q extends object>(
   signal?: AbortSignal,
 ): Promise<Page<T>> {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query))
-    if (value !== undefined) params.set(key, String(value));
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined) continue;
+    if (key === 'sort') {
+      for (const { field, direction } of value as ReadonlyArray<SortCriterion>)
+        params.append('sort', `${field},${direction}`);
+    } else params.set(key, String(value));
+  }
   return requestJson(
     config,
     `${path}${params.size ? `?${params}` : ''}`,
@@ -826,6 +844,24 @@ function validatePage(query: { page?: number; size?: number }): void {
   )
     throw invalidRequest('Invalid pagination');
 }
+const MAX_SORT_CRITERIA = 3;
+const SORT_FIELD = /^[A-Za-z]{1,32}$/;
+function validateSort(sort: ReadonlyArray<SortCriterion> | undefined): void {
+  if (sort === undefined) return;
+  if (
+    !Array.isArray(sort) ||
+    sort.length > MAX_SORT_CRITERIA ||
+    !sort.every(
+      (criterion) =>
+        typeof criterion === 'object' &&
+        criterion !== null &&
+        typeof criterion.field === 'string' &&
+        SORT_FIELD.test(criterion.field) &&
+        (criterion.direction === 'asc' || criterion.direction === 'desc'),
+    )
+  )
+    throw invalidRequest('Invalid sort');
+}
 function invalidRequest(message: string): DwControlClientError {
   return new DwControlClientError(400, 'DW_CONTROL_INVALID_REQUEST', message);
 }
@@ -930,6 +966,7 @@ export interface LaunchListQuery {
   status?: EtlLaunchStatus;
   trigger?: EtlLaunchTrigger;
   scheduleId?: number;
+  sort?: ReadonlyArray<SortCriterion>;
   page?: number;
   size?: number;
 }
@@ -1009,6 +1046,7 @@ export function listEtlLaunches(
   signal?: AbortSignal,
 ): Promise<Page<EtlLaunch>> {
   validatePage(query);
+  validateSort(query.sort);
   if (query.processCode !== undefined && !PROCESS_CODE.test(query.processCode))
     throw invalidRequest('Invalid process filter');
   if (query.status !== undefined && !oneOf(query.status, ETL_LAUNCH_STATUSES))
