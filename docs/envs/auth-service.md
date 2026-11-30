@@ -25,6 +25,7 @@ Fuentes: `auth-service/src/main/resources/application.yaml`, `application-dev.ya
 | `KEYCLOAK_ADMIN_CONNECT_TIMEOUT`, `KEYCLOAK_ADMIN_READ_TIMEOUT` | Opcional | Timeouts hacia Keycloak; default `2s` y `5s`. |
 | `KEYCLOAK_ADMIN_MAX_RETRIES` | Opcional | Reintentos extra para llamadas idempotentes (GET/PUT/DELETE) ante errores de red o 502/503/504; default `2`. POST nunca se reintenta. |
 | `IAM_CLIENTS_REQUIRE_HTTPS` | Opcional | Exige `https` en las redirect URIs, las post-logout URIs y los web origins de las aplicaciones que se registran o editan (salvo loopback); default `false`. El perfil `prod` lo fija en `true`. |
+| `APP_EXPORT_MAX_ROWS` | Opcional | Máximo de filas de una exportación CSV (`app.export.max-rows`; usuarios y auditoría); default `10000`. Si las filas coincidentes lo superan, la exportación responde 422 sin enviar datos; nunca trunca. TBL-103.4. |
 | `IAM_INVITATION_LIFESPAN` | Opcional | Vigencia de los enlaces del correo de invitación y de acciones requeridas (`app.iam.invitation-lifespan`); default `72h`. |
 
 ### Administración de identidad (Keycloak Admin REST API)
@@ -55,11 +56,11 @@ Traducción de errores de Keycloak a excepciones de dominio:
 
 ### Aplicaciones (IAM-008)
 
-`/api/v1/admin/iam/clients` registra y edita aplicaciones (clientes OAuth) y rota sus secretos (`iam:clients:read` / `iam:clients:write`). Usa la cuenta de servicio de IAM-001, con `manage-clients`. Los secretos se muestran una sola vez y nunca se guardan en la auditoría ni en los logs.
+`/api/v1/admin/iam/clients` lista (respuesta paginada `content`, `page`, `size`, `totalElements`, `totalPages`; `search`, `size` máx. 200 y `sort`), registra y edita aplicaciones (clientes OAuth) y rota sus secretos (`iam:clients:read` / `iam:clients:write`). Usa la cuenta de servicio de IAM-001, con `manage-clients`. Keycloak no cuenta clientes: el listado lee hasta 1000 (con aviso en el log si se alcanza el tope) y ordena y pagina en memoria; `sort` admite `clientId`, `name`, `type`, `enabled` (por defecto `clientId,asc`). Los secretos se muestran una sola vez y nunca se guardan en la auditoría ni en los logs.
 
 ### Auditoría administrativa
 
-`GET /api/v1/admin/iam/audit` (permiso `iam:audit:read`) consulta `admin_audit_log`, de lo más reciente a lo más antiguo, con filtros opcionales `actor` (Keycloak id o username), `action`, `targetType`, `targetId`, `outcome`, `from`/`to` (ISO-8601; `from` incluido, `to` excluido) y paginación `page`/`size` (máximo 100). No requiere variables nuevas. El detalle de cómo se registra cada operación está en `auth-service/docs/auth-service-funcionamiento.md`.
+`GET /api/v1/admin/iam/audit` (permiso `iam:audit:read`) consulta `admin_audit_log`, de lo más reciente a lo más antiguo por defecto, con filtros opcionales `actor` (Keycloak id o username), `action`, `q` (búsqueda parcial sin distinguir mayúsculas en actor, acción y objetivo, máx. 120), `targetType` (repetible), `targetId`, `outcome`, `from`/`to` (ISO-8601; `from` incluido, `to` excluido) y paginación `page`/`size` (máximo 100). `sort=campo,asc|desc` (repetible, máx. 3) admite `occurredAt`, `actor`, `action`, `outcome`; siempre desempata por `id desc`. Un campo o dirección no permitidos responden 400. No requiere variables nuevas. `GET /api/v1/admin/users/export` (`iam:users:export`) y `GET /api/v1/admin/iam/audit/export` (`iam:audit:export`) devuelven por streaming todas las filas que coinciden con los mismos filtros, `q` y `sort` de su listado (sin `page`/`size`) como CSV UTF-8 con BOM; son permisos distintos de los de lectura, no se asignan a ningún rol por defecto (script `iam-021-export-permissions.sh`) y cada exportación deja una entrada `USERS_EXPORTED` o `AUDIT_EXPORTED` (también si falla o supera el tope `APP_EXPORT_MAX_ROWS`). El detalle de cómo se registra cada operación está en `auth-service/docs/auth-service-funcionamiento.md`.
 
 ### Endpoint interno de alcance académico
 

@@ -144,6 +144,10 @@ paths:
         - { name: cut_id, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
         - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 25000, default: 0 } }
+        - { name: sort, in: query, required: false, description: 'Repetible (máx. 3, sin repetir): campo,dir. Campos event_probability, predicted_class, subject_ref, program_ref; dir asc|desc. Por defecto subject_ref,asc; subject_ref siempre desempata y los nulos van al final.', schema: { type: array, maxItems: 3, items: { type: string } }, style: form, explode: true }
+        - { name: q, in: query, required: false, description: 'Contiene en subject_ref, sin distinguir mayúsculas.', schema: { type: string, maxLength: 64 } }
+        - { name: predicted_class, in: query, required: false, description: 'Filtro exacto repetible por clase predicha.', schema: { type: array, items: { type: string } }, style: form, explode: true }
+        - { name: result_program_ref, in: query, required: false, description: 'Filtro exacto repetible por programa; solo reduce filas del programa autorizado.', schema: { type: array, items: { type: string } }, style: form, explode: true }
       responses:
         '200':
           description: Lote publicado o publicación nula si aún no existe.
@@ -152,6 +156,7 @@ paths:
               schema: { $ref: '#/components/schemas/CurrentPublication' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /v1/prediction-batches/{batchId}:
     get:
@@ -162,6 +167,10 @@ paths:
         - { name: batchId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
         - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 25000, default: 0 } }
+        - { name: sort, in: query, required: false, description: 'Repetible (máx. 3, sin repetir): campo,dir. Campos event_probability, predicted_class, subject_ref, program_ref; dir asc|desc. Por defecto subject_ref,asc; subject_ref siempre desempata y los nulos van al final.', schema: { type: array, maxItems: 3, items: { type: string } }, style: form, explode: true }
+        - { name: q, in: query, required: false, description: 'Contiene en subject_ref, sin distinguir mayúsculas.', schema: { type: string, maxLength: 64 } }
+        - { name: predicted_class, in: query, required: false, description: 'Filtro exacto repetible por clase predicha.', schema: { type: array, items: { type: string } }, style: form, explode: true }
+        - { name: result_program_ref, in: query, required: false, description: 'Filtro exacto repetible por programa; solo reduce filas del programa autorizado.', schema: { type: array, items: { type: string } }, style: form, explode: true }
       responses:
         '200':
           description: Estado del lote; resultados solo cuando status es PUBLISHED.
@@ -171,6 +180,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /v1/training-jobs:
     post:
@@ -436,7 +446,8 @@ components:
           items: { $ref: '#/components/schemas/PublishedPrediction' }
         result_offset: { type: integer, minimum: 0 }
         result_limit: { type: integer, minimum: 1 }
-        has_more: { type: boolean }
+        filtered_count: { type: integer, minimum: 0, description: Filas que cumplen q y los filtros; result_count es el total del lote. }
+        has_more: { type: boolean, description: Se calcula con filtered_count. }
     CurrentPublication:
       type: object
       required: [publication]

@@ -8,6 +8,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import uatf.dss.authservice.application.port.in.AdminAuditPage;
+import uatf.dss.authservice.application.port.in.AdminAuditSortField;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.out.AdminAuditLogRepository;
 import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
@@ -20,6 +22,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -81,9 +84,19 @@ public class AdminAuditLogJdbcAdapter implements AdminAuditLogRepository {
             where.append(" AND action = ?");
             params.add(query.action().trim());
         }
-        if (query.targetType() != null) {
-            where.append(" AND target_type = ?");
-            params.add(query.targetType().name());
+        if (hasText(query.q())) {
+            // Parameterized case-insensitive "contains"; the user's % and _ are escaped with '!' and match literally.
+            where.append(" AND (LOWER(actor_username) LIKE LOWER(?) ESCAPE '!' OR LOWER(actor_keycloak_id) LIKE LOWER(?) ESCAPE '!'"
+                    + " OR LOWER(action) LIKE LOWER(?) ESCAPE '!' OR LOWER(target_id) LIKE LOWER(?) ESCAPE '!')");
+            String pattern = containsPattern(query.q());
+            for (int i = 0; i < 4; i++) params.add(pattern);
+        }
+        if (!query.targetTypes().isEmpty()) {
+            List<String> types = new ArrayList<>(new LinkedHashSet<>(
+                    query.targetTypes().stream().map(AuditTargetType::name).toList()));
+            where.append(" AND target_type IN (").append(String.join(", ", java.util.Collections.nCopies(types.size(), "?")))
+                    .append(")");
+            params.addAll(types);
         }
         if (hasText(query.targetId())) {
             where.append(" AND target_id = ?");
@@ -111,11 +124,40 @@ public class AdminAuditLogJdbcAdapter implements AdminAuditLogRepository {
         pageParams.add((long) query.page() * query.size());
         List<AdminAuditEntry> content = jdbcTemplate.query(
                 "SELECT " + COLUMNS + " FROM admin_audit_log" + where
-                        + " ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?",
+                        + " ORDER BY " + orderBy(query.sort()) + " LIMIT ? OFFSET ?",
                 rowMapper(), pageParams.toArray());
 
         int totalPages = query.size() == 0 ? 0 : (int) Math.ceil((double) totalElements / query.size());
         return new AdminAuditPage(content, query.page(), query.size(), totalElements, totalPages);
+    }
+
+    /**
+     * ORDER BY assembled only from {@link AdminAuditSortField} constants. Default: occurred_at DESC. The last
+     * tie-breaker is always {@code id DESC}, so pages stay stable whatever the primary order.
+     */
+    static String orderBy(List<SortOrder<AdminAuditSortField>> sort) {
+        List<String> terms = new ArrayList<>();
+        if (sort == null || sort.isEmpty()) {
+            terms.add("occurred_at DESC");
+        } else {
+            for (SortOrder<AdminAuditSortField> order : sort) {
+                String column = switch (order.field()) {
+                    case OCCURRED_AT -> "occurred_at";
+                    case ACTOR -> "actor_username";
+                    case ACTION -> "action";
+                    case OUTCOME -> "outcome";
+                };
+                terms.add(column + (order.ascending() ? " ASC" : " DESC"));
+            }
+        }
+        terms.add("id DESC");
+        return String.join(", ", terms);
+    }
+
+    private static String containsPattern(String text) {
+        String escaped = text.trim()
+                .replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        return "%" + escaped + "%";
     }
 
     private void insert(AdminAuditEntry entry) {

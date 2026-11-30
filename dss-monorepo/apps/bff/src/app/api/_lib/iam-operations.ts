@@ -15,7 +15,7 @@ import {
 } from '@dss-monorepo/auth-models';
 import type { IamHttpMethod } from '@dss-monorepo/auth-connector';
 
-import { AUDIT_LIST_POLICY } from './list-policies';
+import { AUDIT_LIST_POLICY, IAM_CLIENTS_LIST_POLICY } from './list-policies';
 import type { BffListPolicy } from './list-query';
 
 /**
@@ -54,10 +54,7 @@ export const IAM_PARAMS: Readonly<Record<IamParam, (value: string) => boolean>> 
   clientId: (value) => SAFE_NAME.test(value),
 };
 
-const text = (max: number): QueryRule => (value) => value.length > 0 && value.length <= max;
 const oneOf = (...values: string[]): QueryRule => (value) => values.includes(value);
-const integer = (min: number, max = Number.MAX_SAFE_INTEGER): QueryRule => (value) =>
-  /^\d{1,9}$/.test(value) && Number(value) >= min && Number(value) <= max;
 const flag = oneOf('true', 'false');
 
 const user = { param: 'userId' } as const;
@@ -91,10 +88,7 @@ export const IAM_OPERATIONS: readonly IamOperation[] = [
   { method: 'PATCH', segments: ['permissions', permission], permission: 'iam:roles:write', body: isIamUpdatePermissionRequest },
   { method: 'DELETE', segments: ['permissions', permission], permission: 'iam:roles:write', query: { force: flag } },
   // Applications (IAM-008).
-  {
-    method: 'GET', segments: ['clients'], permission: 'iam:clients:read',
-    query: { search: text(64), page: integer(0), size: integer(1, 200) },
-  },
+  { method: 'GET', segments: ['clients'], permission: 'iam:clients:read', list: IAM_CLIENTS_LIST_POLICY },
   { method: 'POST', segments: ['clients'], permission: 'iam:clients:write', body: isIamCreateClientRequest, secret: true },
   { method: 'GET', segments: ['clients', client], permission: 'iam:clients:read' },
   { method: 'PATCH', segments: ['clients', client], permission: 'iam:clients:write', body: isIamUpdateClientRequest },

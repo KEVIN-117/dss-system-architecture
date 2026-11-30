@@ -3,9 +3,14 @@ package uatf.dss.authservice.adapter.in.web;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import uatf.dss.authservice.application.service.AdminAuditRecorder;
+import uatf.dss.authservice.domain.model.UserAcademicContext;
 import uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry;
 import uatf.dss.authservice.application.port.in.AdminUserDirectoryPage;
+import uatf.dss.authservice.application.port.in.AdminUserSortField;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.in.GetAdminUserByIdUseCase;
 import uatf.dss.authservice.application.port.in.ListAdminUsersQuery;
 import uatf.dss.authservice.application.port.in.ListAdminUsersUseCase;
@@ -15,15 +20,23 @@ import uatf.dss.authservice.domain.model.AcademicScope;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = AdminUserDirectoryController.class)
+@TestPropertySource(properties = "app.export.max-rows=3")
 class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
 
     @MockitoBean
@@ -31,6 +44,9 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
 
     @MockitoBean
     private GetAdminUserByIdUseCase getUser;
+
+    @MockitoBean
+    private AdminAuditRecorder auditRecorder;
 
     @Test
     void listRequiresAuthentication() throws Exception {
@@ -81,6 +97,36 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
     }
 
     @Test
+    void listForwardsEveryAllowedOrderRepeatedAndInTheCommaForm() throws Exception {
+        when(listUsers.execute(any(ListAdminUsersQuery.class))).thenReturn(new AdminUserDirectoryPage(List.of(), 0, 20, 0, 0));
+
+        mockMvc.perform(get("/admin/users").param("sort", "name,desc").param("sort", "email,asc").with(superadmin()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/admin/users").param("sort", "username").with(superadmin())).andExpect(status().isOk());
+        mockMvc.perform(get("/admin/users").param("sort", "active,desc").with(superadmin())).andExpect(status().isOk());
+
+        verify(listUsers).execute(new ListAdminUsersQuery(null, null, null, null, null,
+                List.of(new SortOrder<>(AdminUserSortField.NAME, false), new SortOrder<>(AdminUserSortField.EMAIL, true)), 0, 20));
+        verify(listUsers).execute(new ListAdminUsersQuery(null, null, null, null, null,
+                List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)), 0, 20));
+        verify(listUsers).execute(new ListAdminUsersQuery(null, null, null, null, null,
+                List.of(new SortOrder<>(AdminUserSortField.ACTIVE, false)), 0, 20));
+    }
+
+    @Test
+    void listRejectsUnknownSortFieldsAndBadDirectionsWith400() throws Exception {
+        mockMvc.perform(get("/admin/users").param("sort", "password,asc").with(superadmin()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/admin/users").param("sort", "username,sideways").with(superadmin()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/admin/users").param("sort", "username,asc").param("sort", "username,desc").with(superadmin()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/admin/users").param("sort", "username; DROP TABLE users").with(superadmin()))
+                .andExpect(status().isBadRequest());
+        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class));
+    }
+
+    @Test
     void listRejectsInvalidPaginationAndFilters() throws Exception {
         mockMvc.perform(get("/admin/users").param("page", "-1").with(superadmin()))
                 .andExpect(status().isBadRequest());
@@ -88,6 +134,86 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/admin/users").param("careerId", "TOOLONG").with(superadmin()))
                 .andExpect(status().isBadRequest());
+    }
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor exporter() {
+        return jwt().jwt(token -> token.subject("kc-ana").claim("preferred_username", "ana.admin"))
+                .authorities(new SimpleGrantedAuthority("iam:users:export"));
+    }
+
+    /** The recorder is a mock: run the change and the "after" mapper like the real one does on success. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void recorderRunsTheChange() {
+        when(auditRecorder.recordLocal(any(), any(), any())).thenAnswer(invocation -> {
+            Object result = ((java.util.function.Supplier) invocation.getArgument(1)).get();
+            ((java.util.function.Function) invocation.getArgument(2)).apply(result);
+            return result;
+        });
+    }
+
+    @Test
+    void exportRequiresTheExportPermissionEvenWithReadPermission() throws Exception {
+        mockMvc.perform(get("/admin/users/export").with(superadmin())).andExpect(status().isForbidden());
+        mockMvc.perform(get("/admin/users/export")).andExpect(status().isUnauthorized());
+        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class));
+    }
+
+    @Test
+    void exportStreamsTheFilteredRowsAsCsvWithBomAndHeaders() throws Exception {
+        recorderRunsTheChange();
+        var entry = new AdminUserDirectoryEntry(UUID.randomUUID(), "selene", "selene@uatf.edu.bo", "Selene", "=Rojas", true,
+                List.of("DIRECTOR", "SUPERADMIN"), AcademicScope.CAREER,
+                List.of(new UserAcademicContext(UUID.randomUUID(), UUID.randomUUID(), 4, "INF")));
+        when(listUsers.execute(any(ListAdminUsersQuery.class)))
+                .thenReturn(new AdminUserDirectoryPage(List.of(entry), 0, 1, 1, 1));
+        var sort = List.of(new SortOrder<>(AdminUserSortField.NAME, false));
+
+        var started = mockMvc.perform(get("/admin/users/export").param("q", "sel").param("active", "true")
+                        .param("role", "DIRECTOR").param("facultyId", "4").param("careerId", "INF")
+                        .param("sort", "name,desc").param("page", "5").param("size", "7").with(exporter()))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        mockMvc.perform(asyncDispatch(started))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "text/csv;charset=UTF-8"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Content-Disposition",
+                        org.hamcrest.Matchers.matchesPattern("attachment; filename=\"usuarios-\\d{8}-\\d{4}\\.csv\"")))
+                .andExpect(content().string("\uFEFFUsuario,Nombre,Apellido,Correo electrónico,Roles,Alcance académico,"
+                        + "Contexto académico,Estado\r\n"
+                        + "selene,Selene,'=Rojas,selene@uatf.edu.bo,DIRECTOR; SUPERADMIN,CAREER,Facultad 4 · Carrera INF,Activo\r\n"));
+
+        // Same filters and order as the list, no page/size from the caller: a count probe, then one batch.
+        verify(listUsers).execute(new ListAdminUsersQuery("sel", true, "DIRECTOR", 4, "INF", sort, 0, 1));
+        verify(listUsers).execute(new ListAdminUsersQuery("sel", true, "DIRECTOR", 4, "INF", sort, 0, 100));
+        var operation = forClass(AdminAuditRecorder.Operation.class);
+        verify(auditRecorder).recordLocal(operation.capture(), any(), any());
+        assertThat(operation.getValue().action()).isEqualTo("USERS_EXPORTED");
+        assertThat(operation.getValue().actor().username()).isEqualTo("ana.admin");
+        assertThat(operation.getValue().before().get().get("filters").toString())
+                .contains("q=sel", "active=true", "role=DIRECTOR", "facultyId=4", "careerId=INF", "sort=name,desc");
+    }
+
+    @Test
+    void exportOverTheCapIs422BeforeStreamingAndIsAudited() throws Exception {
+        when(auditRecorder.recordLocal(any(), any(), any())).thenAnswer(invocation ->
+                ((java.util.function.Supplier<?>) invocation.getArgument(1)).get());
+        when(listUsers.execute(any(ListAdminUsersQuery.class)))
+                .thenReturn(new AdminUserDirectoryPage(List.of(), 0, 1, 4, 4));
+
+        mockMvc.perform(get("/admin/users/export").with(exporter()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value("La exportación supera el máximo de 3 filas; aplica más filtros."));
+
+        verify(listUsers).execute(any(ListAdminUsersQuery.class));
+        verify(auditRecorder).recordLocal(any(), any(), any());
+    }
+
+    @Test
+    void exportRejectsInvalidSort() throws Exception {
+        mockMvc.perform(get("/admin/users/export").param("sort", "password,asc").with(exporter()))
+                .andExpect(status().isBadRequest());
+        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class));
     }
 
     @Test

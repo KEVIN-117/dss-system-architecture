@@ -253,4 +253,101 @@ describe('Prediction BFF route', () => {
     );
     expect(getRes.status).toBe(202);
   });
+
+  describe('publication export (TBL-103.4)', () => {
+    const EXPORT = 'http://localhost:3006/api/prediction/v1/prediction-publications/export';
+    const context = { params: Promise.resolve({ path: ['v1', 'prediction-publications', 'export'] }) };
+
+    function csvUpstream() {
+      return new Response('\uFEFFEstudiante\r\nana\r\n', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="predicciones-20261130-1200.csv"',
+        },
+      });
+    }
+
+    it('requires prediction:export, not just reading, before calling Prediction Service', async () => {
+      authenticateRequest.mockResolvedValue(authentication);
+      requirePermissions.mockReturnValueOnce(NextResponse.json({ error: 'Forbidden' }, { status: 403 }) as never);
+      const upstream = vi.fn();
+      vi.stubGlobal('fetch', upstream);
+
+      const response = await GET(new Request(`${EXPORT}?program_ref=P01&cut_id=42`), context);
+
+      expect(response.status).toBe(403);
+      expect(requirePermissions).toHaveBeenCalledWith(authentication.value, ['prediction:export']);
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid query (missing cut, unknown sort field) with 400 before calling upstream', async () => {
+      process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+      authenticateRequest.mockResolvedValue(authentication);
+      const upstream = vi.fn();
+      vi.stubGlobal('fetch', upstream);
+
+      for (const query of ['program_ref=P01', 'program_ref=P01&cut_id=42&sort=password,asc', 'program_ref=P01&cut_id=42&predicted_class=a b']) {
+        const response = await GET(new Request(`${EXPORT}?${query}`), context);
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ code: 'INVALID_QUERY' });
+      }
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it('forwards the filters and order (not limit/offset) with the user token and streams the CSV through', async () => {
+      process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+      authenticateRequest.mockResolvedValue(authentication);
+      const upstream = vi.fn().mockResolvedValue(csvUpstream());
+      vi.stubGlobal('fetch', upstream);
+
+      const response = await GET(
+        new Request(`${EXPORT}?program_ref=P01&cut_id=42&sort=event_probability,desc&q=ana&predicted_class=POSITIVE_EVENT&result_program_ref=P01&limit=5&offset=10`),
+        context,
+      );
+
+      const [url, options] = upstream.mock.calls[0] as [URL, RequestInit];
+      expect(url.pathname).toBe('/v1/prediction-publications/export');
+      expect([...url.searchParams.entries()].sort()).toEqual([
+        ['cut_id', '42'], ['predicted_class', 'POSITIVE_EVENT'], ['program_ref', 'P01'], ['q', 'ana'],
+        ['result_program_ref', 'P01'], ['sort', 'event_probability,desc'],
+      ]);
+      expect(new Headers(options.headers).get('authorization')).toBe('Bearer verified-access-token');
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('text/csv; charset=utf-8');
+      expect(response.headers.get('content-disposition')).toBe('attachment; filename="predicciones-20261130-1200.csv"');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      // text() strips the BOM (WHATWG UTF-8 decode); compare the raw bytes streamed to the browser.
+      expect(Array.from(new Uint8Array(await response.arrayBuffer()))).toEqual(
+      Array.from(new TextEncoder().encode('\uFEFFEstudiante\r\nana\r\n')),
+    );
+    });
+
+    it.each([
+      [403, { code: 'INSUFFICIENT_SCOPE', detail: 'The account cannot export predictions.' }, 'Export forbidden'],
+      [422, { code: 'EXPORT_LIMIT_EXCEEDED', detail: 'La exportación supera el máximo de 10000 filas; aplica más filtros.' }, 'Export rejected'],
+    ])('maps an upstream %s to the usual error JSON', async (status, problem, error) => {
+      process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+      authenticateRequest.mockResolvedValue(authentication);
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...problem, status }), {
+        status, headers: { 'Content-Type': 'application/problem+json' },
+      })));
+
+      const response = await GET(new Request(`${EXPORT}?program_ref=P01&cut_id=42`), context);
+
+      expect(response.status).toBe(status);
+      expect(await response.json()).toEqual({ error, ...problem });
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    });
+
+    it('reports an upstream failure as a bad gateway', async () => {
+      process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+      authenticateRequest.mockResolvedValue(authentication);
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('boom', { status: 503 })));
+
+      const response = await GET(new Request(`${EXPORT}?program_ref=P01&cut_id=42`), context);
+
+      expect(response.status).toBe(502);
+    });
+  });
 });

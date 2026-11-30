@@ -12,6 +12,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import uatf.dss.authservice.TestcontainersConfiguration;
 import uatf.dss.authservice.application.port.in.AdminAuditPage;
+import uatf.dss.authservice.application.port.in.AdminAuditSortField;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.in.SetUserAcademicContextsCommand;
 import uatf.dss.authservice.application.port.in.SetUserAcademicContextsUseCase;
@@ -74,7 +76,7 @@ class AdminAuditLogIntegrationTest {
     }
 
     private static ListAdminAuditQuery all(int page, int size) {
-        return new ListAdminAuditQuery(null, null, null, null, null, null, null, page, size);
+        return new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of(), page, size);
     }
 
     private long count() {
@@ -141,9 +143,87 @@ class AdminAuditLogIntegrationTest {
                 .containsExactly("USER_DISABLED", "USER_CREATED");
     }
 
+    @Test
+    @DisplayName("Orders by each allowed field, keeps a stable id tie-break and pages with the right total")
+    void ordersByAllowedFieldsWithAStableTieBreak() {
+        Instant base = Instant.parse("2026-11-10T00:00:00Z");
+        repository.appendIndependently(entry(LUIS, "USER_CREATED", AuditTargetType.USER, "u-1", base, AuditOutcome.SUCCESS, null));
+        repository.appendIndependently(entry(ANA, "ROLE_CREATED", AuditTargetType.ROLE, "r-1", base.plusSeconds(60), AuditOutcome.FAILURE, null));
+        repository.appendIndependently(entry(ANA, "CLIENT_CREATED", AuditTargetType.CLIENT, "c-1", base.plusSeconds(120), AuditOutcome.SUCCESS, null));
+
+        assertThat(ordered(AdminAuditSortField.OCCURRED_AT, true)).extracting(AdminAuditEntry::targetId)
+                .containsExactly("u-1", "r-1", "c-1");
+        assertThat(ordered(AdminAuditSortField.OCCURRED_AT, false)).extracting(AdminAuditEntry::targetId)
+                .containsExactly("c-1", "r-1", "u-1");
+        assertThat(ordered(AdminAuditSortField.ACTION, true)).extracting(AdminAuditEntry::action)
+                .containsExactly("CLIENT_CREATED", "ROLE_CREATED", "USER_CREATED");
+        assertThat(ordered(AdminAuditSortField.ACTION, false)).extracting(AdminAuditEntry::action)
+                .containsExactly("USER_CREATED", "ROLE_CREATED", "CLIENT_CREATED");
+        assertThat(ordered(AdminAuditSortField.ACTOR, true)).extracting(e -> e.actor().username())
+                .containsExactly("ana.admin", "ana.admin", "luis.sec");
+        assertThat(ordered(AdminAuditSortField.OUTCOME, true)).extracting(AdminAuditEntry::outcome)
+                .containsExactly(AuditOutcome.FAILURE, AuditOutcome.SUCCESS, AuditOutcome.SUCCESS);
+
+        // Two entries share the actor "ana.admin": the tie falls back to id DESC.
+        assertThat(ordered(AdminAuditSortField.ACTOR, true).subList(0, 2)).extracting(e -> e.id().toString())
+                .isSortedAccordingTo(java.util.Comparator.reverseOrder());
+        AdminAuditPage secondPage = repository.search(new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null,
+                List.of(new SortOrder<>(AdminAuditSortField.ACTION, true)), 1, 2));
+        assertThat(secondPage.totalElements()).isEqualTo(3);
+        assertThat(secondPage.totalPages()).isEqualTo(2);
+        assertThat(secondPage.content()).extracting(AdminAuditEntry::action).containsExactly("USER_CREATED");
+    }
+
+    @Test
+    @DisplayName("q matches actor, action and target without caring about case; % and _ are literal")
+    void searchesTextAcrossActorActionAndTarget() {
+        Instant base = Instant.parse("2026-11-10T00:00:00Z");
+        repository.appendIndependently(entry(ANA, "USER_CREATED", AuditTargetType.USER, "u-100", base, AuditOutcome.SUCCESS, null));
+        repository.appendIndependently(entry(LUIS, "ROLE_CREATED", AuditTargetType.ROLE, "COORDINADOR", base.plusSeconds(60), AuditOutcome.SUCCESS, null));
+        repository.appendIndependently(entry(LUIS, "CLIENT_UPDATED", AuditTargetType.CLIENT, "app_100%", base.plusSeconds(120), AuditOutcome.SUCCESS, null));
+
+        assertThat(searchText("ANA")).extracting(AdminAuditEntry::targetId).containsExactly("u-100");
+        assertThat(searchText("kc-luis")).hasSize(2);
+        assertThat(searchText("role_cre")).extracting(AdminAuditEntry::targetId).containsExactly("COORDINADOR");
+        assertThat(searchText("coordin")).hasSize(1);
+        assertThat(searchText("100")).hasSize(2);
+        assertThat(searchText("_100%")).extracting(AdminAuditEntry::targetId).containsExactly("app_100%");
+        assertThat(searchText("%")).extracting(AdminAuditEntry::targetId).containsExactly("app_100%");
+        assertThat(searchText("u_100")).as("_ is not a wildcard: it would match u-100").isEmpty();
+        assertThat(searchText("no-existe")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("targetType accepts several values (IN) and combines with the other filters")
+    void filtersByManyTargetTypes() {
+        Instant base = Instant.parse("2026-11-10T00:00:00Z");
+        repository.appendIndependently(entry(ANA, "USER_CREATED", AuditTargetType.USER, "u-1", base, AuditOutcome.SUCCESS, null));
+        repository.appendIndependently(entry(ANA, "ROLE_CREATED", AuditTargetType.ROLE, "r-1", base.plusSeconds(60), AuditOutcome.SUCCESS, null));
+        repository.appendIndependently(entry(ANA, "CLIENT_CREATED", AuditTargetType.CLIENT, "c-1", base.plusSeconds(120), AuditOutcome.FAILURE, null));
+
+        List<AdminAuditEntry> found = repository.search(new ListAdminAuditQuery(null, null, null,
+                List.of(AuditTargetType.USER, AuditTargetType.CLIENT, AuditTargetType.USER), null, null, null, null,
+                List.of(), 0, 50)).content();
+        assertThat(found).extracting(AdminAuditEntry::targetId).containsExactly("c-1", "u-1");
+        assertThat(repository.search(new ListAdminAuditQuery(null, null, null, List.of(AuditTargetType.USER, AuditTargetType.CLIENT),
+                null, AuditOutcome.FAILURE, null, null, List.of(), 0, 50)).content())
+                .extracting(AdminAuditEntry::targetId).containsExactly("c-1");
+    }
+
+    private List<AdminAuditEntry> ordered(AdminAuditSortField field, boolean ascending) {
+        return repository.search(new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null,
+                List.of(new SortOrder<>(field, ascending)), 0, 50)).content();
+    }
+
+    private List<AdminAuditEntry> searchText(String q) {
+        return repository.search(new ListAdminAuditQuery(null, null, q, List.of(), null, null, null, null,
+                List.of(), 0, 50)).content();
+    }
+
     private List<AdminAuditEntry> search(String actor, String action, AuditTargetType type, String targetId,
                                          AuditOutcome outcome, Instant from, Instant to) {
-        return repository.search(new ListAdminAuditQuery(actor, action, type, targetId, outcome, from, to, 0, 50))
+        return repository.search(new ListAdminAuditQuery(actor, action, null, type == null ? List.of() : List.of(type), targetId, outcome, from, to,
+                List.of(), 0, 50))
                 .content();
     }
 

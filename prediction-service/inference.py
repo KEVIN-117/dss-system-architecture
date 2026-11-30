@@ -42,6 +42,8 @@ class Principal:
     academic_contexts: tuple[Mapping[str, Any], ...]
     #: Catalog permissions (``resource_access.dss-permissions.roles``), IAM-013.
     permissions: frozenset[str] = frozenset()
+    #: ``preferred_username`` of the token, only for audit trails (never used for authorization).
+    username: str | None = None
 
 
 class IdentityProvider(Protocol):

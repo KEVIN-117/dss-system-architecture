@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { IAM_OPERATIONS, matchIamOperation, validateIamQuery } from './iam-operations';
-import { AUDIT_LIST_POLICY } from './list-policies';
+import { AUDIT_LIST_POLICY, IAM_CLIENTS_LIST_POLICY } from './list-policies';
 
 const USER = '6acb7476-663d-4c94-b3bd-9e5ac6db7f31';
 
@@ -53,12 +53,12 @@ describe('IAM operation table (IAM-015)', () => {
   });
 
   it('accepts only declared, valid, single-valued query parameters', () => {
-    const clients = IAM_OPERATIONS.find((operation) => operation.method === 'GET' && operation.segments.join() === 'clients');
+    const deleteRole = IAM_OPERATIONS.find((operation) => operation.method === 'DELETE' && operation.segments[0] === 'roles' && operation.segments.length === 2);
     const roles = IAM_OPERATIONS.find((operation) => operation.method === 'GET' && operation.segments.join() === 'roles');
-    if (!clients || !roles) throw new Error('missing operations');
+    if (!deleteRole || !roles) throw new Error('missing operations');
 
-    expect(validateIamQuery(clients, new URLSearchParams('search=portal&size=200'))).not.toBeNull();
-    expect(validateIamQuery(clients, new URLSearchParams('size=201'))).toBeNull();
+    expect(validateIamQuery(deleteRole, new URLSearchParams('force=true'))).not.toBeNull();
+    expect(validateIamQuery(deleteRole, new URLSearchParams('force=maybe'))).toBeNull();
     expect(validateIamQuery(roles, new URLSearchParams(''))).not.toBeNull();
     expect(validateIamQuery(roles, new URLSearchParams('force=true'))).toBeNull();
   });
@@ -67,5 +67,18 @@ describe('IAM operation table (IAM-015)', () => {
     const audit = IAM_OPERATIONS.find((operation) => operation.segments[0] === 'audit');
     expect(audit?.list).toBe(AUDIT_LIST_POLICY);
     expect(audit?.query).toBeUndefined();
+  });
+
+  it('validates the clients list with its own list policy: forwarded sort, q sent upstream as search', () => {
+    const clients = IAM_OPERATIONS.find((operation) => operation.method === 'GET' && operation.segments.join() === 'clients');
+    expect(clients?.list).toBe(IAM_CLIENTS_LIST_POLICY);
+    expect(clients?.query).toBeUndefined();
+    expect(IAM_CLIENTS_LIST_POLICY).toMatchObject({
+      upstreamSort: 'forwarded',
+      maxSize: 200,
+      sortable: ['clientId', 'name', 'type', 'enabled'],
+      defaultSort: [{ field: 'clientId', direction: 'asc' }],
+      upstreamSearchParam: 'search',
+    });
   });
 });

@@ -82,8 +82,9 @@ class KeycloakIdentityProvider:
         contexts = profile.get("academicContexts")
         if not isinstance(contexts, list) or any(not isinstance(item, dict) for item in contexts):
             raise InferenceFailure("DATA_UNAVAILABLE", 503, "The identity profile has no valid academic scope.")
+        username = claims.get("preferred_username")
         return Principal(subject=subject, roles=frozenset(role_names), academic_contexts=tuple(contexts),
-                         permissions=permissions)
+                         permissions=permissions, username=username if isinstance(username, str) and username else None)
 
 
 def _client_roles(resource_access: Any, client_id: str) -> set[str]:

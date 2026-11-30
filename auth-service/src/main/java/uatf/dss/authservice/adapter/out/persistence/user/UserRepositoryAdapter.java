@@ -151,7 +151,9 @@ public class UserRepositoryAdapter implements UserRepository {
 
     @Override
     public uatf.dss.authservice.application.port.out.UserDirectorySearchResult searchDirectory(
-            String query, Boolean active, String role, Integer facultyId, String careerId, int page, int size) {
+            String query, Boolean active, String role, Integer facultyId, String careerId,
+            List<uatf.dss.authservice.application.port.in.SortOrder<uatf.dss.authservice.application.port.in.AdminUserSortField>> sort,
+            int page, int size) {
         // Users deleted in Keycloak (IAM-010) are kept anonymized for audit references, never listed.
         Specification<UserEntity> specification = (root, criteriaQuery, builder) -> builder.isNull(root.get("deletedAt"));
         if (query != null && !query.isBlank()) {
@@ -185,8 +187,30 @@ public class UserRepositoryAdapter implements UserRepository {
             });
         }
         Page<UserEntity> result = springDataRepository.findAll(specification,
-                PageRequest.of(page, size, Sort.by(Sort.Order.asc("username"), Sort.Order.asc("id"))));
+                PageRequest.of(page, size, directorySort(sort)));
         return new uatf.dss.authservice.application.port.out.UserDirectorySearchResult(
                 result.getContent().stream().map(mapper::toDomain).toList(), result.getTotalElements(), result.getTotalPages());
+    }
+
+    /**
+     * Builds the directory order from the allowlist enum only (never from request text): username ascending by
+     * default, with {@code id} ascending as the last tie-breaker so pages are stable.
+     */
+    static Sort directorySort(List<uatf.dss.authservice.application.port.in.SortOrder<uatf.dss.authservice.application.port.in.AdminUserSortField>> sort) {
+        List<Sort.Order> orders = new java.util.ArrayList<>();
+        for (var order : sort == null ? List.<uatf.dss.authservice.application.port.in.SortOrder<uatf.dss.authservice.application.port.in.AdminUserSortField>>of() : sort) {
+            Sort.Direction direction = order.ascending() ? Sort.Direction.ASC : Sort.Direction.DESC;
+            for (String property : switch (order.field()) {
+                case USERNAME -> List.of("username");
+                case NAME -> List.of("lastName", "firstName");
+                case EMAIL -> List.of("email");
+                case ACTIVE -> List.of("active");
+            }) {
+                orders.add(new Sort.Order(direction, property));
+            }
+        }
+        if (orders.isEmpty()) orders.add(Sort.Order.asc("username"));
+        orders.add(Sort.Order.asc("id"));
+        return Sort.by(orders);
     }
 }

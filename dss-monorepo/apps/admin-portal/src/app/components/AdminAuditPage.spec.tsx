@@ -2,12 +2,19 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ listAudit: vi.fn() }));
+const { useHasPermission } = vi.hoisted(() => ({ useHasPermission: vi.fn() }));
+const { downloadCsvExport } = vi.hoisted(() => ({ downloadCsvExport: vi.fn() }));
+vi.mock('@dss-monorepo/rbac', () => ({ useHasPermission }));
+vi.mock('../data-access/csv-export', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data-access/csv-export')>()),
+  downloadCsvExport,
+}));
 vi.mock('../data-access/iam-audit', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data-access/iam-audit')>()),
   ...api,
 }));
 
-import { auditDiff, auditQuery, type AuditEntry } from '../data-access/iam-audit';
+import { AUDIT_ACTIONS, auditDiff, auditExportUrl, auditQuery, type AuditEntry } from '../data-access/iam-audit';
 import { AdminAuditPage } from './AdminAuditPage';
 
 const entry = (overrides: Partial<AuditEntry> = {}): AuditEntry => ({
@@ -31,6 +38,8 @@ const page = (items: AuditEntry[], totalElements = items.length, number = 0) => 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useHasPermission.mockReturnValue(false);
+  downloadCsvExport.mockResolvedValue(undefined);
   api.listAudit.mockResolvedValue(page([
     entry(),
     entry({
@@ -144,5 +153,60 @@ describe('AdminAuditPage', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Auditoría no disponible');
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText('ana.admin')).toBeTruthy();
+  });
+
+  describe('CSV export (TBL-103.4)', () => {
+    it('is hidden without iam:audit:export', async () => {
+      render(<AdminAuditPage />);
+      await screen.findByText('Mostrando 1–20 de 45');
+
+      expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+      expect(useHasPermission).toHaveBeenCalledWith('iam:audit:export');
+    });
+
+    it('is shown with the permission and downloads with the applied filters, without page or size', async () => {
+      useHasPermission.mockReturnValue(true);
+      render(<AdminAuditPage />);
+      await screen.findByText('Mostrando 1–20 de 45');
+      fireEvent.change(screen.getByLabelText('Actor'), { target: { value: 'ana.admin' } });
+      fireEvent.change(screen.getByLabelText('Resultado'), { target: { value: 'FAILURE' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
+      await waitFor(() => expect(api.listAudit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ actor: 'ana.admin', outcome: 'FAILURE' }), 0, 20, expect.anything()));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+
+      await waitFor(() => expect(downloadCsvExport).toHaveBeenCalledTimes(1));
+      const [url, filename] = downloadCsvExport.mock.calls[0] as [string, string];
+      const parsed = new URL(url, 'http://portal');
+      expect(parsed.pathname).toBe('/api/admin/iam/audit/export');
+      expect(parsed.searchParams.get('actor')).toBe('ana.admin');
+      expect(parsed.searchParams.get('outcome')).toBe('FAILURE');
+      expect(parsed.searchParams.has('page')).toBe(false);
+      expect(parsed.searchParams.has('size')).toBe(false);
+      expect(filename).toBe('auditoria.csv');
+    });
+
+    it('shows the server message when the export is refused', async () => {
+      useHasPermission.mockReturnValue(true);
+      downloadCsvExport.mockRejectedValue(new Error('La exportación supera el máximo de 10000 filas; aplica más filtros.'));
+      render(<AdminAuditPage />);
+      await screen.findByText('Mostrando 1–20 de 45');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('aplica más filtros');
+    });
+
+    it('builds the export URL from the filters only and labels the two export actions', () => {
+      const url = auditExportUrl({ actor: ' ana ', targetType: 'ROLE', from: '2026-11-01' });
+      const params = new URL(url, 'http://portal').searchParams;
+      expect(params.get('actor')).toBe('ana');
+      expect(params.get('targetType')).toBe('ROLE');
+      expect(params.has('from')).toBe(true);
+      expect(params.has('page')).toBe(false);
+      expect(AUDIT_ACTIONS['USERS_EXPORTED']).toBe('Usuarios exportados');
+      expect(AUDIT_ACTIONS['AUDIT_EXPORTED']).toBe('Auditoría exportada');
+    });
   });
 });

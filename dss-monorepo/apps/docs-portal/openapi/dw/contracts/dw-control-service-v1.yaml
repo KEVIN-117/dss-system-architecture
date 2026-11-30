@@ -34,6 +34,12 @@ paths:
         - name: status
           in: query
           schema: { $ref: '#/components/schemas/ClosureStatus' }
+        - name: sort
+          in: query
+          style: form
+          explode: true
+          description: 'Orden `campo,asc|desc`; repetible (máximo 3, sin repetir campo). Un campo o dirección no permitidos responden 400. Campos: gestion, periodo, status, effectiveAt, updatedAt. Sin sort: gestion, periodo y closureId desc. Ordenar por gestion mantiene periodo como criterio secundario en el mismo sentido; effectiveAt nulo va al final en ambos sentidos; closureId desempata siempre.'
+          schema: { type: array, maxItems: 3, items: { type: string, pattern: '^(gestion|periodo|status|effectiveAt|updatedAt)(,(asc|desc))?$' } }
       responses:
         '200':
           description: Página de cierres.
@@ -104,12 +110,20 @@ paths:
       operationId: listAcademicClosureEvents
       summary: Consulta la bitácora del cierre
       x-required-permission: dw:closure:read
+      parameters:
+        - name: sort
+          in: query
+          style: form
+          explode: true
+          description: 'Orden `campo,asc|desc`; repetible (máximo 3, sin repetir campo). Un campo o dirección no permitidos responden 400. Campos: occurredAt, fromStatus, toStatus, actorSubject. Sin sort: occurredAt desc. fromStatus nulo (primer evento) va al final en ambos sentidos; eventId desempata siempre.'
+          schema: { type: array, maxItems: 3, items: { type: string, pattern: '^(occurredAt|fromStatus|toStatus|actorSubject)(,(asc|desc))?$' } }
       responses:
         '200':
           description: Eventos inmutables, del más reciente al más antiguo.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ClosureEventPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -201,6 +215,12 @@ paths:
         - name: closureId
           in: query
           schema: { type: integer, format: int64, minimum: 1 }
+        - name: sort
+          in: query
+          style: form
+          explode: true
+          description: 'Orden `campo,asc|desc`; repetible (máximo 3, sin repetir campo). Un campo o dirección no permitidos responden 400. Campos: requestedAt, startedAt, endedAt, status, executionKind, gestion, periodo. Sin sort: requestedAt desc. Las fechas y periodos nulos van al final en ambos sentidos; runId desempata siempre.'
+          schema: { type: array, maxItems: 3, items: { type: string, pattern: '^(requestedAt|startedAt|endedAt|status|executionKind|gestion|periodo)(,(asc|desc))?$' } }
       responses:
         '200':
           description: Página de ejecuciones.
@@ -307,6 +327,12 @@ paths:
         - name: scheduleId
           in: query
           schema: { type: integer, format: int64, minimum: 1 }
+        - name: sort
+          in: query
+          style: form
+          explode: true
+          description: 'Orden `campo,asc|desc`; repetible (máximo 3, sin repetir campo). Un campo o dirección no permitidos responden 400. Campos: requestedAt, startedAt, finishedAt, status, processCode, trigger. Sin sort: requestedAt desc. startedAt y finishedAt nulos van al final en ambos sentidos; el id del lanzamiento desempata siempre.'
+          schema: { type: array, maxItems: 3, items: { type: string, pattern: '^(requestedAt|startedAt|finishedAt|status|processCode|trigger)(,(asc|desc))?$' } }
       responses:
         '200':
           description: Página de lanzamientos.

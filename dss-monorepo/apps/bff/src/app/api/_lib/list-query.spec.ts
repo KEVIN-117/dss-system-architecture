@@ -77,6 +77,13 @@ describe('upstreamListParams', () => {
       'page=1&size=10&sort=name%2Casc&q=ana&status=OPEN',
     );
   });
+
+  it('sends the search under the name the service uses when it is not q', () => {
+    const params = upstreamListParams(query, { ...policy, upstreamSearchParam: 'search' });
+    expect(params.get('search')).toBe('ana');
+    expect(params.has('q')).toBe(false);
+    expect(upstreamListParams({ ...query, q: undefined }, { ...policy, upstreamSearchParam: 'search' }).has('search')).toBe(false);
+  });
 });
 
 describe('invalidQuery', () => {

@@ -8,7 +8,15 @@ import java.util.List;
  */
 public interface IamClientAdministrationUseCase {
 
-    List<IamClientViews.Client> listClients(String search, int page, int size);
+    /** Hard cap of clients read from the identity provider per list request. */
+    int MAX_LISTED_CLIENTS = 1000;
+
+    /**
+     * Keycloak cannot count clients, so the matching ones are read (up to {@link #MAX_LISTED_CLIENTS}), ordered and
+     * paged in memory. {@code sort} empty means {@code clientId} ascending; {@code clientId} always breaks ties.
+     */
+    PagedResult<IamClientViews.Client> listClients(String search, int page, int size,
+                                                   List<SortOrder<IamClientSortField>> sort);
 
     IamClientViews.Client getClient(String clientId);
 

@@ -30,7 +30,7 @@ public class AdminUserDirectoryService implements ListAdminUsersUseCase, GetAdmi
     @Override
     public AdminUserDirectoryPage execute(ListAdminUsersQuery query) {
         var users = userRepository.searchDirectory(
-                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.page(), query.size());
+                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.sort(), query.page(), query.size());
         List<UUID> ids = users.users().stream().map(User::id).toList();
         var rolesByUser = userRepository.findRoleNamesByUserIds(ids);
         var contextsByUser = contextRepository.findAllByUserIds(ids);
