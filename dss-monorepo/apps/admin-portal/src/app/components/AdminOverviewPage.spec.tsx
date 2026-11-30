@@ -54,11 +54,12 @@ function getDwCard(): HTMLElement {
 beforeEach(() => {
   vi.clearAllMocks();
   listAdminUsers.mockResolvedValue({
-    content: [],
+    items: [],
     page: 0,
     size: 1,
     totalElements: 12,
     totalPages: 12,
+    sort: [],
   });
   listOlapDatasources.mockResolvedValue([{}]);
   listOlapSchemas.mockResolvedValue([{}, {}]);

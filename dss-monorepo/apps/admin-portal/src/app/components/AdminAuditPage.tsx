@@ -68,7 +68,7 @@ export function AdminAuditPage() {
     setError(null);
     try {
       const result = await listAudit(filters, page, PAGE_SIZE, signal);
-      setEntries(result.content);
+      setEntries(result.items);
       setTotalElements(result.totalElements);
       setTotalPages(result.totalPages);
     } catch (cause) {

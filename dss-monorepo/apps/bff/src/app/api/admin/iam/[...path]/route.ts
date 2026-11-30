@@ -4,12 +4,14 @@ import {
   callAuthServiceIam,
   type IamHttpMethod,
 } from '@dss-monorepo/auth-connector';
+import { toPage, type SortSpec } from '@dss-monorepo/list-query';
 import { NextResponse } from 'next/server';
 
 import { BffConfigurationError, getBffAuthConfig } from '../../../../../lib/bff-config';
 import { withCors } from '../../../../../lib/cors';
 import { authenticateRequest, requirePermissions } from '../../../_lib/auth-guard';
 import { matchIamOperation, validateIamQuery } from '../../../_lib/iam-operations';
+import { isRawPage, readListQuery, upstreamListParams } from '../../../_lib/list-query';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -43,8 +45,17 @@ async function handle(request: Request, context: RouteContext, method: IamHttpMe
   const forbidden = requirePermissions(authentication.value, [operation.permission]);
   if (forbidden) return withCors(request, withNoStore(forbidden));
 
-  const query = validateIamQuery(operation, new URL(request.url).searchParams);
-  if (!query) return reply(request, 400, { error: 'Invalid IAM query parameters', code: 'INVALID_QUERY' });
+  let query: URLSearchParams | null;
+  let appliedSort: SortSpec[] | null = null;
+  if (operation.list) {
+    const parsed = readListQuery(request, operation.list);
+    if (!parsed.ok) return withCors(request, withNoStore(parsed.response));
+    query = upstreamListParams(parsed.query, operation.list);
+    appliedSort = parsed.query.sort;
+  } else {
+    query = validateIamQuery(operation, new URL(request.url).searchParams);
+    if (!query) return reply(request, 400, { error: 'Invalid IAM query parameters', code: 'INVALID_QUERY' });
+  }
 
   let body: unknown;
   if (operation.body) {
@@ -68,6 +79,10 @@ async function handle(request: Request, context: RouteContext, method: IamHttpMe
     );
     if (result.status === 204 || result.body === null) {
       return withCors(request, new NextResponse(null, { status: result.status === 200 ? 204 : result.status, headers: NO_STORE }));
+    }
+    if (appliedSort) {
+      if (!isRawPage(result.body)) return reply(request, 502, { error: 'Auth service is unavailable' });
+      return reply(request, result.status, toPage(result.body, appliedSort));
     }
     return reply(request, result.status, result.body);
   } catch (error) {

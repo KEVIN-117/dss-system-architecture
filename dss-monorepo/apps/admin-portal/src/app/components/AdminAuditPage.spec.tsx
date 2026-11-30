@@ -25,8 +25,8 @@ const entry = (overrides: Partial<AuditEntry> = {}): AuditEntry => ({
   ...overrides,
 });
 
-const page = (content: AuditEntry[], totalElements = content.length, number = 0) => ({
-  content, page: number, size: 20, totalElements, totalPages: Math.ceil(totalElements / 20),
+const page = (items: AuditEntry[], totalElements = items.length, number = 0) => ({
+  items, page: number, size: 20, totalElements, totalPages: Math.ceil(totalElements / 20), sort: [],
 });
 
 beforeEach(() => {

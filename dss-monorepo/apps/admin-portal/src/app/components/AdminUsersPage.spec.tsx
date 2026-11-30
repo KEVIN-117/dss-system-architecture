@@ -69,15 +69,16 @@ const catalog: AcademicCatalog = {
 };
 
 function pageResult(
-  content: AdminUserDirectoryEntry[] = [director],
+  items: AdminUserDirectoryEntry[] = [director],
   overrides: Partial<{ totalElements: number; totalPages: number }> = {},
 ) {
   return {
-    content,
+    items,
     page: 0,
     size: 20,
-    totalElements: content.length,
-    totalPages: content.length ? 1 : 0,
+    totalElements: items.length,
+    totalPages: items.length ? 1 : 0,
+    sort: [],
     ...overrides,
   };
 }

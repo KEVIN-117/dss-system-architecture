@@ -1,3 +1,5 @@
+import type { Page } from '@dss-monorepo/list-query';
+
 export type ClosureStatus = 'PENDIENTE' | 'CERRADO' | 'REABIERTO' | 'PROCESADO';
 
 export interface AcademicClosure {
@@ -27,13 +29,7 @@ export interface AcademicClosureEvent {
   occurredAt: string;
 }
 
-export interface Page<T> {
-  items: T[];
-  page: number;
-  size: number;
-  totalElements: number;
-  totalPages: number;
-}
+export type { Page };
 
 export interface ClosureFilters {
   gestion?: number;
