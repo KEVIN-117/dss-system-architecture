@@ -96,6 +96,28 @@ class FileSqlSink implements SqlSink {
 }
 
 export class SqlEmitter {
+  public static readonly REAL_LOOKUP_ORDER = [
+    'public.prs_pais_v2', 'public._bp_estados_civiles', 'public.prs_calificacion', 'public.prs_examen',
+    'academico.carreras_tipos', 'academico.sedes', 'academico.alumnos_estados', 'academico.docentes_tiempo',
+    'public.lugar_departamento', 'public.lugar_provincia', 'public.lugar_localidad',
+  ];
+
+  /** estado_civil del generador (1 soltero, 2 casado, 3 divorciado, 4 viudo) → id real de _bp_estados_civiles. */
+  public static readonly ESTADO_CIVIL_REAL: Record<number, number> = { 1: 1, 2: 4, 3: 9, 4: 7 };
+
+  /** INSERT por lotes de un catálogo real ('' = NULL, todo entre comillas: Postgres coacciona al tipo). */
+  public static realInsert(table: string, rows: Record<string, string>[]): string {
+    const cols = Object.keys(rows[0]);
+    const out: string[] = [];
+    for (let i = 0; i < rows.length; i += 500) {
+      const vals = rows.slice(i, i + 500)
+        .map((r) => '(' + cols.map((c) => (r[c] === '' ? 'NULL' : `'${r[c].replace(/'/g, "''")}'`)).join(', ') + ')')
+        .join(',\n  ');
+      out.push(`INSERT INTO ${table} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES\n  ${vals}\nON CONFLICT DO NOTHING;`);
+    }
+    return out.join('\n');
+  }
+
   /** id_sede del catálogo → academico.sedes.id_sede (código de una letra en Jachasun). */
   private static readonly SEDE_CODE: Record<number, string> = {
     1: 'C', 2: 'L', 3: 'S', 4: 'T', 5: 'N', 6: 'U', 7: 'V', 8: 'R',
@@ -197,6 +219,12 @@ END $$;`);
     lines.push('-- ----------------------------------------------------------------------------');
     lines.push('-- NIVEL 0: CATÁLOGOS RAÍZ INDEPENDIENTES');
     lines.push('-- ----------------------------------------------------------------------------');
+    // Catálogos institucionales reales (dump jachasun_real, solo columnas permitidas): van primero;
+    // los INSERT de respaldo de más abajo no pisan estas filas (ON CONFLICT DO NOTHING).
+    for (const table of SqlEmitter.REAL_LOOKUP_ORDER) {
+      const rows = academicGen.realCatalogs[table] ?? [];
+      if (rows.length > 0) lines.push(SqlEmitter.realInsert(table, rows));
+    }
     lines.push(`
 INSERT INTO public.prs_pais_v2 (id_pais, pais, estado)
 VALUES (27, 'BOLIVIA', 'A')
@@ -288,7 +316,6 @@ WHERE NOT EXISTS (
 INSERT INTO academico.docentes_tiempo (tiempo, descripcion)
 VALUES
   ('TC', 'TIEMPO COMPLETO'),
-  ('MT', 'MEDIO TIEMPO'),
   ('TH', 'TIEMPO HORARIO')
 ON CONFLICT (tiempo) DO NOTHING;
 `);
@@ -522,7 +549,7 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         `'${d.id_calificacion}'`,
         `'${d.tel_per}'`,
         `'${d.zona.replace(/'/g, "''")}'`,
-        d.estado_civil,
+        SqlEmitter.ESTADO_CIVIL_REAL[d.estado_civil] ?? d.estado_civil,
         `'${d.tdni}'`,
         `'${d.email.replace(/'/g, "''")}'`,
         `'${d.nacionalidad}'`,
@@ -797,7 +824,7 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         `'${n.estado}'`,
         `'${n.observacion.replace(/'/g, "''")}'`,
         n.nota_2da,
-        n.nota_ex_mesa ?? "NULL",
+        n.nota_ex_mesa,
         n.pparcial,
         n.sparcial,
         n.tparcial,

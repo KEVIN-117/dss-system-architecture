@@ -9,8 +9,28 @@ export class SchoolGenerator {
     { item: 'C', weight: 9.4 },
   ];
 
-  constructor(private schoolsCatalog: any) {
+  constructor(private schoolsCatalog: any, realColegios: Record<string, string>[] = []) {
     let currentId = 1;
+
+    // Colegios reales del dump (prs_colegios): solo instituciones, sin datos de personas.
+    if (realColegios.length > 0) {
+      for (const r of realColegios) {
+        const tipo = r.tipo === 'P' ? 'P' : r.tipo === 'C' ? 'C' : 'F';
+        this.schoolList.push({
+          id_colegio: Number(r.id_colegio),
+          colegio: r.colegio,
+          tipo,
+          turno: (r.turno || 'M').substring(0, 1) as any,
+          area: (r.area || 'U').substring(0, 1) as any,
+          cod_dep: Number(r.cod_dep),
+          cod_prov: Number(r.cod_prov),
+          cod_loc: Number(r.cod_loc),
+          cod_ue: r.cod_ue || undefined,
+          dependency: tipo === 'P' ? 'Particular' : tipo === 'C' ? 'Convenio' : 'Fiscal',
+        });
+      }
+      return;
+    }
 
     // 1. Cargar colegios icónicos de Potosí
     if (this.schoolsCatalog.iconic_potosi_schools) {

@@ -71,7 +71,7 @@ WITH post AS (
          count(*) AS cursados,
          count(*) FILTER (WHERE greatest(nota, nota_2da, nota_ex_mesa) >= 51) AS aprobados,
          count(*) FILTER (WHERE greatest(nota, nota_2da, nota_ex_mesa) > 0) AS con_nota,
-         count(*) FILTER (WHERE estado = 'X') AS abandonos,
+         count(*) FILTER (WHERE observacion LIKE 'REGLA_DSA:%') AS abandonos,
          round(avg(nullif(greatest(nota, nota_2da, nota_ex_mesa), 0)), 1) AS nota_media
   FROM academico.notas_planilla GROUP BY 1
 ), tit AS (

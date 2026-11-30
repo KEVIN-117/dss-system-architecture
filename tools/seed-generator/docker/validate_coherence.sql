@@ -53,7 +53,7 @@ ANALYZE coh_grupos;
 DO $$
 DECLARE
   p coh_params%ROWTYPE;
-  v bigint; v2 bigint; v3 bigint;
+  v bigint; v2 bigint; v3 bigint; v3_num numeric; v4_num numeric;
   r numeric; r2 numeric;
   total_notas bigint;
   strict_dist text;
@@ -249,8 +249,7 @@ BEGIN
   -- Rendimiento global (real ~51 %, 47-57 % por gestión) y notas en cero (real ~20 %).
   SELECT round(100.0 * count(*) FILTER (WHERE nota_final >= 51) / nullif(count(*), 0), 1),
          round(100.0 * count(*) FILTER (WHERE nota_final = 0) / nullif(count(*), 0), 1) INTO r, r2 FROM coh_notas;
-  PERFORM pg_temp.chk('aprobación global (% de cursados; real 51, banda 45-60)', r::text, r BETWEEN 45 AND 60, 'WARN');
-  PERFORM pg_temp.chk('aprobación global (% de cursados; real 51, banda 48-55)', r::text, r BETWEEN 48 AND 55, 'WARN');
+    PERFORM pg_temp.chk('aprobación global (GREATEST(nota, nota_2da, nota_ex_mesa) >= 51; banda 45-52)', r::text, r BETWEEN 45 AND 52, 'WARN');
   PERFORM pg_temp.chk('notas con nota final 0 (%; real ~20, banda 15-25)', r2::text, r2 BETWEEN 15 AND 25, 'WARN');
 
   -- Histograma de nota (real: 0:20 1-10:5.7 11-20:5.8 21-30:6.7 31-40:10.7 41-50:9.0 51-60:25.8 61-70:9.9 71-80:4.4 81-90:1.5 91-100:0.3).
@@ -262,8 +261,48 @@ BEGIN
   FROM ref LEFT JOIN h USING (b);
   PERFORM pg_temp.chk('histograma de notas: distancia L1 vs real (puntos %, banda <= 15)', r::text, r <= 15, 'WARN');
 
-  SELECT round(100.0 * count(*) FILTER (WHERE nota_ex_mesa IS NULL) / count(*), 1) INTO r FROM academico.notas_planilla;
-  PERFORM pg_temp.chk('nota_ex_mesa NULL (%; real ~7, banda 4-10)', r::text, r BETWEEN 4 AND 10, 'WARN');
+  -- Contraste entre carreras y materias (dificultad por carrera/materia): dispersión visible.
+  SELECT percentile_cont(0.1) WITHIN GROUP (ORDER BY pct), percentile_cont(0.9) WITHIN GROUP (ORDER BY pct), min(pct), max(pct) INTO r, r2, v3_num, v4_num FROM (
+    SELECT 100.0 * count(*) FILTER (WHERE nota_final >= 51) / count(*) AS pct FROM coh_notas GROUP BY id_programa_alumno HAVING count(*) >= 500) t;
+  PERFORM pg_temp.chk('aprobación por carrera: p10 / p90 / mín / máx (objetivo 30-65 %; dispersión p90-p10 >= 10)',
+    round(r, 1) || ' / ' || round(r2, 1) || ' / ' || round(v3_num, 1) || ' / ' || round(v4_num, 1), (r2 - r) >= 10);
+  PERFORM pg_temp.chk('aprobación por carrera dentro de 25-70 % (mín / máx)', round(v3_num, 1) || ' / ' || round(v4_num, 1), v3_num >= 25 AND v4_num <= 70, 'WARN');
+  SELECT percentile_cont(0.1) WITHIN GROUP (ORDER BY pct), percentile_cont(0.9) WITHIN GROUP (ORDER BY pct) INTO r, r2 FROM (
+    SELECT 100.0 * count(*) FILTER (WHERE nota_final >= 51) / count(*) AS pct FROM coh_notas GROUP BY id_materia HAVING count(*) >= 300) t;
+  PERFORM pg_temp.chk('aprobación por materia: p10 / p90 (dispersión p90-p10 >= 15)', round(r, 1) || ' / ' || round(r2, 1), (r2 - r) >= 15, 'WARN');
+
+  -- Nombres de materias: sin el marcador genérico "NIVEL n ASIGNATURA m"; Tecnologías Emergentes en SIS.
+  SELECT count(*) INTO v FROM academico.pln_materias WHERE materia ~ 'NIVEL [0-9]+ ASIGNATURA [0-9]+';
+  PERFORM pg_temp.chk('materias con nombre genérico "NIVEL n ASIGNATURA m"', v::text, v = 0);
+  SELECT count(*), coalesce(min(m.ciclo), 0) INTO v, v2 FROM academico.pln_materias m
+  WHERE m.id_programa = 'SIS' AND upper(m.materia) LIKE 'TECNOLOG%EMERGENTES%';
+  PERFORM pg_temp.chk('SIS tiene la materia TECNOLOGÍAS EMERGENTES (cantidad / ciclo; ciclo 8-10)', v || ' / ' || v2, v = 1 AND v2 BETWEEN 8 AND 10);
+  SELECT count(*) INTO v FROM coh_notas c JOIN academico.pln_materias m ON m.id_materia = c.id_materia
+  WHERE m.id_programa = 'SIS' AND upper(m.materia) LIKE 'TECNOLOG%EMERGENTES%';
+  PERFORM pg_temp.chk('cursados de TECNOLOGÍAS EMERGENTES', v::text, v > 0);
+  SELECT count(DISTINCT c.id_gestion) INTO v FROM coh_notas c JOIN academico.pln_materias m ON m.id_materia = c.id_materia
+  WHERE m.id_programa = 'SIS' AND upper(m.materia) LIKE 'TECNOLOG%EMERGENTES%' AND c.id_gestion BETWEEN greatest(p.y0, 2007) AND p.y1;
+  PERFORM pg_temp.chk('gestiones (desde 2007) con cursados de TECNOLOGÍAS EMERGENTES', v::text || ' de ' || (p.y1 - greatest(p.y0, 2007) + 1), v = p.y1 - greatest(p.y0, 2007) + 1, 'WARN');
+  SELECT count(*) INTO v FROM (
+    SELECT c.id_gestion, c.id_periodo FROM coh_notas c JOIN academico.pln_materias m ON m.id_materia = c.id_materia
+    WHERE m.id_programa = 'SIS' AND upper(m.materia) LIKE 'TECNOLOG%EMERGENTES%' GROUP BY 1, 2 HAVING count(DISTINCT c.grupo) > 1) t;
+  PERFORM pg_temp.chk('periodos de TECNOLOGÍAS EMERGENTES con más de un grupo', v::text, v > 0, 'WARN');
+  SELECT round(100.0 * count(*) FILTER (WHERE nota_final < 51) / nullif(count(*), 0), 1) INTO r FROM coh_notas c JOIN academico.pln_materias m ON m.id_materia = c.id_materia
+  WHERE m.id_programa = 'SIS' AND upper(m.materia) LIKE 'TECNOLOG%EMERGENTES%';
+  PERFORM pg_temp.chk('TECNOLOGÍAS EMERGENTES: % reprobado (visible: >= 25)', coalesce(r::text, '0'), coalesce(r, 0) >= 25);
+
+  -- estado: código observado en la OLTP real (~99 % A), sin relación con aprobación o abandono.
+  SELECT round(100.0 * count(*) FILTER (WHERE estado = 'A') / count(*), 2) INTO r FROM academico.notas_planilla;
+  PERFORM pg_temp.chk('notas_planilla.estado = A (%; real 98.4-98.5 en 2005-2022)', r::text, r BETWEEN 97 AND 100);
+  SELECT count(*) INTO v FROM academico.notas_planilla WHERE estado = 'A' AND greatest(nota, nota_2da, nota_ex_mesa) < 51;
+  PERFORM pg_temp.info('filas estado = A con nota final < 51 (esperado: muchas)', v::text);
+  -- nota_ex_mesa: igual que la OLTP real 2005-2022 (100 % en 0; casi nunca > 0 y solo para quien no aprobó antes).
+  SELECT round(100.0 * count(*) FILTER (WHERE nota_ex_mesa = 0) / count(*), 2), count(*) FILTER (WHERE nota_ex_mesa IS NULL) INTO r, v FROM academico.notas_planilla;
+  PERFORM pg_temp.chk('nota_ex_mesa = 0 (%; real 100 en 2005-2022, banda >= 99)', r::text, r >= 99);
+  PERFORM pg_temp.chk('nota_ex_mesa NULL (real 0 en 2005-2022)', v::text, v = 0);
+  SELECT count(*) INTO v FROM academico.notas_planilla
+  WHERE nota_ex_mesa > 0 AND (nota >= 51 OR nota_2da >= 51 OR nota < 31);
+  PERFORM pg_temp.chk('nota_ex_mesa > 0 incoherente (con nota >= 51, 2.ª instancia aprobada o nota < 31)', v::text, v = 0);
 
   -- Verano (periodo 3): real ~5 % de filas semestrales y ~3 % de anuales; dct cubre esos grupos.
   SELECT round(100.0 * count(*) FILTER (WHERE c.id_periodo = 3 AND pr.tipo = 'S') / nullif(count(*) FILTER (WHERE pr.tipo = 'S'), 0), 1),

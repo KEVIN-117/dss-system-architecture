@@ -28,7 +28,7 @@ import {
  * año de línea base; el segundo ingreso suma 30 %). Con medium = 7000 la línea
  * base 2005-2009 admite ~5.800 estudiantes/año en las 86 carreras (ver README).
  */
-const DEFAULT_COHORT_SIZE: Record<string, number> = { test: 150, medium: 6100, full: 1500 };
+const DEFAULT_COHORT_SIZE: Record<string, number> = { test: 150, medium: 6300, full: 1500 };
 
 /** Tablas de hechos/maestros que el seed puebla; deben estar vacías si no se usa --clean. */
 const NON_EMPTY_GUARD_TABLES = [
@@ -107,8 +107,8 @@ program
       console.log(pc.blue('\n[2/5] Inicializando generador determinista...'));
       initializeFaker(seed);
       const demoGen = new DemographicGenerator(catalogs.demographic, catalogs.geographic);
-      const schoolGen = new SchoolGenerator(catalogs.schools);
-      const academicGen = new AcademicGenerator(catalogs.facultiesAndCareers, catalogs.studyPlansAndCourses, profile, simOptions);
+      const schoolGen = new SchoolGenerator(catalogs.schools, catalogs.real['public.prs_colegios'] ?? []);
+      const academicGen = new AcademicGenerator(catalogs.facultiesAndCareers, catalogs.studyPlansAndCourses, profile, simOptions, catalogs.real);
       console.log(pc.green(`      ✓ Estructura académica: ${academicGen.faculties.length} facultades, ${academicGen.programs.length} carreras, ${academicGen.allCourses.length} asignaturas.`));
       console.log(pc.gray(`      • Grupos: cupo ${simOptions.groupCapacity}, ≤ ${simOptions.maxGroupsPerTeacher} grupos/docente, cursados cruzados ${(simOptions.crossProgramRate * 100).toFixed(1)} %`));
       console.log(pc.green(`      ✓ Unidades educativas: ${schoolGen.getAllSchools().length} colegios registrados.`));

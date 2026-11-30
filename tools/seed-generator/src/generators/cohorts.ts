@@ -100,7 +100,14 @@ interface StudentTracking {
 
 interface GradeResult {
   p1: number; p2: number; p3: number; p4: number;
-  finalGrade: number; nota2da: number; estado: 'A' | 'R' | 'X'; observacion: string;
+  finalGrade: number; nota2da: number;
+  /** Examen de mesa (NULL si no lo rindió). */
+  notaMesa: number | null;
+  /** Resultado de la materia (nota final >= 51 en cualquier instancia). */
+  aprobado: boolean;
+  /** Abandono según la regla DSA (menos de 2 parciales): bandera interna, NO se emite en `estado`. */
+  abandono: boolean;
+  observacion: string;
 }
 
 interface Modality {
@@ -200,6 +207,10 @@ const SUMMER_RATE_ANNUAL = 0.12;
 const ZERO_BASE = 0.115;
 const ZERO_EARLY = 0.07;
 const ZERO_FIRST = 0.04;
+/** Fracción de reprobados (nota 31-50 sin 2.ª instancia) con examen de mesa > 0 (OLTP real: ~0,1 % antes de 2005, ~0 desde 2005; el resto es 0, nunca NULL). */
+const MESA_RATE = 0.004;
+/** Fracción de filas con `estado` distinto de 'A' (OLTP real 2005-2022: ~1,5 % 'h', independiente del resultado). */
+const ESTADO_OTRO_RATE = 0.015;
 const PASS_INTERCEPT = -0.3;
 const RESCUE_RATE = 0.42;
 
@@ -583,7 +594,7 @@ export class LongitudinalCohortSimulator {
    * niveles y primer intento), pico en 51-60 y cola de aprobados; una fracción
    * de los reprobados con nota >= 31 aprueba en 2.ª instancia (nota_2da >= 51).
    */
-  private gradeCourse(st: StudentTracking, attemptNo: number): GradeResult {
+  private gradeCourse(st: StudentTracking, attemptNo: number, idMateria: number): GradeResult {
     const f = this.factors;
     const pz = clamp(
       ZERO_BASE + (st.currentLevel <= 2 ? ZERO_EARLY : 0) + (attemptNo === 1 ? ZERO_FIRST : 0)
@@ -591,25 +602,31 @@ export class LongitudinalCohortSimulator {
       0.01, 0.6
     );
     if (chance(pz)) {
-      return { p1: 0, p2: 0, p3: 0, p4: 0, finalGrade: 0, nota2da: 0, estado: 'R', observacion: 'No se presentó' };
+      return { p1: 0, p2: 0, p3: 0, p4: 0, finalGrade: 0, nota2da: 0, notaMesa: null, aprobado: false, abandono: false, observacion: 'No se presentó' };
     }
-    const pPass = sigmoid(PASS_INTERCEPT + 1.1 * st.ability + f.performanceShift * 1.6 - 0.12 * (attemptNo - 1));
+    const pPass = sigmoid(PASS_INTERCEPT + 1.1 * st.ability + f.performanceShift * 1.6 - 0.12 * (attemptNo - 1) + this.academicGen.difficultyOf(idMateria));
     const [lo, hi] = sampleWeighted(chance(pPass) ? PASS_BINS : FAIL_BINS);
     const grade = randomInt(lo, hi);
     const around = () => clamp(grade + randomInt(-7, 7), 0, 100);
     let nota2da = 0;
-    let estado: 'A' | 'R' = grade >= 51 ? 'A' : 'R';
-    if (estado === 'R' && grade >= 31) {
+    let notaMesa: number | null = null;
+    let aprobado = grade >= 51;
+    if (!aprobado && grade >= 31) {
       if (chance(clamp(RESCUE_RATE + 0.05 * st.ability, 0.2, 0.7))) {
         nota2da = randomInt(51, 60);
-        estado = 'A';
+        aprobado = true;
       } else {
         nota2da = randomInt(20, 48);
+        // Examen de mesa: pocos reprobados lo rinden (en la OLTP real casi no hay filas con mesa > 0).
+        if (chance(MESA_RATE)) {
+          notaMesa = chance(0.4) ? randomInt(51, 60) : randomInt(30, 50);
+          aprobado = notaMesa >= 51;
+        }
       }
     }
     return {
-      p1: around(), p2: around(), p3: around(), p4: around(), finalGrade: grade, nota2da, estado,
-      observacion: estado === 'A' ? 'Aprobado regular' : 'Reprobado',
+      p1: around(), p2: around(), p3: around(), p4: around(), finalGrade: grade, nota2da, notaMesa, aprobado, abandono: false,
+      observacion: aprobado ? 'Aprobado regular' : 'Reprobado',
     };
   }
 
@@ -642,12 +659,12 @@ export class LongitudinalCohortSimulator {
         const attemptNo = (st.attempts.get(course.id_materia) ?? 0) + 1;
         st.attempts.set(course.id_materia, attemptNo);
         summary.cursados++;
-        const grade = this.gradeCourse(st, attemptNo);
+        const grade = this.gradeCourse(st, attemptNo, course.id_materia);
         this.pushCoursework(
           st, course.id_materia, gestion, 3, progId, matriculaId,
           `${gestion}-01-${randomInt(8, 20).toString().padStart(2, '0')} 09:00:00`, `${gestion}-02-20 18:00:00`, grade
         );
-        if (grade.estado === 'A') {
+        if (grade.aprobado) {
           st.approvedCourses.add(course.id_materia);
           st.pending.delete(course.id_materia);
           summary.aprobados++;
@@ -766,7 +783,7 @@ export class LongitudinalCohortSimulator {
           const hasFirstPartial = chance(0.4);
           const pparcial = hasFirstPartial ? randomInt(10, 45) : 0;
           this.pushCoursework(st, course.id_materia, gestion, periodo, progId, matriculaId, programmedAt, closeDate(st.regime), {
-            p1: pparcial, p2: 0, p3: 0, p4: 0, finalGrade: 0, nota2da: 0, estado: 'X',
+            p1: pparcial, p2: 0, p3: 0, p4: 0, finalGrade: 0, nota2da: 0, notaMesa: null, aprobado: false, abandono: true,
             observacion: 'REGLA_DSA:abandono_menos_de_dos_parciales',
           });
           summary.abandonos++;
@@ -774,10 +791,10 @@ export class LongitudinalCohortSimulator {
         }
 
         const attemptNo = isCross ? 1 : (st.attempts.get(course.id_materia) ?? 1);
-        const grade = this.gradeCourse(st, attemptNo);
+        const grade = this.gradeCourse(st, attemptNo, course.id_materia);
 
         this.pushCoursework(st, course.id_materia, gestion, periodo, progId, matriculaId, programmedAt, closeDate(st.regime), grade);
-        const estado = grade.estado;
+        const estado = grade.aprobado ? 'A' : 'R';
 
         if (estado === 'A') {
           if (!isCross) {
@@ -895,7 +912,7 @@ export class LongitudinalCohortSimulator {
     g: GradeResult
   ): void {
     if (!this.recording) return;
-    const isDropout = g.estado === 'X';
+    const isDropout = g.abandono;
     const pr: EntityProgramacion = {
       id: progId,
       id_alumno: st.alumno.id_alumno,
@@ -925,10 +942,12 @@ export class LongitudinalCohortSimulator {
       grupo: 1,
       nota: g.finalGrade,
       ult_usuario: 'acta_system',
-      estado: g.estado,
+      // En la OLTP real `estado` no indica aprobación: ~99 % 'A' y ~1 % otro código ('h').
+      estado: chance(ESTADO_OTRO_RATE) ? 'h' : 'A',
+      abandono: g.abandono,
       observacion: g.observacion,
       nota_2da: g.nota2da,
-      nota_ex_mesa: chance(0.07) ? null : 0,
+      nota_ex_mesa: g.notaMesa ?? 0,
       pparcial: g.p1,
       sparcial: g.p2,
       tparcial: g.p3,

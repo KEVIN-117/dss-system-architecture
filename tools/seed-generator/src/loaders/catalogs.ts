@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadRealCatalogs, type RealCatalogs } from './real-catalogs.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,6 +13,8 @@ export interface LoadedCatalogs {
   demographic: any;
   schools: any;
   lookups: any;
+  /** Catálogos institucionales del dump (vacío si no existe `real/`). */
+  real: RealCatalogs;
 }
 
 let cachedCatalogs: LoadedCatalogs | null = null;
@@ -77,6 +80,7 @@ export function loadAllCatalogs(customDir?: string): LoadedCatalogs {
     demographic: loadJson('demographic_names_surnames.json'),
     schools: loadJson('schools_catalog.json'),
     lookups: loadJson('lookup_reference_codes.json'),
+    real: loadRealCatalogs(catalogDir),
   };
 
   return cachedCatalogs;

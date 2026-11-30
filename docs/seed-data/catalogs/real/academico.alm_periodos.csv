@@ -1,0 +1,7 @@
+id_periodo,descripcion,id_periodo_relacion
+1,PRIMERO,1
+2,SEGUNDO,2
+3,VERANO,3
+4,EXAMEN DE MESA,1
+5,EXAMEN DE MESA,2
+6,INVIERNO,6

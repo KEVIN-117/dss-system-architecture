@@ -121,8 +121,8 @@ describe('Suite de Pruebas Unitarias y de Integración — DATA-001', () => {
     const sim = new LongitudinalCohortSimulator(demo, school, academic, catalogs.lookups);
     const res = sim.simulate(60, 2018, 2024);
 
-    // Alumnos con abandono ('X')
-    const dropouts = res.notasPlanilla.filter((n) => n.estado === 'X');
+    // Cursados con abandono (bandera interna; `estado` no codifica abandono)
+    const dropouts = res.notasPlanilla.filter((n) => n.abandono);
     assert.ok(dropouts.length > 0, 'Debe haber registros de abandono/deserción para alimentar PRED-002');
 
     // Comprobar que en los abandonos, sparcial es 0 (menos de 2 parciales según regla DSA)
@@ -208,8 +208,8 @@ describe('Suite de Pruebas Unitarias y de Integración — DATA-001', () => {
   function simulateMedium(seed: number, cohort: number, y0: number, y1: number, options: Record<string, number> = {}) {
     initializeFaker(seed);
     const demo = new DemographicGenerator(catalogs.demographic, catalogs.geographic);
-    const school = new SchoolGenerator(catalogs.schools);
-    const academic = new AcademicGenerator(catalogs.facultiesAndCareers, catalogs.studyPlansAndCourses, 'medium', options);
+    const school = new SchoolGenerator(catalogs.schools, catalogs.real['public.prs_colegios'] ?? []);
+    const academic = new AcademicGenerator(catalogs.facultiesAndCareers, catalogs.studyPlansAndCourses, 'medium', options, catalogs.real);
     const sim = new LongitudinalCohortSimulator(demo, school, academic, catalogs.lookups, InstitutionalScenario.parse('decline-growth'));
     const res = sim.simulate(cohort, y0, y1);
     const owner = new Map(academic.allCourses.map((c) => [c.id_materia, c.id_programa]));
@@ -331,8 +331,8 @@ describe('Suite de Pruebas Unitarias y de Integración — DATA-001', () => {
   function simulateWarm(seed: number, cohort: number, y0: number, y1: number, warmup: number) {
     initializeFaker(seed);
     const demo = new DemographicGenerator(catalogs.demographic, catalogs.geographic);
-    const school = new SchoolGenerator(catalogs.schools);
-    const academic = new AcademicGenerator(catalogs.facultiesAndCareers, catalogs.studyPlansAndCourses, 'medium', { unassignedGroupRate: 0 });
+    const school = new SchoolGenerator(catalogs.schools, catalogs.real['public.prs_colegios'] ?? []);
+    const academic = new AcademicGenerator(catalogs.facultiesAndCareers, catalogs.studyPlansAndCourses, 'medium', { unassignedGroupRate: 0 }, catalogs.real);
     const sim = new LongitudinalCohortSimulator(demo, school, academic, catalogs.lookups, InstitutionalScenario.parse('decline-growth'));
     const res = sim.simulate(cohort, y0, y1, warmup);
     return { res, academic };
@@ -385,5 +385,88 @@ describe('Suite de Pruebas Unitarias y de Integración — DATA-001', () => {
     assert.ok(order.indexOf('academico.pln_materias') < order.indexOf('academico.dct_asignaciones'));
     assert.ok(order.indexOf('academico.alumnos') < order.indexOf('academico.notas_planilla'));
     assert.ok(order.indexOf('public.uatf_datos') < order.indexOf('academico.alumnos'));
+  });
+
+  // ---------------------------------------------------------------------------
+  // Catálogos reales del dump (solo institucionales), nombres de materias, dificultad, estado y mesa
+  // ---------------------------------------------------------------------------
+  it('18. Catálogos reales: solo tablas y columnas institucionales (nada de personas)', () => {
+    const dir = path.join(catalogDir, 'real');
+    const allow = JSON.parse(fs.readFileSync(path.join(dir, '_allowlist.json'), 'utf-8'));
+    const forbiddenTables = /(^|[.])(alumnos|postulantes|uatf_datos|docentes|notas_planilla|alm_programaciones|matriculas|dct_asignaciones|graduados|cajas_transacciones|valores_transacciones|personas|usuarios)$/;
+    const personalColumn = /(director|decano|dire[cc]ion|email|mail|telefono|fax|casilla|clave|password|hash|token|nro_dip|^ci$|id_ra|nombres|paterno|materno|escudo|imagen|firma|foto|usuario|ult_usuario|_id_usuario|web)/i;
+    for (const [table, spec] of Object.entries<any>(allow)) {
+      if (table.startsWith('_')) continue;
+      assert.ok(!forbiddenTables.test(table), `Tabla prohibida en la allowlist: ${table}`);
+      for (const col of spec.columns) assert.ok(!personalColumn.test(col), `Columna personal en la allowlist: ${table}.${col}`);
+    }
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.csv'));
+    assert.ok(files.length >= 10, 'Deben existir los catálogos extraídos');
+    for (const f of files) {
+      const table = f.slice(0, -4);
+      assert.ok(allow[table], `CSV sin entrada en la allowlist: ${f}`);
+      const header = fs.readFileSync(path.join(dir, f), 'utf-8').split(String.fromCharCode(10))[0].trim().split(',');
+      assert.deepEqual(header, allow[table].columns, `Columnas distintas de la allowlist en ${f}`);
+    }
+  });
+
+  it('19. Nombres de materias reales (sin "NIVEL n ASIGNATURA m") y Tecnologías Emergentes en SIS', () => {
+    const { academic } = simulateMedium(795, 200, 2010, 2010);
+    assert.ok(academic.allCourses.every((c) => !/NIVEL [0-9]+ ASIGNATURA [0-9]+/.test(c.materia)), 'No debe haber nombres genéricos');
+    const te = academic.allCourses.filter((c) => c.id_programa === 'SIS' && /EMERGENTES/i.test(c.materia));
+    assert.equal(te.length, 1);
+    assert.ok(te[0].ciclo >= 8 && te[0].ciclo <= 10, `Ciclo de TE: ${te[0].ciclo}`);
+    // Programas con materias en el dump usan sus nombres reales (p. ej. Ing. Informática).
+    const inf = academic.allCourses.filter((c) => c.id_programa === 'INF').map((c) => c.materia);
+    assert.ok(inf.some((n) => /PROGRAMACION/.test(n)), 'INF debe tener nombres reales del dump');
+    // Los programas sin materias en el dump se declaran (nombres plausibles por área).
+    assert.ok(academic.plausibleNamedPrograms.length > 0 && academic.plausibleNamedPrograms.length < 40);
+  });
+
+  it('20. Dificultad determinista por carrera y materia; TE es materia difícil', () => {
+    const a = simulateMedium(796, 100, 2010, 2010).academic;
+    const b = simulateMedium(796, 100, 2010, 2010).academic;
+    const c = simulateMedium(797, 100, 2010, 2010).academic;
+    const diff = (g: typeof a) => g.allCourses.map((x) => g.difficultyOf(x.id_materia));
+    assert.deepEqual(diff(a), diff(b), 'Misma semilla => misma dificultad');
+    assert.notDeepEqual(diff(a), diff(c), 'Otra semilla => otra dificultad');
+    const mean = (v: number[]) => v.reduce((x, y) => x + y, 0) / v.length;
+    const byProgram = new Map<string, number[]>();
+    for (const x of a.allCourses) byProgram.set(x.id_programa, [...(byProgram.get(x.id_programa) ?? []), a.difficultyOf(x.id_materia)]);
+    const means = [...byProgram.values()].map(mean);
+    assert.ok(Math.max(...means) - Math.min(...means) > 1, 'Dispersión entre carreras');
+    const level1 = a.allCourses.filter((x) => x.ciclo === 1).map((x) => a.difficultyOf(x.id_materia));
+    const upper = a.allCourses.filter((x) => x.ciclo > 3).map((x) => a.difficultyOf(x.id_materia));
+    assert.ok(mean(level1) < mean(upper), 'Ciclo 1 más difícil');
+  });
+
+  it('21. Contraste de aprobación por carrera, estado casi siempre A y examen de mesa coherente', () => {
+    const { res, academic } = simulateMedium(798, 4000, 2010, 2013);
+    const progOf = new Map(res.alumnos.map((al) => [al.id_alumno, al.id_programa]));
+    const perProgram = new Map<string, [number, number]>();
+    for (const n of res.notasPlanilla) {
+      const k = progOf.get(n.id_alumno)!;
+      const e = perProgram.get(k) ?? [0, 0];
+      e[0]++;
+      if (Math.max(n.nota, n.nota_2da, n.nota_ex_mesa ?? 0) >= 51) e[1]++;
+      perProgram.set(k, e);
+    }
+    const rates = [...perProgram.values()].filter(([t]) => t >= 400).map(([t, ok]) => (100 * ok) / t).sort((x, y) => x - y);
+    assert.ok(rates.length >= 20);
+    const p10 = rates[Math.floor(0.1 * (rates.length - 1))];
+    const p90 = rates[Math.floor(0.9 * (rates.length - 1))];
+    assert.ok(p90 - p10 >= 10, `Dispersión por carrera p10 ${p10.toFixed(1)} p90 ${p90.toFixed(1)}`);
+    const aShare = res.notasPlanilla.filter((n) => n.estado === 'A').length / res.notasPlanilla.length;
+    assert.ok(aShare >= 0.97, `estado A ${aShare}`);
+    assert.ok(res.notasPlanilla.some((n) => n.estado === 'A' && n.nota < 51), "'A' no significa aprobado");
+    // Como la OLTP real 2005-2022: nota_ex_mesa = 0 en ~100 % de las filas; > 0 es rarísimo y coherente.
+    assert.ok(res.notasPlanilla.every((n) => n.nota_ex_mesa !== null && n.nota_ex_mesa !== undefined));
+    assert.ok(res.notasPlanilla.filter((n) => n.nota_ex_mesa === 0).length > 0.99 * res.notasPlanilla.length);
+    const mesa = res.notasPlanilla.filter((n) => n.nota_ex_mesa > 0);
+    assert.ok(mesa.length < 0.005 * res.notasPlanilla.length);
+    assert.ok(mesa.every((n) => n.nota < 51 && n.nota_2da < 51 && n.nota >= 31), 'Mesa coherente con la nota final');
+    const abandono = res.notasPlanilla.filter((n) => n.abandono);
+    assert.ok(abandono.every((n) => n.sparcial === 0), 'Abandono se identifica por bandera/observación, no por estado');
+    assert.ok(academic.allCourses.length > 0);
   });
 });

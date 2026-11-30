@@ -7,6 +7,8 @@ import type {
 import type { WeightedItem } from '../types/index.js';
 import { sampleUniform, sampleWeighted, randomInt, chance } from '../utils/discrete-cdf.js';
 import { resolveSimulationOptions, type SimulationOptions } from '../config/simulation.js';
+import type { RealCatalogs, CatalogRow } from '../loaders/real-catalogs.js';
+import { randomFloat } from '../utils/discrete-cdf.js';
 
 const DOCENTES_TIEMPO: WeightedItem<string | null>[] = [
   { item: 'TC', weight: 38 }, { item: 'TH', weight: 33 }, { item: null, weight: 29 },
@@ -61,12 +63,14 @@ export class AcademicGenerator {
     private facultiesCatalog: any,
     private curriculaCatalog: any,
     private profile: 'test' | 'medium' | 'full' = 'test',
-    options: Partial<SimulationOptions> = {}
+    options: Partial<SimulationOptions> = {},
+    public readonly realCatalogs: RealCatalogs = {}
   ) {
     this.options = resolveSimulationOptions(options);
     this.initFaculties();
     this.initPrograms();
     this.initCurricula();
+    this.initDifficulty();
     for (const c of this.allCourses) {
       const key = `${c.id_programa}:${c.ciclo}`;
       let list = this.coursesByProgramLevel.get(key);
@@ -77,12 +81,21 @@ export class AcademicGenerator {
     this.initTeachers();
   }
 
+  /** id de facultad del catálogo del generador → id real del dump (alm_programas_facultades). */
+  private facultyIdMap = new Map<number, number>();
+
   private initFaculties(): void {
-    this.faculties = this.facultiesCatalog.faculties.map((f: any) => ({
-      id_facultad: f.id_facultad_numeric,
-      facultad: f.name,
-      facu_abre: f.abbreviation || f.name.substring(0, 10),
-    }));
+    const realFaculties: CatalogRow[] = this.realCatalogs['academico.alm_programas_facultades'] ?? [];
+    const norm = (n: string) => n.toUpperCase().replace(/^FACULTAD DE /, '').replace(/\s+/g, ' ').trim();
+    this.faculties = this.facultiesCatalog.faculties.map((f: any) => {
+      const real = realFaculties.find((r) => norm(r.facultad) === norm(f.name));
+      if (real) this.facultyIdMap.set(f.id_facultad_numeric, Number(real.id_facultad));
+      return {
+        id_facultad: real ? Number(real.id_facultad) : f.id_facultad_numeric,
+        facultad: real ? real.facultad : f.name,
+        facu_abre: real ? real.facu_abre : f.abbreviation || f.name.substring(0, 10),
+      };
+    });
   }
 
   private initPrograms(): void {
@@ -94,6 +107,14 @@ export class AcademicGenerator {
     } else {
       this.programs = allProgs;
     }
+    // Nombre y título oficiales del dump (alm_programas) para los programas que existen allí.
+    const realPrograms = new Map((this.realCatalogs['academico.alm_programas'] ?? []).map((r) => [r.id_programa, r]));
+    this.programs = this.programs.map((p: any) => {
+      const r = realPrograms.get(p.id_programa);
+      const base = r && r.programa ? { ...p, name: r.programa, real_titulo: r.titulo } : p;
+      const realFac = this.facultyIdMap.get(p.id_facultad_numeric);
+      return realFac === undefined ? base : { ...base, id_facultad_numeric: realFac };
+    });
   }
 
   private initCurricula(): void {
@@ -104,7 +125,15 @@ export class AcademicGenerator {
     for (const prog of this.programs) {
       const progCurriculum = curricula[prog.id_programa];
       if (progCurriculum && Array.isArray(progCurriculum.courses)) {
-        for (const c of progCurriculum.courses) {
+        const courses = [...progCurriculum.courses];
+        // El dump no tiene "Tecnologías Emergentes" en SIS: se agrega en el ciclo 9 (caso de uso central).
+        if (prog.id_programa === 'SIS' && !courses.some((x: any) => /emergentes/i.test(x.name || x.materia || ''))) {
+          courses.push({
+            sigla: 'SIS-905', name: 'Tecnologías Emergentes', level: 9, hours_theory: 4, hours_practice: 4, credits: 5,
+            prerequisites: [{ sigla: 'SIS-702', type: 'N' }],
+          });
+        }
+        for (const c of courses) {
           const courseId = nextMateriaId++;
           const prepared: PreparedCourse = {
             id_materia: courseId,
@@ -129,32 +158,37 @@ export class AcademicGenerator {
           this.allCourses.push(prepared);
         }
       } else {
-        // Generar un pensum mínimo procedural (4 materias por nivel para 5 niveles)
+        // Pensum sin plan curado: nombres reales del dump (pln_materias) o plausibles por área.
         const totalLevels = prog.regime === 'A' ? 5 : 8;
-        for (let lvl = 1; lvl <= totalLevels; lvl++) {
-          for (let m = 1; m <= 4; m++) {
-            const courseId = nextMateriaId++;
-            const sigla = fallbackCourseSigla(prog.id_programa, lvl, m);
-            const prepared: PreparedCourse = {
-              id_materia: courseId,
-              sigla,
-              materia: `${prog.name} NIVEL ${lvl} ASIGNATURA ${m}`,
-              ciclo: lvl,
-              _creditos: 4,
-              hrs_teoricas: 4,
-              hrs_practicas: 2,
-              hrs_laboratorio: 0,
-              nota_minima: 51,
-              id_materia_padre: null,
-              id_programa: prog.id_programa,
-              id_plan: 2018,
-              materia_graduacion: lvl === totalLevels && m === 1 ? 'SI' : 'NO',
-              prerrequisitos: lvl > 1 ? [fallbackCourseSigla(prog.id_programa, lvl - 1, m)] : [],
-            };
-            this.siglaToCourseMap.set(`${prog.id_programa}:${sigla}`, prepared);
-            this.allCourses.push(prepared);
-          }
-        }
+        const names = this.materiaNamesFor(prog, totalLevels);
+        const levels = names.levels;
+        const perLevel: PreparedCourse[][] = [];
+        names.list.forEach((name, idx) => {
+          const lvl = Math.min(levels, Math.floor((idx * levels) / names.list.length) + 1);
+          const m = (perLevel[lvl - 1] = perLevel[lvl - 1] ?? []).length + 1;
+          const courseId = nextMateriaId++;
+          const sigla = fallbackCourseSigla(prog.id_programa, lvl, m);
+          const parent = perLevel[lvl - 2]?.[Math.min(m, perLevel[lvl - 2].length) - 1];
+          const prepared: PreparedCourse = {
+            id_materia: courseId,
+            sigla,
+            materia: name,
+            ciclo: lvl,
+            _creditos: 4,
+            hrs_teoricas: 4,
+            hrs_practicas: 2,
+            hrs_laboratorio: 0,
+            nota_minima: 51,
+            id_materia_padre: null,
+            id_programa: prog.id_programa,
+            id_plan: 2018,
+            materia_graduacion: lvl === levels && m === 1 ? 'SI' : 'NO',
+            prerrequisitos: parent ? [parent.sigla] : [],
+          };
+          perLevel[lvl - 1].push(prepared);
+          this.siglaToCourseMap.set(`${prog.id_programa}:${sigla}`, prepared);
+          this.allCourses.push(prepared);
+        });
       }
     }
 
@@ -176,6 +210,90 @@ export class AcademicGenerator {
       } else {
         this.coursesLevel2Plus.push(course);
       }
+    }
+  }
+
+  /** Nombres de materias (reales del dump si hay, si no plausibles por área) y niveles del pensum. */
+  private materiaNamesFor(prog: any, defaultLevels: number): { list: string[]; levels: number; source: 'dump' | 'plausible' } {
+    const rows: CatalogRow[] = (this.realCatalogs['academico.pln_materias'] ?? []).filter((r) => r.id_programa === prog.id_programa);
+    const junk = /CONVALID|PREUNIVERSIT|PREFACULT|\bPSA\b|HOMOLOG|NIVELACION|^OPTATIVA|OPTATIVA (PRIMERO|SEGUNDO|TERCERO|CUARTO|QUINTO|SEXTO|SEPTIMO|OCTAVO)|^OJO|DUMMY|PRUEBA/i;
+    // Plan vigente: el id_plan más reciente con al menos 12 materias; si no, el conjunto más grande.
+    const byPlan = new Map<string, CatalogRow[]>();
+    for (const r of rows) {
+      const k = r.id_plan || '';
+      if (!byPlan.has(k)) byPlan.set(k, []);
+      byPlan.get(k)!.push(r);
+    }
+    let chosen: CatalogRow[] = [];
+    const plans = [...byPlan.keys()].filter((k) => k !== '').sort((a, b) => Number(b) - Number(a));
+    for (const k of plans) if (byPlan.get(k)!.length >= 12) { chosen = byPlan.get(k)!; break; }
+    if (chosen.length === 0) chosen = [...byPlan.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+    const seen = new Set<string>();
+    const usable = chosen
+      .filter((r) => r.materia && !junk.test(r.materia))
+      .map((r) => ({ name: r.materia.toUpperCase().replace(/\s+/g, ' ').trim(), digit: Number((/^[A-Za-z]{2,4}(\d)/.exec(r.sigla) ?? [])[1] ?? 0), sigla: r.sigla }))
+      .filter((r) => (seen.has(r.name) ? false : (seen.add(r.name), true)))
+      .sort((a, b) => (a.digit || 99) - (b.digit || 99) || a.sigla.localeCompare(b.sigla));
+    if (usable.length >= 8) {
+      let levels = defaultLevels;
+      if (usable.length < levels * 2) levels = Math.max(2, Math.ceil(usable.length / 4));
+      return { list: usable.slice(0, levels * 4).map((r) => r.name), levels, source: 'dump' };
+    }
+    return { list: this.plausibleNames(prog, defaultLevels), levels: defaultLevels, source: 'plausible' };
+  }
+
+  /** Programas del generador sin materias en el dump (se documentan en docs/real-catalogs.md). */
+  public readonly plausibleNamedPrograms: string[] = [];
+
+  private plausibleNames(prog: any, levels: number): string[] {
+    this.plausibleNamedPrograms.push(prog.id_programa);
+    const short = String(prog.name)
+      .replace(/\s+-\s+.*$/, '')
+      .replace(/^(ING\.|TUS\.?|TEC\. MEDIO|TEC\. SUPERIOR|LICENCIATURA EN|PROG\.)\s*/i, '')
+      .trim() || String(prog.name);
+    const nouns = ['FUNDAMENTOS DE', 'TEORIA DE', 'TECNICAS DE', 'METODOS DE', 'TALLER DE', 'GESTION DE', 'LABORATORIO DE', 'PROYECTOS DE'];
+    const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+    const first = ['MATEMATICA GENERAL', 'COMUNICACION Y REDACCION TECNICA', `INTRODUCCION A ${short}`, 'INFORMATICA BASICA'];
+    const last = ['PRACTICA PROFESIONAL', 'TALLER DE GRADO', 'SEMINARIO DE GRADO', 'ETICA PROFESIONAL'];
+    const out: string[] = [];
+    for (let lvl = 1; lvl <= levels; lvl++) {
+      for (let m = 0; m < 4; m++) {
+        if (lvl === 1) out.push(first[m]);
+        else if (lvl === levels) out.push(last[m]);
+        else out.push(`${nouns[(lvl + m * 2) % nouns.length]} ${short} ${roman[lvl - 2]}${m >= 2 ? ' - ' + (m === 2 ? 'APLICADA' : 'AVANZADA') : ''}`.replace(/\s+/g, ' '));
+      }
+    }
+    return out;
+  }
+
+  /** Dificultad (desplazamiento logit de la prob. de aprobar; negativo = más difícil). */
+  public difficultyOf(idMateria: number): number {
+    return this.courseDifficulty.get(idMateria) ?? 0;
+  }
+  private courseDifficulty = new Map<number, number>();
+
+  private static gaussian(): number {
+    const u1 = Math.max(randomFloat(0, 1, 9), 1e-9);
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * randomFloat(0, 1, 9));
+  }
+
+  /**
+   * Dificultad determinista por carrera y por materia (sorteo con la semilla): carreras de salud y
+   * derecho más difíciles, ciclo 1 y materias "filtro" (8 %) más duras, y Tecnologías Emergentes
+   * (caso de uso de la épica) con reprobación visible.
+   */
+  private initDifficulty(): void {
+    const HARD_PROGRAMS: Record<string, number> = { MED: -0.5, ENF: -0.35, ODO: -0.4, DER: -0.3, TCS: -0.2, CIV: -0.3, MIN: -0.15, QMC: -0.25, FIS: -0.25, MAT: -0.25 };
+    const programShift = new Map<string, number>();
+    for (const p of this.programs) {
+      programShift.set(p.id_programa, 0.85 * AcademicGenerator.gaussian() + (HARD_PROGRAMS[p.id_programa] ?? 0));
+    }
+    for (const c of this.allCourses) {
+      let d = (programShift.get(c.id_programa) ?? 0) + 0.5 * AcademicGenerator.gaussian();
+      if (c.ciclo === 1) d -= 0.3;
+      if (randomFloat(0, 1, 6) < 0.08) d -= 0.8; // materia filtro
+      if (/EMERGENTES/.test(c.materia)) d = (programShift.get(c.id_programa) ?? 0) - 1.5;
+      this.courseDifficulty.set(c.id_materia, d);
     }
   }
 

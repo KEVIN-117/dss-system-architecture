@@ -338,10 +338,12 @@ export interface EntityNotaPlanilla {
   grupo: number;
   nota: number;
   ult_usuario: string;
-  estado: 'A' | 'R' | 'X'; // A=Aprobado, R=Reprobado, X=Abandono
+  /** Bandera interna (no se emite): abandono según la regla DSA (< 2 parciales). */
+  abandono: boolean;
+  estado: string; // código observado en la OLTP real (~99 % 'A'); NO indica aprobación ni abandono
   observacion: string;
   nota_2da: number;
-  nota_ex_mesa: number | null;
+  nota_ex_mesa: number;
   pparcial: number;
   sparcial: number;
   tparcial: number;
