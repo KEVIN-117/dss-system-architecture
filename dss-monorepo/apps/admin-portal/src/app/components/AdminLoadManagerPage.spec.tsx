@@ -20,7 +20,7 @@ const { listAcademicClosures, listEtlExecutions, push } = vi.hoisted(() => ({
 
 vi.mock('../data-access/load-manager', () => api);
 vi.mock('../data-access/dw-control', () => ({ listAcademicClosures, listEtlExecutions }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/etl', { push }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...props }: { href: string; children: ReactNode }) => (
     <a href={href} {...props}>
@@ -211,7 +211,7 @@ describe('AdminLoadManagerPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Detener' }));
 
     await waitFor(() => expect(api.stopEtlLaunch).toHaveBeenCalledWith(launch.id));
-    expect(await screen.findByRole('status')).toBeTruthy();
+    expect(await screen.findByText(/Se pidió detener/)).toBeTruthy();
   });
 
   it('is read-only without dw:etl:execute', async () => {
@@ -221,5 +221,36 @@ describe('AdminLoadManagerPage', () => {
     await screen.findByText('Carga vertical del DW');
     expect(screen.queryByRole('button', { name: /Ejecutar/ })).toBeNull();
     expect(screen.getByText(/se requiere el permiso dw:etl:execute/)).toBeTruthy();
+  });
+
+  it('searches, quick-filters and sorts the recent launches', async () => {
+    capabilities(false);
+    api.listEtlLaunches.mockResolvedValue({
+      items: [
+        { ...launch, id: 'a', status: 'SUCCEEDED', active: false, resultSummary: 'Carga completa' },
+        { ...launch, id: 'b', processCode: 'VERTICAL_LOAD', trigger: 'SCHEDULED', status: 'FAILED', active: false, resultSummary: 'Hop no responde' },
+      ],
+      page: 0,
+      size: 10,
+      totalElements: 2,
+      totalPages: 1,
+    });
+    render(<AdminLoadManagerPage />);
+    await screen.findByText('Hop no responde');
+    const table = screen.getByRole('table', { name: 'Últimos lanzamientos' });
+    const rows = () => [...table.querySelectorAll('tbody tr')].map((row) => row.textContent ?? '');
+    expect(rows()).toHaveLength(2);
+
+    fireEvent.click(within(table).getByRole('button', { name: /^Proceso/ }));
+    expect(rows()[0]).toContain('Carga vertical del DW');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Programada/ }));
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain('Hop no responde');
+    fireEvent.click(screen.getByRole('button', { name: /^Programada/ }));
+
+    fireEvent.change(screen.getByLabelText('Buscar en Últimos lanzamientos'), { target: { value: 'completa' } });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(rows()[0]).toContain('Carga completa');
   });
 });

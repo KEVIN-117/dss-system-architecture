@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { getDwClosureCapabilities, getEtlExecution } = vi.hoisted(() => ({
@@ -71,6 +71,22 @@ beforeEach(() => {
 });
 
 describe('AdminEtlExecutionDetailPage', () => {
+  it('searches and sorts the steps table', async () => {
+    render(<AdminEtlExecutionDetailPage runId={runId} />);
+    const table = await screen.findByRole('table', {
+      name: 'Pasos de la ejecución en orden, con fase, estado, inicio y duración',
+    });
+    const rows = () => [...table.querySelectorAll('tbody tr')].map((row) => row.textContent ?? '');
+    expect(rows()[0]).toContain('Origen alumnos');
+
+    fireEvent.click(within(table).getByRole('button', { name: /^#/ }));
+    expect(rows()[0]).toContain('Validar carga');
+
+    fireEvent.change(screen.getByLabelText(/^Buscar en Pasos de la ejecución/), { target: { value: 'validacion' } });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(rows()[0]).toContain('Validar carga');
+  });
+
   it('shows status, steps, grouped metrics and sanitized errors read-only', async () => {
     render(<AdminEtlExecutionDetailPage runId={runId} />);
     expect(

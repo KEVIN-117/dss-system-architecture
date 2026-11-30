@@ -53,6 +53,23 @@ describe('pendingChanges', () => {
 });
 
 describe('PermissionMatrixPage', () => {
+  it('filters the permission rows with the search box and keeps pending edits', async () => {
+    render(<PermissionMatrixPage />);
+    await screen.findByRole('table', { name: 'Matriz de roles y permisos' });
+
+    fireEvent.click(cell('DECANO', 'dw:closure:read'));
+    fireEvent.change(screen.getByLabelText('Buscar permiso'), { target: { value: 'ANALYTICS' } });
+    expect(screen.queryByRole('checkbox', { name: 'DECANO · dw:closure:read' })).toBeNull();
+    expect(cell('DECANO', 'analytics:read')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Buscar permiso'), { target: { value: 'zzz' } });
+    expect(screen.getByText(/Ningún permiso coincide/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Buscar permiso'), { target: { value: '' } });
+    expect(cell('DECANO', 'dw:closure:read').checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Revisar cambios (1)' })).toBeTruthy();
+  });
+
   it('renders the grants and locks SUPERADMIN iam permissions', async () => {
     render(<PermissionMatrixPage />);
     await screen.findByRole('table', { name: 'Matriz de roles y permisos' });

@@ -13,6 +13,7 @@ vi.mock('../data-access/iam-access', async (importOriginal) => ({
   ...access,
 }));
 vi.mock('@dss-monorepo/rbac', () => ({ useHasPermission }));
+vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/permissions'));
 
 import { IamRequestError } from '../data-access/iam-users';
 import { AdminPermissionsPage } from './AdminPermissionsPage';
@@ -33,6 +34,7 @@ describe('AdminPermissionsPage', () => {
     const closures = await screen.findByRole('table', { name: 'Permisos de dw:closure' });
 
     expect(within(closures).getAllByRole('row')).toHaveLength(3);
+    expect(within(closures).getAllByRole('row')[1].textContent).toContain('dw:closure:manage');
     expect(screen.getByRole('table', { name: 'Permisos de iam:users' })).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['dw:closure', 'iam:users']);
     expect(screen.getByRole('button', { name: 'Eliminar iam:users:read' })).toHaveProperty('disabled', true);
@@ -54,7 +56,7 @@ describe('AdminPermissionsPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Crear permiso' }));
 
     await waitFor(() => expect(access.createPermission).toHaveBeenCalledWith('reports:export', 'Exportar'));
-    expect((await screen.findByRole('status')).textContent).toContain('matriz de acceso');
+    expect(await screen.findByText(/matriz de acceso/)).toBeTruthy();
   });
 
   it('requires a description', async () => {
@@ -78,5 +80,19 @@ describe('AdminPermissionsPage', () => {
 
     expect((await within(dialog).findByRole('alert')).textContent).toContain('Keycloak no responde');
     expect(within(dialog).queryByRole('button', { name: 'Eliminar de todas formas' })).toBeNull();
+  });
+
+  it('searches inside one group and sorts it', async () => {
+    render(<AdminPermissionsPage />);
+    const closures = await screen.findByRole('table', { name: 'Permisos de dw:closure' });
+    const names = () => [...closures.querySelectorAll('tbody tr')].map((row) => row.textContent);
+
+    fireEvent.click(within(closures).getByRole('button', { name: /^Permiso/ }));
+    expect(names()[0]).toContain('dw:closure:read');
+
+    fireEvent.change(screen.getByLabelText('Buscar en Permisos de dw:closure'), { target: { value: 'gestionar' } });
+    await waitFor(() => expect(names()).toHaveLength(1));
+    expect(names()[0]).toContain('dw:closure:manage');
+    expect(screen.getByRole('table', { name: 'Permisos de iam:users' }).textContent).toContain('iam:users:read');
   });
 });

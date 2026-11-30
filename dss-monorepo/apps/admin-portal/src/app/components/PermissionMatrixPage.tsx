@@ -11,9 +11,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Input,
   Loader,
 } from '@dss-monorepo/design-system';
-import { RefreshCw, Undo2 } from 'lucide-react';
+import { RefreshCw, Search, Undo2 } from 'lucide-react';
 import { useHasPermission } from '@dss-monorepo/rbac';
 import { isPortalPermission } from '@dss-monorepo/auth-models';
 import {
@@ -54,6 +55,8 @@ const toGrants = (grants: Record<string, string[]>, roles: IamRole[]): Grants =>
 const copyGrants = (grants: Grants): Grants =>
   Object.fromEntries(Object.entries(grants).map(([role, names]) => [role, new Set(names)]));
 
+const normalize = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
 /** SUPERADMIN must keep the IAM permissions; auth-service refuses it too (409). */
 const isLocked = (role: string, permission: string) => role === 'SUPERADMIN' && permission.startsWith('iam:');
 
@@ -76,6 +79,7 @@ export function PermissionMatrixPage() {
   const [saving, setSaving] = React.useState(false);
   const [failures, setFailures] = React.useState<Array<{ role: string; message: string }>>([]);
   const [notice, setNotice] = React.useState<string | null>(null);
+  const [query, setQuery] = React.useState('');
 
   const load = React.useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -104,7 +108,19 @@ export function PermissionMatrixPage() {
 
   const changes = React.useMemo(() => pendingChanges(original, draft), [original, draft]);
   const changeCount = changes.reduce((total, change) => total + change.added.length + change.removed.length, 0);
-  const groups = groupByResource(permissions);
+  const groups = React.useMemo(() => {
+    const needle = normalize(query.trim());
+    const all = groupByResource(permissions);
+    if (!needle) return all;
+    return all
+      .map((group) => ({
+        ...group,
+        permissions: group.permissions.filter((permission) =>
+          normalize(`${permission.name} ${permission.description ?? ''}`).includes(needle),
+        ),
+      }))
+      .filter((group) => group.permissions.length > 0);
+  }, [permissions, query]);
 
   const toggle = (role: string, permission: string, granted: boolean) => {
     setDraft((current) => {
@@ -197,6 +213,19 @@ export function PermissionMatrixPage() {
       )}
 
       {roles.length > 0 && (
+        <div className="w-full sm:w-96">
+          <Input
+            type="search"
+            aria-label="Buscar permiso"
+            placeholder="Buscar permiso o descripción"
+            iconLeft={<Search aria-hidden="true" className="size-4" />}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+      )}
+
+      {roles.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table aria-label="Matriz de roles y permisos" className="w-full border-collapse text-sm">
             <thead>
@@ -254,6 +283,9 @@ export function PermissionMatrixPage() {
               </tbody>
             ))}
           </table>
+          {groups.length === 0 && (
+            <p className="p-6 text-center text-sm text-muted-foreground">Ningún permiso coincide con «{query.trim()}».</p>
+          )}
         </div>
       )}
 
