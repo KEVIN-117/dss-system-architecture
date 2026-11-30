@@ -9,7 +9,13 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  DataTable,
 } from '@dss-monorepo/design-system';
+import {
+  numberColumn,
+  textColumn,
+  type ReportColumn,
+} from '@dss-monorepo/academic-analytics/report-table';
 import { TrendLineChart } from '@dss-monorepo/charts';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -55,6 +61,36 @@ import type {
   RetentionPaths,
 } from '../../utils/types';
 
+type FacultyTableRow = FacultyRow & {
+  id: string;
+  /** Applications admitted over known results; `null` while any of them is masked or missing. */
+  rate: number | null;
+};
+
+const FACULTY_COLUMNS: ReportColumn<FacultyTableRow>[] = [
+  textColumn<FacultyTableRow>('label', 'Facultad', (row) => row.label, {
+    mobile: 'title',
+  }),
+  numberColumn<FacultyTableRow>(
+    'applications',
+    'Postulaciones',
+    (row) => row.applications,
+    count,
+  ),
+  numberColumn<FacultyTableRow>(
+    'admitted',
+    'Personas admitidas',
+    (row) => row.admitted,
+    count,
+  ),
+  numberColumn<FacultyTableRow>(
+    'rate',
+    'Tasa de admisión',
+    (row) => row.rate,
+    (value) => (value === null ? '—' : percent(value, 100)),
+  ),
+];
+
 export function RectorAnalyticsDashboard() {
   const [admission, setAdmission] = useState<{
     id: string;
@@ -80,8 +116,6 @@ export function RectorAnalyticsDashboard() {
   );
   /** Empty means every gestión, as the queries below expect. */
   const selectedYear = scopeYear === ALL_YEARS ? '' : scopeYear;
-  const [filter, setFilter] = useState('');
-  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [queryLoading, setQueryLoading] = useState(false);
   const [error, setError] = useState('');
@@ -374,14 +408,20 @@ export function RectorAnalyticsDashboard() {
     };
   }, [admission, retention, selectedYear, loading]);
 
-  // A new gestión starts the faculty table again from its first page.
-  useEffect(() => {
-    setPage(0);
-  }, [selectedYear]);
-
   const busy = loading || queryLoading;
-  const filtered = (busy ? [] : data.faculty).filter((row) =>
-    row.label.toLocaleLowerCase().includes(filter.toLocaleLowerCase().trim()),
+  const facultyRows = useMemo<FacultyTableRow[]>(
+    () =>
+      (busy ? [] : data.faculty).map((row) => ({
+        ...row,
+        id: row.label,
+        rate:
+          row.admittedApplications === null ||
+          row.known === null ||
+          row.known <= 0
+            ? null
+            : (row.admittedApplications / row.known) * 100,
+      })),
+    [busy, data.faculty],
   );
   const currentLabel = selectedYear
     ? 'Gestión ' + selectedYear
@@ -579,66 +619,22 @@ export function RectorAnalyticsDashboard() {
           Postulaciones, personas admitidas y tasa calculada sobre postulaciones
           con resultado conocido.
         </p>
-        <label className="mt-4 block text-sm">
-          <span className="sr-only">Buscar facultad</span>
-          <input
-            type="search"
-            value={filter}
-            onChange={(event) => {
-              setFilter(event.target.value);
-              setPage(0);
-            }}
-            placeholder="Buscar facultad…"
-            className="min-h-10 rounded-md border border-input bg-background px-3"
+        {/* A new gestión starts the faculty table again: first page, no search. */}
+        <div className="mt-4">
+          <DataTable<FacultyTableRow>
+            key={selectedYear}
+            caption="Resumen de admisión por facultad"
+            columns={FACULTY_COLUMNS}
+            data={facultyRows}
+            loading={busy}
+            getRowId={(row) => row.id}
+            defaultState={{ pageSize: 5 }}
+            pageSizeOptions={[5, 10, 20]}
+            search={{ placeholder: 'Buscar facultad…' }}
+            showColumnFilters={false}
+            exportCsv={{ filename: 'resumen-de-admision-por-facultad' }}
+            emptyMessage="No hay resultados para mostrar."
           />
-        </label>
-        <div className="overflow-x-auto">
-          <table className="mt-4 w-full min-w-160 text-left text-sm">
-            <thead>
-              <tr>
-                <th className="p-3">Facultad</th>
-                <th className="p-3 text-right">Postulaciones</th>
-                <th className="p-3 text-right">Personas admitidas</th>
-                <th className="p-3 text-right">Tasa de admisión</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.slice(page * 5, page * 5 + 5).map((row) => (
-                <tr key={row.label} className="border-t border-border">
-                  <td className="p-3">{row.label}</td>
-                  <td className="p-3 text-right">{count(row.applications)}</td>
-                  <td className="p-3 text-right">{count(row.admitted)}</td>
-                  <td className="p-3 text-right">
-                    {percent(row.admittedApplications, row.known)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {!busy && filtered.length === 0 && (
-          <p className="p-3 text-sm text-muted-foreground">
-            No hay resultados para mostrar.
-          </p>
-        )}
-        <div className="mt-4 flex items-center justify-between text-sm">
-          <span>Resultados: {filtered.length}</span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              disabled={page === 0}
-              onClick={() => setPage((value) => value - 1)}
-            >
-              Anterior
-            </Button>
-            <Button
-              variant="outline"
-              disabled={(page + 1) * 5 >= filtered.length}
-              onClick={() => setPage((value) => value + 1)}
-            >
-              Siguiente
-            </Button>
-          </div>
         </div>
       </section>
       <footer className="text-sm text-muted-foreground">

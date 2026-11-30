@@ -2,8 +2,17 @@
 
 import Link from 'next/link';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useAuth } from '@dss-monorepo/auth';
+import {
+  DataTable,
+  type DataTableProps,
+  type DataTableState,
+  type DataTableUrlState,
+} from '@dss-monorepo/design-system';
+
+import { useTableUrlState } from '../lib/use-table-url-state';
 import { ObjectiveSelector } from './objective-selector';
 import { describeResult, objectiveFor, type PredictionEventType } from './objectives';
 
@@ -28,6 +37,8 @@ type Publication = {
   model_id: string;
   model_version: string;
   result_count: number;
+  /** Rows left after the search and filters; absent in older payloads (then `result_count`). */
+  filtered_count?: number;
   result_offset?: number;
   result_limit?: number;
   has_more?: boolean;
@@ -48,13 +59,70 @@ type AcademicOptions = {
   }[];
 };
 
+type PredictionColumn = DataTableProps<PredictionResult>['columns'][number];
+
+/** Fields prediction-service (and the BFF) can sort the results by. */
+const SORTABLE_FIELDS = new Set(['event_probability', 'predicted_class', 'subject_ref', 'program_ref']);
+/** The BFF accepts at most this many search characters. */
+const MAX_SEARCH = 64;
+const NO_TABLE_QUERY: Pick<DataTableState, 'sorting' | 'globalFilter' | 'columnFilters' | 'pageIndex'> = {
+  sorting: [],
+  globalFilter: '',
+  columnFilters: [],
+  pageIndex: 0,
+};
+
+/** Table state to the arguments of the `predictionPublication` query and of the CSV export. */
+function resultQuery(state: DataTableUrlState) {
+  const sort = state.sorting
+    .filter((item) => SORTABLE_FIELDS.has(item.id))
+    .slice(0, 3)
+    .map((item) => ({ field: item.id, direction: item.desc ? ('DESC' as const) : ('ASC' as const) }));
+  const q = state.globalFilter.trim().slice(0, MAX_SEARCH);
+  const predictedClass = state.columnFilters
+    .filter((filter) => filter.id === 'predicted_class' && typeof filter.value === 'string' && filter.value !== '')
+    .map((filter) => filter.value as string);
+  return {
+    sort,
+    q: q || undefined,
+    predictedClass: predictedClass.length ? predictedClass : undefined,
+  };
+}
+
+function queryKeyOf(state: DataTableUrlState): string {
+  return JSON.stringify([state.sorting, state.globalFilter, state.columnFilters, state.pageIndex, state.pageSize]);
+}
+
+/** File name of a `Content-Disposition: attachment; filename="x.csv"` header. */
+function dispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded[1].trim());
+    } catch {
+      /* fall through to the plain filename */
+    }
+  }
+  return /filename="?([^";]+)"?/i.exec(header)?.[1]?.trim() ?? null;
+}
+
 function predictionBffUrl(path: string): string {
   const base = process.env.NEXT_PUBLIC_BFF_URL?.replace(/\/$/, '');
   if (!base) throw new Error('El BFF no está configurado.');
   return `${base}/api/prediction/${path.replace(/^\//, '')}`;
 }
 
+/** The table state lives in the URL (`useSearchParams`), which needs a Suspense boundary. */
 export default function PredictionsPage() {
+  return (
+    <Suspense fallback={null}>
+      <PredictionsContent />
+    </Suspense>
+  );
+}
+
+function PredictionsContent() {
   const [eventType, setEventType] = useState<PredictionEventType>('program_dropout');
   const objective = objectiveFor(eventType);
   const [programRef, setProgramRef] = useState('');
@@ -66,8 +134,23 @@ export default function PredictionsPage() {
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [publication, setPublication] = useState<Publication | null>(null);
   const [loading, setLoading] = useState(false);
-  const [offset, setOffset] = useState(0);
   const [message, setMessage] = useState('');
+  const [exportError, setExportError] = useState('');
+  const { hasPermission } = useAuth();
+  const canExport = hasPermission('prediction:export');
+  // Sort, search, filter and page of the results table live in the URL; the server applies them.
+  const { state: tableState, onStateChange: onTableStateChange } = useTableUrlState();
+  const queryKey = queryKeyOf(tableState);
+  /** Query of the rows on screen, so a change of the table state is told apart from our own reads. */
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const requestSeq = useRef(0);
+
+  /** A new objective, program or cut starts the table again. */
+  const resetTable = useCallback(() => {
+    onTableStateChange({ ...NO_TABLE_QUERY, pageSize: tableState.pageSize, columnVisibility: {} });
+    setLoadedKey(null);
+    setExportError('');
+  }, [onTableStateChange, tableState.pageSize]);
 
   useEffect(() => {
     let cancelled = false;
@@ -126,32 +209,39 @@ export default function PredictionsPage() {
   );
 
   const readCurrent = useCallback(
-    async (requestedOffset = 0) => {
+    async (requested: DataTableUrlState, keepMessage = false) => {
       if (!programRef.trim() || !cutId.trim()) return;
+      const seq = ++requestSeq.current;
+      setLoadedKey(queryKeyOf(requested));
       setLoading(true);
-      setMessage('');
+      if (!keepMessage) setMessage('');
       try {
         const bffBaseUrl = process.env.NEXT_PUBLIC_BFF_URL?.replace(/\/$/, '');
         if (!bffBaseUrl) throw new Error('El BFF no está configurado.');
+        const { sort, q, predictedClass } = resultQuery(requested);
         const response = await fetch(`${bffBaseUrl}/api/graphql`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           cache: 'no-store',
           body: JSON.stringify({
-            query: `query PredictionPublication($programRef: String!, $cutId: String!, $limit: Int, $offset: Int, $eventType: String) {
-            predictionPublication(programRef: $programRef, cutId: $cutId, limit: $limit, offset: $offset, eventType: $eventType) { publication }
+            query: `query PredictionPublication($programRef: String!, $cutId: String!, $limit: Int, $offset: Int, $eventType: String, $sort: [PredictionResultSortInput!], $q: String, $predictedClass: [String!]) {
+            predictionPublication(programRef: $programRef, cutId: $cutId, limit: $limit, offset: $offset, eventType: $eventType, sort: $sort, q: $q, predictedClass: $predictedClass) { publication }
           }`,
             variables: {
               programRef: programRef.trim(),
               cutId: cutId.trim(),
-              limit: 100,
-              offset: requestedOffset,
+              limit: requested.pageSize,
+              offset: requested.pageIndex * requested.pageSize,
               eventType,
+              sort,
+              q,
+              predictedClass,
             },
           }),
         });
         const payload = await response.json();
+        if (seq !== requestSeq.current) return;
         if (!response.ok || payload.errors?.length)
           throw new Error(
             payload.errors?.[0]?.message ??
@@ -159,23 +249,135 @@ export default function PredictionsPage() {
           );
         const result = payload.data?.predictionPublication?.publication ?? null;
         setPublication(result);
-        setOffset(result?.result_offset ?? 0);
         if (!result)
           setMessage(
             'No hay una publicación completa para este programa y corte.',
           );
       } catch (error) {
+        if (seq !== requestSeq.current) return;
         setMessage(
           error instanceof Error
             ? error.message
             : 'Error al consultar las predicciones.',
         );
       } finally {
-        setLoading(false);
+        if (seq === requestSeq.current) setLoading(false);
       }
     },
     [programRef, cutId, eventType],
   );
+
+  // Another sort, search, filter or page of the table: read it from the server.
+  useEffect(() => {
+    if (publication?.status !== 'PUBLISHED' || loading || loadedKey === queryKey) return;
+    void readCurrent(tableState, true);
+  }, [publication?.status, loading, loadedKey, queryKey, readCurrent, tableState]);
+
+  /** CSV of the whole filtered publication (not just this page), through the BFF export route. */
+  const exportCsv = useCallback(
+    async (requested: DataTableState) => {
+      setExportError('');
+      try {
+        const { sort, q, predictedClass } = resultQuery(requested);
+        const params = new URLSearchParams({ program_ref: programRef.trim(), cut_id: cutId.trim(), event_type: eventType });
+        for (const item of sort) params.append('sort', `${item.field},${item.direction === 'DESC' ? 'desc' : 'asc'}`);
+        if (q) params.set('q', q);
+        for (const value of predictedClass ?? []) params.append('predicted_class', value);
+        const response = await fetch(predictionBffUrl(`v1/prediction-publications/export?${params}`), {
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        if (!response.ok) {
+          let detail = '';
+          try {
+            const problem = await response.json();
+            detail = problem?.detail ?? problem?.error ?? '';
+          } catch {
+            /* the body is not JSON */
+          }
+          throw new Error(
+            detail ||
+              (response.status === 403
+                ? 'No tienes permiso para exportar estas predicciones.'
+                : 'No se pudo exportar la publicación.'),
+          );
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download =
+          dispositionFilename(response.headers.get('Content-Disposition')) ?? `predicciones-${programRef.trim()}.csv`;
+        anchor.style.display = 'none';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+      } catch (error) {
+        setExportError(error instanceof Error ? error.message : 'No se pudo exportar la publicación.');
+      }
+    },
+    [programRef, cutId, eventType],
+  );
+
+  const columns = useMemo<PredictionColumn[]>(() => {
+    const classification = objective.kind === 'classification';
+    return [
+      {
+        id: 'subject_ref',
+        accessorFn: (row) => row.subject_ref,
+        meta: { label: 'Estudiante', mobile: 'title' },
+        cell: ({ row }) => <span className="font-mono">{row.original.subject_ref}</span>,
+      },
+      {
+        id: 'program_ref',
+        accessorFn: (row) => row.program_ref,
+        meta: { label: 'Programa', mobile: 'meta' },
+      },
+      {
+        id: 'predicted_class',
+        accessorFn: (row) => row.predicted_class ?? '',
+        enableSorting: classification,
+        meta: {
+          label: classification ? 'Resultado' : 'PPA proyectado',
+          mobile: 'badge',
+          csv: (row) => describeResult(row, objective).outcome,
+          ...(classification
+            ? {
+                filter: {
+                  type: 'select' as const,
+                  options: [
+                    { value: 'POSITIVE_EVENT', label: objective.positiveLabel ?? 'Evento previsto' },
+                    { value: 'NEGATIVE_EVENT', label: objective.negativeLabel ?? 'Sin evento previsto' },
+                  ],
+                },
+              }
+            : {}),
+        },
+        cell: ({ row }) => describeResult(row.original, objective).outcome,
+      },
+      {
+        id: 'event_probability',
+        accessorFn: (row) => row.event_probability ?? undefined,
+        enableSorting: classification,
+        meta: {
+          label: classification ? 'Probabilidad' : 'Intervalo',
+          mobile: 'meta',
+          csv: (row) => describeResult(row, objective).detail,
+        },
+        cell: ({ row }) => describeResult(row.original, objective).detail,
+      },
+      {
+        id: 'generated_at',
+        accessorFn: (row) => row.generated_at,
+        enableSorting: false,
+        meta: { label: 'Generada', mobile: 'meta', csv: (row) => row.generated_at },
+        cell: ({ row }) => (
+          <span className="text-muted-foreground">{new Date(row.original.generated_at).toLocaleString()}</span>
+        ),
+      },
+    ];
+  }, [objective]);
 
   const submitBatch = async () => {
     if (!programRef.trim() || !cutId.trim()) {
@@ -273,7 +475,7 @@ export default function PredictionsPage() {
               onChange={(next) => {
                 setEventType(next);
                 setPublication(null);
-                setOffset(0);
+                resetTable();
                 setMessage('');
               }}
             />
@@ -304,6 +506,7 @@ export default function PredictionsPage() {
                   )?.cut_id ?? '',
                 );
                 setPublication(null);
+                resetTable();
                 setMessage('');
               }}
               disabled={optionsLoading || academicOptions.programs.length === 0}
@@ -328,6 +531,7 @@ export default function PredictionsPage() {
               onChange={(event) => {
                 setCutId(event.target.value);
                 setPublication(null);
+                resetTable();
                 setMessage('');
               }}
               disabled={optionsLoading || availableCuts.length === 0}
@@ -346,7 +550,7 @@ export default function PredictionsPage() {
           </label>
           <button
             className="rounded-lg border border-border px-4 py-2 font-medium hover:bg-muted disabled:opacity-50"
-            onClick={() => readCurrent()}
+            onClick={() => void readCurrent(tableState)}
             disabled={loading || optionsLoading || !programRef || !cutId}
           >
             Consultar
@@ -400,73 +604,39 @@ export default function PredictionsPage() {
                     · lote {publication.batch_id}
                   </p>
                 </div>
-                {!publication.results?.length ? (
+                {publication.result_count === 0 ? (
                   <p className="p-6 text-sm text-muted-foreground">
                     El lote está completo, pero no contiene perfiles elegibles
                     para este corte.
                   </p>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-background/70 text-xs uppercase tracking-wide text-muted-foreground">
-                        <tr>
-                          <th className="px-5 py-3">Estudiante</th>
-                          <th className="px-5 py-3">Programa</th>
-                          <th className="px-5 py-3">
-                            {objective.kind === 'regression' ? 'PPA proyectado' : 'Resultado'}
-                          </th>
-                          <th className="px-5 py-3">
-                            {objective.kind === 'regression' ? 'Intervalo' : 'Probabilidad'}
-                          </th>
-                          <th className="px-5 py-3">Generada</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {publication.results.map((row) => {
-                          const result = describeResult(row, objective);
-                          return (
-                          <tr key={row.subject_ref}>
-                            <td className="px-5 py-3 font-mono">
-                              {row.subject_ref}
-                            </td>
-                            <td className="px-5 py-3">{row.program_ref}</td>
-                            <td className="px-5 py-3">{result.outcome}</td>
-                            <td className="px-5 py-3">{result.detail}</td>
-                            <td className="px-5 py-3 text-muted-foreground">
-                              {new Date(row.generated_at).toLocaleString()}
-                            </td>
-                          </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                    <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-muted-foreground">
-                      <span>
-                        Filas {offset + 1}–
-                        {Math.min(
-                          offset + (publication.results?.length ?? 0),
-                          publication.result_count,
-                        )}{' '}
-                        de {publication.result_count}
-                      </span>
-                      <div className="flex gap-2">
-                        <button
-                          className="rounded border border-border px-3 py-1 hover:bg-muted disabled:opacity-40"
-                          onClick={() => readCurrent(Math.max(0, offset - 100))}
-                          disabled={loading || offset === 0}
-                        >
-                          Anterior
-                        </button>
-                        <button
-                          className="rounded border border-border px-3 py-1 hover:bg-muted disabled:opacity-40"
-                          onClick={() => readCurrent(offset + 100)}
-                          disabled={loading || !publication.has_more}
-                        >
-                          Siguiente
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                  <>
+                    {exportError && (
+                      <p
+                        role="alert"
+                        className="mx-5 mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+                      >
+                        {exportError}
+                      </p>
+                    )}
+                    <DataTable<PredictionResult>
+                      mode="server"
+                      className="rounded-none border-0 shadow-none"
+                      caption="Resultados del lote de predicciones"
+                      columns={columns}
+                      data={publication.results ?? []}
+                      getRowId={(row) => `${row.subject_ref}:${row.program_ref}`}
+                      state={tableState}
+                      onStateChange={onTableStateChange}
+                      totalRows={publication.filtered_count ?? publication.result_count}
+                      loading={loading}
+                      search={{ placeholder: 'Buscar estudiante', label: 'Buscar estudiante' }}
+                      exportCsv={
+                        canExport ? { filename: 'predicciones', onServerExport: (next) => void exportCsv(next) } : false
+                      }
+                      emptyMessage="Esta publicación no tiene resultados."
+                    />
+                  </>
                 )}
               </div>
             )}
