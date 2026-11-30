@@ -13,6 +13,7 @@ const externalPackages = [
   '@dss-monorepo/olap-models',
   '@fontsource-variable/geist',
   '@monaco-editor/react',
+  '@tanstack/react-table',
   '@xyflow/react',
   'class-variance-authority',
   'cn',
