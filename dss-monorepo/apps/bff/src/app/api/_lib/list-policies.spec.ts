@@ -89,16 +89,32 @@ describe('list policies reproduce what each route accepted', () => {
     expect(accepts(ETL_LAUNCHES_LIST_POLICY, 'trigger=CRON')).toBe(false);
   });
 
-  it('academic closures: gestion, periodo, status; ordered by gestion and periodo', () => {
+  it('academic closures: gestion, periodo, status filters', () => {
     expect(accepts(ACADEMIC_CLOSURES_LIST_POLICY, 'gestion=2026&periodo=2&status=CERRADO&sort=gestion,desc&sort=periodo,desc')).toBe(true);
-    expect(accepts(ACADEMIC_CLOSURES_LIST_POLICY, 'sort=gestion,desc')).toBe(false);
     expect(accepts(ACADEMIC_CLOSURES_LIST_POLICY, 'status=OPEN')).toBe(false);
   });
 
-  it('closure events: only page and size', () => {
+  it('closure events: only page, size and sort', () => {
     expect(accepts(CLOSURE_EVENTS_LIST_POLICY, 'page=1&size=100')).toBe(true);
     expect(accepts(CLOSURE_EVENTS_LIST_POLICY, 'size=0')).toBe(false);
     expect(accepts(CLOSURE_EVENTS_LIST_POLICY, 'status=x')).toBe(false);
+  });
+
+  it.each([
+    ['ETL executions', ETL_EXECUTIONS_LIST_POLICY, ['requestedAt', 'startedAt', 'endedAt', 'status', 'executionKind', 'gestion', 'periodo'], ['requestedBy', 'closureId', 'durationMs']],
+    ['ETL launches', ETL_LAUNCHES_LIST_POLICY, ['requestedAt', 'startedAt', 'finishedAt', 'status', 'processCode', 'trigger'], ['hopExecutionId', 'scheduleId', 'resultSummary']],
+    ['academic closures', ACADEMIC_CLOSURES_LIST_POLICY, ['gestion', 'periodo', 'status', 'effectiveAt', 'updatedAt'], ['closureReason', 'createdBySubject', 'version']],
+    ['closure events', CLOSURE_EVENTS_LIST_POLICY, ['occurredAt', 'fromStatus', 'toStatus', 'actorSubject'], ['reason', 'runId', 'eventId']],
+  ])('%s: sort allowlist forwarded to dw-control-service', (_name, policy, allowed, rejected) => {
+    expect(policy.upstreamSort).toBe('forwarded');
+    expect([...policy.sortable].sort()).toEqual([...allowed].sort());
+    for (const field of allowed) {
+      expect(accepts(policy, `sort=${field},asc`)).toBe(true);
+      expect(accepts(policy, `sort=${field},desc`)).toBe(true);
+    }
+    for (const field of rejected) expect(accepts(policy, `sort=${field},asc`)).toBe(false);
+    expect(accepts(policy, `sort=${allowed[0]},sideways`)).toBe(false);
+    expect(accepts(policy, `sort=${allowed[0]},asc&sort=${allowed[0]},desc`)).toBe(false);
   });
 
   it('every list orders by what its service orders by', () => {
@@ -107,6 +123,10 @@ describe('list policies reproduce what each route accepted', () => {
     expect(IAM_CLIENTS_LIST_POLICY.defaultSort).toEqual([{ field: 'clientId', direction: 'asc' }]);
     expect(ETL_EXECUTIONS_LIST_POLICY.defaultSort).toEqual([{ field: 'requestedAt', direction: 'desc' }]);
     expect(ETL_LAUNCHES_LIST_POLICY.defaultSort).toEqual([{ field: 'requestedAt', direction: 'desc' }]);
+    expect(ACADEMIC_CLOSURES_LIST_POLICY.defaultSort).toEqual([
+      { field: 'gestion', direction: 'desc' },
+      { field: 'periodo', direction: 'desc' },
+    ]);
     expect(CLOSURE_EVENTS_LIST_POLICY.defaultSort).toEqual([{ field: 'occurredAt', direction: 'desc' }]);
   });
 });

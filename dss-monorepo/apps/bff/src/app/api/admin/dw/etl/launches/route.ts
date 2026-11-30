@@ -52,6 +52,7 @@ function toLaunchQuery(query: ListQuery): LaunchListQuery {
     ...(status === undefined ? {} : { status: status as EtlLaunchStatus }),
     ...(trigger === undefined ? {} : { trigger: trigger as EtlLaunchTrigger }),
     ...(scheduleId === undefined ? {} : { scheduleId: Number(scheduleId) }),
+    sort: query.sort,
     page: query.page,
     size: query.size,
   };

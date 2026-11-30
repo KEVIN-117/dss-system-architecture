@@ -33,6 +33,7 @@ function toExecutionQuery(query: ListQuery): ExecutionListQuery {
     ...(gestion === undefined ? {} : { gestion: Number(gestion) }),
     ...(periodo === undefined ? {} : { periodo: Number(periodo) }),
     ...(closureId === undefined ? {} : { closureId: Number(closureId) }),
+    sort: query.sort,
     page: query.page,
     size: query.size,
   };
