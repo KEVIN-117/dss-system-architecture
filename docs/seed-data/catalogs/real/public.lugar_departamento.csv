@@ -1,0 +1,42 @@
+cod_dep,departamento,cod_pais,expedido
+-1,OTRO           ,-1,
+0,OTRO           ,27,OT
+1,CHUQUISACA     ,27,CH
+2,LA PAZ         ,27,LP
+3,COCHABAMBA     ,27,CB
+4,ORURO          ,27,OR
+5,POTOSI         ,27,PT
+6,TARIJA         ,27,TJ
+7,SANTA CRUZ     ,27,SC
+8,BENI           ,27,BE
+9,PANDO          ,27,PN
+10,BUENOS AIRES   ,11,
+11,JUJUY          ,11,
+12,SALTA          ,11,
+13,CORDOVA        ,11,
+14,MENDOZA        ,11,
+15,PERU           ,174,
+20,ALEMANIA       ,2,
+110,ARGENTINA      ,11,
+300,BRASIL         ,30,
+301,AFGANISTAN     ,1,
+302,ARMENIA        ,12,
+303,CHILE          ,41,
+304,COLOMBIA       ,45,
+305,CUBA           ,54,
+306,ECUADOR        ,58,
+307,ESTADOS UNIDOS ,65,
+308,NICARAGUA      ,160,
+309,PARAGUAY       ,173,
+310,RUSIA          ,190,
+311,SUIZA          ,210,
+312,UCRANIA        ,226,
+313,OTROS          ,237,
+317,ESPAÑA         ,64,
+318,URUGUAY        ,228,
+320,CHUBUT         ,11,
+325,TUCUMAN        ,11,
+327,VENEZUELA      ,231,
+328,SUECIA         ,238,
+329,HONDURAS       ,90,
+11111,MEXICO         ,150,

@@ -17,7 +17,8 @@
     "seed:scenario": "node dist/cli.js --scenario decline-growth --start-year 2005 --end-year 2026 --export-dir ./out/dataset/local",
     "seed:docker": "docker compose -f docker-compose.yml run --rm --build seeder",
     "seed:docker:down": "docker compose -f docker-compose.yml down",
-    "seed:docker:reset": "docker compose -f docker-compose.yml down --volumes"
+    "seed:docker:reset": "docker compose -f docker-compose.yml down --volumes",
+    "loader:build": "bash loader/build.sh"
   },
   "dependencies": {
     "@faker-js/faker": "^10.6.0",

@@ -1,11 +1,123 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SimulationResult } from '../generators/cohorts.js';
+import type { EntityProgramacion, EntityNotaPlanilla } from '../types/index.js';
 import type { AcademicGenerator } from '../generators/academic.js';
 import type { SchoolGenerator } from '../generators/schools.js';
 import type { SeedMetadata } from '../config/security.js';
+import { NRO_MAX_ARRASTRES } from '../config/simulation.js';
+
+/** Escribe todo el texto en el descriptor (writeSync puede escribir parcialmente). Devuelve los bytes. */
+export function writeAllSync(fd: number, text: string): number {
+  const data = Buffer.from(text, 'utf-8');
+  const slice = 256 * 1024;
+  let off = 0;
+  let retries = 0;
+  while (off < data.length) {
+    try {
+      off += fs.writeSync(fd, data, off, Math.min(slice, data.length - off));
+      retries = 0;
+    } catch (err: any) {
+      // ENOMEM transitorio en bind mounts (Docker Desktop): reintentar con espera breve.
+      if (err?.code !== 'ENOMEM' && err?.code !== 'EAGAIN') throw err;
+      if (++retries > 200) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+  }
+  return data.length;
+}
+
+/** Lee un archivo de texto línea a línea sin cargarlo completo en memoria. */
+export function readLinesSync(file: string, onLine: (line: string) => void): void {
+  const fd = fs.openSync(file, 'r');
+  const buf = Buffer.alloc(1024 * 1024);
+  const decoder = new TextDecoder('utf-8');
+  let rest = '';
+  try {
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, buf.length, null);
+      if (n === 0) break;
+      rest += decoder.decode(buf.subarray(0, n), { stream: true });
+      let from = 0;
+      for (;;) {
+        const nl = rest.indexOf(String.fromCharCode(10), from);
+        if (nl < 0) break;
+        onLine(rest.slice(from, nl));
+        from = nl + 1;
+      }
+      rest = rest.slice(from);
+    }
+    rest += decoder.decode();
+    if (rest.length > 0) onLine(rest);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Destino de las sentencias SQL: acumulador en memoria o archivo en streaming. */
+export interface SqlSink {
+  push(...chunks: string[]): void;
+}
+
+/** Escribe por lotes a un descriptor de archivo, uniendo los fragmentos con '
+'. */
+class FileSqlSink implements SqlSink {
+  private buffer: string[] = [];
+  private bufferedChars = 0;
+  private first = true;
+  public bytes = 0;
+  private sinceSync = 0;
+
+  constructor(private fd: number) {}
+
+  push(...chunks: string[]): void {
+    for (const chunk of chunks) {
+      this.buffer.push(chunk);
+      this.bufferedChars += chunk.length + 1;
+    }
+    if (this.bufferedChars >= 1024 * 1024) this.flush();
+  }
+
+  flush(): void {
+    if (this.buffer.length === 0) return;
+    const text = (this.first ? '' : '\n') + this.buffer.join('\n');
+    this.first = false;
+    const written = writeAllSync(this.fd, text);
+    this.bytes += written;
+    this.sinceSync += written;
+    // fsync periódico: evita acumular páginas sucias (ENOMEM/bloqueos en bind mounts de Docker Desktop).
+    if (this.sinceSync >= 32 * 1024 * 1024) {
+      fs.fsyncSync(this.fd);
+      this.sinceSync = 0;
+    }
+    this.buffer = [];
+    this.bufferedChars = 0;
+  }
+}
 
 export class SqlEmitter {
+  public static readonly REAL_LOOKUP_ORDER = [
+    'public.prs_pais_v2', 'public._bp_estados_civiles', 'public.prs_calificacion', 'public.prs_examen',
+    'academico.carreras_tipos', 'academico.sedes', 'academico.alumnos_estados', 'academico.docentes_tiempo',
+    'public.lugar_departamento', 'public.lugar_provincia', 'public.lugar_localidad',
+  ];
+
+  /** estado_civil del generador (1 soltero, 2 casado, 3 divorciado, 4 viudo) → id real de _bp_estados_civiles. */
+  public static readonly ESTADO_CIVIL_REAL: Record<number, number> = { 1: 1, 2: 4, 3: 9, 4: 7 };
+
+  /** INSERT por lotes de un catálogo real ('' = NULL, todo entre comillas: Postgres coacciona al tipo). */
+  public static realInsert(table: string, rows: Record<string, string>[]): string {
+    const cols = Object.keys(rows[0]);
+    const out: string[] = [];
+    for (let i = 0; i < rows.length; i += 500) {
+      const vals = rows.slice(i, i + 500)
+        .map((r) => '(' + cols.map((c) => (r[c] === '' ? 'NULL' : `'${r[c].replace(/'/g, "''")}'`)).join(', ') + ')')
+        .join(',\n  ');
+      out.push(`INSERT INTO ${table} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES\n  ${vals}\nON CONFLICT DO NOTHING;`);
+    }
+    return out.join('\n');
+  }
+
   /** id_sede del catálogo → academico.sedes.id_sede (código de una letra en Jachasun). */
   private static readonly SEDE_CODE: Record<number, string> = {
     1: 'C', 2: 'L', 3: 'S', 4: 'T', 5: 'N', 6: 'U', 7: 'V', 8: 'R',
@@ -27,7 +139,43 @@ export class SqlEmitter {
     metadata: SeedMetadata,
     clean = false
   ): string {
-    const lines: string[] = [];
+    const chunks: string[] = [];
+    SqlEmitter.emit(simulation, academicGen, schoolGen, metadata, clean, chunks);
+    return chunks.join('\n');
+  }
+
+  /**
+   * Igual que `generateSql` pero escribe en streaming al archivo (sin armar un
+   * único string gigante). Devuelve los bytes escritos. Usar para datasets grandes.
+   */
+  public static writeSqlFile(
+    filePath: string,
+    simulation: SimulationResult,
+    academicGen: AcademicGenerator,
+    schoolGen: SchoolGenerator,
+    metadata: SeedMetadata,
+    clean = false
+  ): number {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const fd = fs.openSync(filePath, 'w');
+    try {
+      const sink = new FileSqlSink(fd);
+      SqlEmitter.emit(simulation, academicGen, schoolGen, metadata, clean, sink);
+      sink.flush();
+      return sink.bytes;
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  private static emit(
+    simulation: SimulationResult,
+    academicGen: AcademicGenerator,
+    schoolGen: SchoolGenerator,
+    metadata: SeedMetadata,
+    clean: boolean,
+    lines: SqlSink
+  ): void {
 
     lines.push('-- ============================================================================');
     lines.push(`-- UATF SYNTHETIC SEED DATASET (DATA-001 / Issue #206)`);
@@ -71,6 +219,12 @@ END $$;`);
     lines.push('-- ----------------------------------------------------------------------------');
     lines.push('-- NIVEL 0: CATÁLOGOS RAÍZ INDEPENDIENTES');
     lines.push('-- ----------------------------------------------------------------------------');
+    // Catálogos institucionales reales (dump jachasun_real, solo columnas permitidas): van primero;
+    // los INSERT de respaldo de más abajo no pisan estas filas (ON CONFLICT DO NOTHING).
+    for (const table of SqlEmitter.REAL_LOOKUP_ORDER) {
+      const rows = academicGen.realCatalogs[table] ?? [];
+      if (rows.length > 0) lines.push(SqlEmitter.realInsert(table, rows));
+    }
     lines.push(`
 INSERT INTO public.prs_pais_v2 (id_pais, pais, estado)
 VALUES (27, 'BOLIVIA', 'A')
@@ -97,18 +251,26 @@ VALUES
   (0, 'OTRAS MODALIDADES', 'OM'),
   (1, 'EXAMEN P.S.A.', 'P.S.A.'),
   (2, 'CURSO PRE - UNIVERSITARIO', 'CPU'),
+  (3, 'EXAMEN P.S.A. (OTRA CONVOCATORIA)', 'P.S.A. 2'),
+  (4, 'CURSO PRE - UNIVERSITARIO (OTRA CONVOCATORIA)', 'CPU 2'),
   (5, 'INGRESO DIRECTO', 'ING. DIRECTO'),
   (6, 'ADMISION POR EXCELENCIA ACADEMICA', 'EXCELENCIA'),
   (7, 'ADMISION EXTRAORDINARIA DEPORTIVA', 'DEPORTIVA'),
   (8, 'ADMISION ESPECIAL (PROFESIONALES)', 'PROFESIONAL'),
   (9, 'CONVENIO C.A.O.P.', 'C.A.O.P.'),
   (10, 'CARRERA SIMULTANEA', 'SIMULTANEA'),
+  (11, 'ADMISION POR CONVENIO (CRISCOS)', 'CRISCOS'),
+  (13, 'TRASPASO DE UNIVERSIDADES (SUB SEDES)', 'TRASPASO SS'),
   (15, 'CAMBIO DE CARRERA', 'CAMBIO'),
+  (20, 'EXAMEN P.S.A. (MODALIDAD ESPECIAL)', 'P.S.A. ESP'),
   (29, 'TRANSFERENCIAS (SUB SEDES)', 'TRANSF. SUBSEDES'),
   (32, 'ADMISION OLIMPIADAS CIENTIFICAS', 'OLIMP. CIENTIFICAS'),
+  (35, 'CURSO PRE - UNIVERSITARIO (MODALIDAD ESPECIAL)', 'CPU ESP'),
   (36, 'TRASPASO DE UNIVERSIDADES', 'TRASPASO'),
+  (41, 'ADMISION DIRECTA POR CONVENIO (ADC)', 'ADC'),
   (42, 'ADMISION ESTUDIANTES INDIGENAS ORIGINARIOS CAMPESINOS', 'INDIGENAS ORIG.'),
-  (43, 'ADMISION PERSONAS CON CAPACIDADES DIFERENTES O DISCAPACIDAD', 'AEPD')
+  (43, 'ADMISION PERSONAS CON CAPACIDADES DIFERENTES O DISCAPACIDAD', 'AEPD'),
+  (44, 'EXAMEN P.S.A. (SEGUNDA INSTANCIA)', 'P.S.A. 3')
 ON CONFLICT (id_examen) DO NOTHING;
 
 INSERT INTO academico.carreras_tipos (tipo, descripcion, semanas)
@@ -154,7 +316,6 @@ WHERE NOT EXISTS (
 INSERT INTO academico.docentes_tiempo (tiempo, descripcion)
 VALUES
   ('TC', 'TIEMPO COMPLETO'),
-  ('MT', 'MEDIO TIEMPO'),
   ('TH', 'TIEMPO HORARIO')
 ON CONFLICT (tiempo) DO NOTHING;
 `);
@@ -211,7 +372,7 @@ ON CONFLICT (id_periodo) DO NOTHING;
       const regimen = p.regime === 'A' ? 'A' : 'S';
       const titulo = SqlEmitter.DEGREE_TITLE[p.degree_level] || 'LICENCIATURA';
       progRowsAlm.push(
-        `('${p.id_programa}', '${progName}', ${idFac}, 0, '${titulo}', 'A', '${regimen}', 'CAR', '${sede}', '${p.id_programa}', 3, 51, 40, 1, 2, 'NORMAL', true, 1, 2018)`
+        `('${p.id_programa}', '${progName}', ${idFac}, 0, '${titulo}', 'A', '${regimen}', 'CAR', '${sede}', '${p.id_programa}', 3, 51, 40, 1, ${NRO_MAX_ARRASTRES}, 'NORMAL', true, 1, 2018)`
       );
     }
 
@@ -246,12 +407,12 @@ ON CONFLICT (cod_prov) DO NOTHING;
 `);
 
     // Docentes
-    const docRows = academicGen.teachers
-      .map(
+    const docRows = [
+      ...academicGen.teachers.map(
         (d) =>
-          `(${d.id_docente}, '${d.nombres}', '${d.paterno}', '${d.materno}', '${d.clave}', '${d.estado}', '${d.ci}', '${d.id_programa}', '${d.tiempo}', '${d.usuario}')`
-      )
-      .join(',\n  ');
+          `(${d.id_docente}, '${d.nombres}', '${d.paterno}', '${d.materno}', '${d.clave}', '${d.estado}', '${d.ci}', '${d.id_programa}', ${d.tiempo === null ? 'NULL' : `'${d.tiempo}'`}, '${d.usuario}')`
+      ),
+    ].join(',\n  ');
     lines.push(`
 INSERT INTO academico.docentes (id_docente, nombres, paterno, materno, clave, estado, ci, id_programa, tiempo, usuario)
 VALUES
@@ -337,13 +498,14 @@ ON CONFLICT (id_colegio) DO NOTHING;
       const asigRows = academicGen.teacherAssignments
         .map(
           (a) =>
-            `(${a.id_dct_asignaciones}, ${a.id_docente}, '${a.id_programa}', ${a.id_materia}, ${a.id_grupo}, ${a.id_gestion}, ${a.id_periodo}, 'N', 'N', 60, 'A')`
+            `(${a.id_dct_asignaciones}, ${a.id_docente}, '${a.id_programa}', ${a.id_materia}, ${a.id_grupo}, ${a.id_gestion}, ${a.id_periodo}, 'N', 'N', ${a.cupo_max}, 'A', ${a.estado ?? 'NULL'}, ${a.tipo_docente === null ? 'NULL' : `'${a.tipo_docente}'`})`
         )
         .join(',\n  ');
       lines.push(`
 INSERT INTO academico.dct_asignaciones (
   id_dct_asignaciones, id_docente, id_programa, id_materia, id_grupo,
-  id_gestion, id_periodo, tipo_calificacion, se_elegido, cupo_max, _estado
+  id_gestion, id_periodo, tipo_calificacion, se_elegido, cupo_max, _estado,
+  estado, tipo_docente
 ) VALUES
   ${asigRows}
 ON CONFLICT (id_dct_asignaciones) DO NOTHING;
@@ -366,7 +528,8 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         'id_calificacion', 'tel_per', 'zona', 'estado_civil', 'tdni',
         'email', 'nacionalidad', 'tipo_nro_dip'
       ],
-      simulation.uatfDatos.map((d) => [
+      simulation.uatfDatos,
+      (d) => [
         `'${d.id_ra}'`,
         `'${d.nro_dip}'`,
         `'${d.paterno.replace(/'/g, "''")}'`,
@@ -386,12 +549,12 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         `'${d.id_calificacion}'`,
         `'${d.tel_per}'`,
         `'${d.zona.replace(/'/g, "''")}'`,
-        d.estado_civil,
+        SqlEmitter.ESTADO_CIVIL_REAL[d.estado_civil] ?? d.estado_civil,
         `'${d.tdni}'`,
         `'${d.email.replace(/'/g, "''")}'`,
         `'${d.nacionalidad}'`,
         `'${d.tipo_nro_dip}'`,
-      ])
+      ]
     );
 
     // =========================================================================
@@ -409,7 +572,8 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         'examen', 'id_acceso', 'id_periodo', 'id_gestion', 'nota',
         '_estado', '_id_usuario'
       ],
-      simulation.postulantes.map((p) => [
+      simulation.postulantes,
+      (p) => [
         p.id_alumno,
         `'${p.id_programa}'`,
         `'${p.id_ra}'`,
@@ -427,7 +591,7 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         p.nota,
         `'${p._estado}'`,
         `'${p._id_usuario}'`,
-      ])
+      ]
     );
 
     SqlEmitter.appendBatchedInserts(
@@ -436,9 +600,10 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
       [
         'id_alumno', 'id_programa', 'id_ra', 'fec_inscripcion', 'fec_egreso',
         'id_plan', 'id_grado', 'estado', 'tipo_alumno', 'id_tipo_aprobacion',
-        'carrera', 'ssu', '_fecha_registro'
+        'carrera', 'ssu', '_fecha_registro', 'id_postulante'
       ],
-      simulation.alumnos.map((a) => [
+      simulation.alumnos,
+      (a) => [
         a.id_alumno,
         `'${a.id_programa}'`,
         `'${a.id_ra}'`,
@@ -452,7 +617,8 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         a.carrera,
         `'${a.ssu}'`,
         `'${a._fecha_registro}'`,
-      ])
+        a.id_postulante,
+      ]
     );
 
     // =========================================================================
@@ -470,7 +636,8 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         'fec_registro', 'ult_usuario', 'estado', 'tramite', 'tipo',
         '_registrado', 'id_tipo_matricula'
       ],
-      simulation.matriculas.map((m) => [
+      simulation.matriculas,
+      (m) => [
         m.id_matricula,
         m.id_gestion,
         m.id_periodo,
@@ -483,7 +650,7 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         `'${m.tipo}'`,
         `'${m.registrado}'`,
         `'${m.id_tipo_matricula}'`,
-      ])
+      ]
     );
 
     SqlEmitter.appendBatchedInserts(
@@ -494,7 +661,8 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         'envia', 'id_tipo_transaccion', 'estado', 'fec_pago', 'costo',
         'id_gestion', 'id_periodo'
       ],
-      simulation.cajasTransacciones.map((t) => [
+      simulation.cajasTransacciones,
+      (t) => [
         t.id_transaccion,
         `'${t.id_ra}'`,
         t.id_alumno,
@@ -507,7 +675,7 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         t.costo,
         t.id_gestion,
         t.id_periodo,
-      ])
+      ]
     );
 
     SqlEmitter.appendBatchedInserts(
@@ -518,7 +686,8 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         'costo', 'fecha', 'id_gestion', 'id_periodo', 'ult_usuario', 'estado',
         'id_ra', 'envia', 'id_tipo_transaccion', 'sistema', 'id_caja_tran'
       ],
-      simulation.valoresTransacciones.map((v) => [
+      simulation.valoresTransacciones,
+      (v) => [
         v.id_transaccion,
         v.id_alumno,
         `'${v.id_programa}'`,
@@ -535,14 +704,14 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         v.id_tipo_transaccion,
         `'${v.sistema}'`,
         v.id_caja_tran,
-      ])
+      ]
     );
 
     // =========================================================================
     // NIVEL 7: PROGRAMACIONES, NOTAS Y GRADUADOS
     // =========================================================================
     lines.push('-- ----------------------------------------------------------------------------');
-    lines.push(`-- NIVEL 7: TRANSACCIONES ACADÉMICAS (Notas: ${simulation.notasPlanilla.length}, Graduados: ${simulation.graduados.length})`);
+    lines.push(`-- NIVEL 7: TRANSACCIONES ACADÉMICAS (Notas: ${simulation.notasCount}, Graduados: ${simulation.graduados.length})`);
     lines.push('-- ----------------------------------------------------------------------------');
 
     SqlEmitter.appendBatchedInserts(
@@ -554,7 +723,72 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         'sparcial', 'tparcial', 'cparcial', 'nota', 'nota_2da',
         'nota_ex_mesa', '_estado', 'tipo_programacion'
       ],
-      simulation.programaciones.map((pr) => [
+      simulation.programaciones,
+      SqlEmitter.programacionRow,
+      250,
+      simulation.spool?.programacionesFile
+    );
+
+    SqlEmitter.appendBatchedInserts(
+      lines,
+      'academico.notas_planilla',
+      [
+        'id_matricula', 'id_gestion', 'id_periodo', 'id_alumno', 'id_materia',
+        'grupo', 'nota', 'ult_usuario', 'estado', 'observacion',
+        'nota_2da', 'nota_ex_mesa', 'pparcial', 'sparcial', 'tparcial',
+        'cparcial', 'promparcial', 'pract', 'prompract', 'lab',
+        'promlab', 'notapres', 'exfinal', 'promexfinal', 'tipo',
+        '_fecha_creacion', '_unique', '__estado', '__obsv'
+      ],
+      simulation.notasPlanilla,
+      SqlEmitter.notaRow,
+      250,
+      simulation.spool?.notasFile
+    );
+
+    if (simulation.graduados.length > 0) {
+      const modalityId: Record<string, number> = {
+        'TESIS DE GRADO': 1, 'PROYECTO DE GRADO': 2, 'TRABAJO DIRIGIDO': 3, 'EXCELENCIA ACADEMICA': 4,
+      };
+      const programs = new Map<string, any>(academicGen.programs.map((p: any) => [p.id_programa, p]));
+      SqlEmitter.appendBatchedInserts(
+        lines,
+        'actas_graduacion.graduados',
+        [
+          'id', 'id_alumno', 'titulo', 'id_modalidad', 'fecha_graduacion', 'id_gestion',
+          'nota_graduacion', '_registrado', '_estado', '_id_usuario', 'nro_dip', 'id_programa'
+        ],
+        simulation.graduados,
+        (g) => {
+          const program = programs.get(g.id_programa);
+          const degree = SqlEmitter.DEGREE_TITLE[program?.degree_level] || 'LICENCIATURA';
+          const titulo = `${degree} EN ${String(program?.name || g.id_programa)}`.replace(/'/g, "''");
+          return [
+            g.id,
+            g.id_alumno,
+            `'${titulo}'`,
+            modalityId[g.modalidad_graduacion] ?? 1,
+            `'${g.fecha_graduacion}'`,
+            g.id_gestion,
+            g.nota_defensa,
+            `'${g._registrado}'`,
+            `'A'`,
+            `'seed_titulacion'`,
+            `'${g.nro_dip}'`,
+            `'${g.id_programa}'`,
+          ];
+        }
+      );
+    }
+
+    lines.push('');
+    lines.push('COMMIT;');
+    lines.push('');
+  }
+
+  /** Fila VALUES de alm_programaciones (pública: el simulador la usa al volcar a disco). */
+  public static programacionRow(pr: EntityProgramacion): (string | number)[] {
+    return [
         pr.id,
         pr.id_alumno,
         pr.id_materia,
@@ -573,21 +807,12 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         pr.nota_ex_mesa,
         `'${pr._estado}'`,
         `'${pr.tipo_programacion}'`,
-      ])
-    );
+      ];
+  }
 
-    SqlEmitter.appendBatchedInserts(
-      lines,
-      'academico.notas_planilla',
-      [
-        'id_matricula', 'id_gestion', 'id_periodo', 'id_alumno', 'id_materia',
-        'grupo', 'nota', 'ult_usuario', 'estado', 'observacion',
-        'nota_2da', 'nota_ex_mesa', 'pparcial', 'sparcial', 'tparcial',
-        'cparcial', 'promparcial', 'pract', 'prompract', 'lab',
-        'promlab', 'notapres', 'exfinal', 'promexfinal', 'tipo',
-        '_fecha_creacion', '_unique', '__estado', '__obsv'
-      ],
-      simulation.notasPlanilla.map((n) => [
+  /** Fila VALUES de notas_planilla. */
+  public static notaRow(n: EntityNotaPlanilla): (string | number)[] {
+    return [
         n.id_matricula,
         n.id_gestion,
         n.id_periodo,
@@ -617,66 +842,43 @@ ON CONFLICT (id_dct_asignaciones) DO NOTHING;
         n._unique,
         `'${n.__estado}'`,
         `'${n.__obsv}'`,
-      ])
-    );
-
-    if (simulation.graduados.length > 0) {
-      const modalityId: Record<string, number> = {
-        'TESIS DE GRADO': 1, 'PROYECTO DE GRADO': 2, 'TRABAJO DIRIGIDO': 3, 'EXCELENCIA ACADEMICA': 4,
-      };
-      const programs = new Map<string, any>(academicGen.programs.map((p: any) => [p.id_programa, p]));
-      SqlEmitter.appendBatchedInserts(
-        lines,
-        'actas_graduacion.graduados',
-        [
-          'id', 'id_alumno', 'titulo', 'id_modalidad', 'fecha_graduacion', 'id_gestion',
-          'nota_graduacion', '_registrado', '_estado', '_id_usuario', 'nro_dip', 'id_programa'
-        ],
-        simulation.graduados.map((g) => {
-          const program = programs.get(g.id_programa);
-          const degree = SqlEmitter.DEGREE_TITLE[program?.degree_level] || 'LICENCIATURA';
-          const titulo = `${degree} EN ${String(program?.name || g.id_programa)}`.replace(/'/g, "''");
-          return [
-            g.id,
-            g.id_alumno,
-            `'${titulo}'`,
-            modalityId[g.modalidad_graduacion] ?? 1,
-            `'${g.fecha_graduacion}'`,
-            g.id_gestion,
-            g.nota_defensa,
-            `'${g._registrado}'`,
-            `'A'`,
-            `'seed_titulacion'`,
-            `'${g.nro_dip}'`,
-            `'${g.id_programa}'`,
-          ];
-        })
-      );
-    }
-
-    lines.push('');
-    lines.push('COMMIT;');
-    lines.push('');
-
-    return lines.join('\n');
+      ];
   }
 
-  private static appendBatchedInserts(
-    lines: string[],
+  private static appendBatchedInserts<T>(
+    lines: SqlSink,
     tableName: string,
     columns: string[],
-    rows: (string | number)[][],
-    batchSize = 250
+    items: readonly T[],
+    toRow: (item: T) => (string | number)[],
+    batchSize = 250,
+    spoolFile?: string
   ): void {
-    if (rows.length === 0) return;
-
     const colList = columns.join(', ');
+    const emitBatch = (parts: string[]) =>
+      lines.push(`INSERT INTO ${tableName} (${colList}) VALUES\n  ${parts.join(',' + '\n  ')}\nON CONFLICT DO NOTHING;\n`);
 
-    for (let i = 0; i < rows.length; i += batchSize) {
-      const slice = rows.slice(i, i + batchSize);
-      const valuesList = slice.map((r) => `(${r.join(', ')})`).join(',\n  ');
+    // Filas ya serializadas en disco (simulación con spool): lectura en streaming.
+    if (spoolFile) {
+      let batch: string[] = [];
+      readLinesSync(spoolFile, (line) => {
+        batch.push(line);
+        if (batch.length >= batchSize) {
+          emitBatch(batch);
+          batch = [];
+        }
+      });
+      if (batch.length > 0) emitBatch(batch);
+      return;
+    }
 
-      lines.push(`INSERT INTO ${tableName} (${colList}) VALUES\n  ${valuesList}\nON CONFLICT DO NOTHING;\n`);
+    // Los valores se materializan por lote (no toda la tabla a la vez) para
+    // mantener acotada la memoria con millones de filas.
+    for (let i = 0; i < items.length; i += batchSize) {
+      const end = Math.min(i + batchSize, items.length);
+      const parts: string[] = [];
+      for (let k = i; k < end; k++) parts.push(`(${toRow(items[k]).join(', ')})`);
+      emitBatch(parts);
     }
   }
 
