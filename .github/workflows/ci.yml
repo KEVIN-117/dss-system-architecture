@@ -102,6 +102,8 @@ jobs:
           nx-cache-scope: quality
       - name: Run affected lint and tests
         run: bun nx affected -t lint test --parallel=3
+      - name: Run affected typecheck
+        run: bun nx affected -t typecheck --parallel=3
       # Application builds run in their e2e shard next to the tests that use them.
       - name: Build affected libraries
         run: bun nx affected -t build --parallel=3 --exclude='tag:type:app,tag:type:bff,tag:type:e2e'
