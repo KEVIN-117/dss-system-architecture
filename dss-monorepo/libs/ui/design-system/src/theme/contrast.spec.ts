@@ -167,6 +167,11 @@ describe.each(Object.entries(inverse))('inverse surface %s', (name, tokens) => {
       expectRatio(name, tokens, fg, '--inverse', 4.5);
     },
   );
+
+  it('keeps the gateway accent and error colour readable on --inverse', () => {
+    expectRatio(name, tokens, '--inverse-accent', '--inverse', 4.5);
+    expectRatio(name, tokens, '--inverse-destructive', '--inverse', 4.5);
+  });
 });
 
 /* ---- Chart adjacency (see the comment above --chart-1 in globals.css) ---- */

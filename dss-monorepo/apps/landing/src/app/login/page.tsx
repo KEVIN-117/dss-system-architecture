@@ -60,12 +60,11 @@ function LoginContent() {
 
   return (
     <GatewayScene
-      image="/images/dsa.png"
-      imagePosition="origin-top object-[50%_30%] lg:object-[50%_0%]"
+      scene={error ? 'error' : 'pending'}
       tone={error ? 'error' : 'working'}
     >
       <div className="flex items-center gap-3">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl border border-white/15 bg-white/10 p-1.5">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl border border-inverse-foreground/15 bg-inverse-foreground/10 p-1.5">
           <Image
             src="/images/dsa.png"
             alt="Escudo de la Dirección de Servicios Académicos"
@@ -76,16 +75,16 @@ function LoginContent() {
         </span>
         <div className="leading-tight">
           <GatewayEyebrow>UATF · DSA</GatewayEyebrow>
-          <p className="mt-1 text-sm font-medium text-white/80">
+          <p className="mt-1 text-sm font-medium text-inverse-foreground/80">
             Dirección de Servicios Académicos
           </p>
         </div>
       </div>
 
-      <h1 className="mt-8 bg-linear-to-br from-white via-white to-dss-cyan-400/80 bg-clip-text font-heading text-3xl leading-[1.1] font-semibold tracking-tight text-balance text-transparent sm:text-[2.25rem]">
+      <h1 className="mt-8 bg-linear-to-br from-inverse-foreground via-inverse-foreground to-inverse-accent/80 bg-clip-text font-heading text-3xl leading-[1.1] font-semibold tracking-tight text-balance text-transparent sm:text-[2.25rem]">
         Portal de Servicios Académicos
       </h1>
-      <p className="mt-3 text-sm leading-relaxed text-white/65 sm:text-base">
+      <p className="mt-3 text-sm leading-relaxed text-inverse-muted-foreground sm:text-base">
         Inicia sesión con tu cuenta institucional para entrar al portal que
         corresponde a tu rol.
       </p>
@@ -93,7 +92,7 @@ function LoginContent() {
       {error ? (
         <p
           role="alert"
-          className="mt-6 flex gap-3 rounded-2xl border border-dss-red-500/40 bg-dss-red-500/10 p-4 text-sm leading-relaxed text-red-200"
+          className="mt-6 flex gap-3 rounded-2xl border border-inverse-destructive/40 bg-inverse-destructive/10 p-4 text-sm leading-relaxed text-inverse-destructive"
         >
           <AlertIcon />
           <span>{error}</span>
@@ -108,11 +107,11 @@ function LoginContent() {
             setIsStarting(true);
             login(callbackUrl());
           }}
-          className="group relative inline-flex h-12 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-linear-to-r from-dss-cyan-400 to-dss-blue-500 px-5 text-sm font-semibold text-dss-navy-950 shadow-[0_10px_30px_-10px] shadow-dss-cyan-400/70 transition-[transform,box-shadow,filter] hover:-translate-y-px hover:shadow-[0_14px_36px_-10px] hover:shadow-dss-cyan-400/90 hover:brightness-110 disabled:pointer-events-none disabled:opacity-70"
+          className="group relative inline-flex h-12 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-inverse-accent px-5 text-sm font-semibold text-inverse shadow-[0_10px_30px_-10px] shadow-inverse-accent/70 transition-[transform,box-shadow,filter] hover:-translate-y-px hover:shadow-[0_14px_36px_-10px] hover:shadow-inverse-accent/90 hover:brightness-110 disabled:pointer-events-none disabled:opacity-70"
         >
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-white/35 opacity-0 transition-[left,opacity] duration-700 group-hover:left-[110%] group-hover:opacity-100"
+            className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-inverse-foreground/35 opacity-0 transition-[left,opacity] duration-700 group-hover:left-[110%] group-hover:opacity-100"
           />
           {isBusy ? <SpinnerIcon /> : <LoginIcon />}
           {isBusy ? 'Verificando sesión…' : 'Iniciar sesión'}
@@ -125,14 +124,14 @@ function LoginContent() {
             setIsStarting(true);
             register(callbackUrl());
           }}
-          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 text-sm font-medium text-white/90 transition-colors hover:border-dss-cyan-400/50 hover:bg-white/10 disabled:pointer-events-none disabled:opacity-50"
+          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-inverse-foreground/15 bg-inverse-foreground/5 px-5 text-sm font-medium text-inverse-foreground/90 transition-colors hover:border-inverse-accent/50 hover:bg-inverse-foreground/10 disabled:pointer-events-none disabled:opacity-50"
         >
           <UserPlusIcon />
           Crear cuenta
         </button>
       </div>
 
-      <p className="mt-8 flex gap-3 border-t border-white/10 pt-6 text-xs leading-relaxed text-white/50">
+      <p className="mt-8 flex gap-3 border-t border-inverse-foreground/10 pt-6 text-xs leading-relaxed text-inverse-muted-foreground">
         <LockIcon />
         <span>
           Te llevaremos al servicio de identidad de la universidad. Tu
@@ -200,7 +199,7 @@ function LockIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="mt-px size-4 shrink-0 text-dss-cyan-400/80"
+      className="mt-px size-4 shrink-0 text-inverse-accent/80"
       strokeWidth={2}
       {...iconProps}
     >

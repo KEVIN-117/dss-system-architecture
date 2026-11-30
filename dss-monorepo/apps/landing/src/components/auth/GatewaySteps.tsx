@@ -45,10 +45,10 @@ export function GatewaySteps({
         const state = stepState(index, currentIndex, tone);
         const labelColor =
           state === 'pending'
-            ? 'text-white/35'
+            ? 'text-inverse-muted-foreground/70'
             : state === 'error'
-              ? 'text-red-300'
-              : 'text-white/85';
+              ? 'text-inverse-destructive'
+              : 'text-inverse-foreground/85';
         return (
           <li key={item.id} className="flex flex-1 items-center gap-2">
             <StepDot state={state} />
@@ -61,7 +61,7 @@ export function GatewaySteps({
             {index < GATEWAY_STEPS.length - 1 ? (
               <span
                 aria-hidden="true"
-                className={`h-px flex-1 transition-colors duration-500 ${index < currentIndex ? 'bg-linear-to-r from-dss-cyan-400/80 to-dss-blue-500/60' : 'bg-white/10'}`}
+                className={`h-px flex-1 transition-colors duration-500 ${index < currentIndex ? 'bg-linear-to-r from-inverse-accent/80 to-inverse-accent/30' : 'bg-inverse-foreground/10'}`}
               />
             ) : null}
           </li>
@@ -76,7 +76,7 @@ function StepDot({ state }: { state: StepState }) {
     return (
       <span
         aria-hidden="true"
-        className="grid size-5 shrink-0 place-items-center rounded-full bg-dss-cyan-400/20 text-dss-cyan-400 ring-1 ring-dss-cyan-400/50"
+        className="grid size-5 shrink-0 place-items-center rounded-full bg-inverse-accent/20 text-inverse-accent ring-1 ring-inverse-accent/50"
       >
         <svg
           viewBox="0 0 16 16"
@@ -98,8 +98,8 @@ function StepDot({ state }: { state: StepState }) {
         aria-hidden="true"
         className="relative grid size-5 shrink-0 place-items-center"
       >
-        <span className="absolute inset-0 animate-ping rounded-full bg-dss-cyan-400/40" />
-        <span className="size-2.5 rounded-full bg-dss-cyan-400 shadow-[0_0_10px] shadow-dss-cyan-400" />
+        <span className="absolute inset-0 animate-ping rounded-full bg-inverse-accent/40" />
+        <span className="size-2.5 rounded-full bg-inverse-accent shadow-[0_0_10px] shadow-inverse-accent" />
       </span>
     );
   }
@@ -107,18 +107,18 @@ function StepDot({ state }: { state: StepState }) {
     return (
       <span
         aria-hidden="true"
-        className="grid size-5 shrink-0 place-items-center rounded-full bg-dss-red-500/20 ring-1 ring-dss-red-500/60"
+        className="grid size-5 shrink-0 place-items-center rounded-full bg-inverse-destructive/20 ring-1 ring-inverse-destructive/60"
       >
-        <span className="size-2 rounded-full bg-red-400" />
+        <span className="size-2 rounded-full bg-inverse-destructive" />
       </span>
     );
   }
   return (
     <span
       aria-hidden="true"
-      className="grid size-5 shrink-0 place-items-center rounded-full ring-1 ring-white/15"
+      className="grid size-5 shrink-0 place-items-center rounded-full ring-1 ring-inverse-foreground/15"
     >
-      <span className="size-1.5 rounded-full bg-white/25" />
+      <span className="size-1.5 rounded-full bg-inverse-foreground/25" />
     </span>
   );
 }
