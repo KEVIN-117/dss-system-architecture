@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.11.0...rector-dashboard-v1.12.0) (2026-11-30)
+
+
+### Features
+
+* **design-system:** DataTable dinámico con TanStack ([#517](https://github.com/KEVIN-117/dss-system-architecture/issues/517)) ([9935dcb](https://github.com/KEVIN-117/dss-system-architecture/commit/9935dcb68c5bc01ce2fc948a0171453a878a09bf)), closes [#510](https://github.com/KEVIN-117/dss-system-architecture/issues/510)
+
 ## [1.11.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.10.0...rector-dashboard-v1.11.0) (2026-11-30)
 
 
