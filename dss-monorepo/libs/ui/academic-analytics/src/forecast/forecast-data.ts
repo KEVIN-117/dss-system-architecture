@@ -1,5 +1,6 @@
 /** Program forecasts for the academic dashboards (PRED-108), read through the BFF prediction facade. */
 import type { ForecastBandPoint } from '@dss-monorepo/charts';
+import { randomUuid } from '../random-uuid';
 
 /** Series shown to academic authorities: applications, admitted and enrolled students per program. */
 export type ForecastSeriesCode = 'APPLICATIONS_BY_PROGRAM' | 'ADMITTED_BY_PROGRAM' | 'ENROLLED_BY_PROGRAM';
@@ -128,7 +129,7 @@ export async function submitForecastJob(input: {
       cache: 'no-store',
       headers: {
         'Content-Type': 'application/json',
-        'Idempotency-Key': crypto.randomUUID(),
+        'Idempotency-Key': randomUuid(),
       },
       body: JSON.stringify({
         cadence: input.cadence,

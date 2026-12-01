@@ -5,6 +5,7 @@
  */
 import { serializeListQuery, type ListQuery, type Page } from '@dss-monorepo/list-query';
 import { responseError, type MlAlgorithm, type ModelCadence } from './ml-operations';
+import { randomUuid } from './random-uuid';
 
 const BFF_BASE_URL = process.env.NEXT_PUBLIC_BFF_URL?.trim().replace(/\/$/, '') ?? '';
 const ML_URL = `${BFF_BASE_URL}/api/admin/ml`;
@@ -217,7 +218,7 @@ async function request<T>(path: string, init: RequestInit & { idempotent?: boole
     headers: {
       Accept: 'application/json',
       ...(rest.body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      ...(idempotent ? { 'Idempotency-Key': crypto.randomUUID() } : {}),
+      ...(idempotent ? { 'Idempotency-Key': randomUuid() } : {}),
       ...(headers as Record<string, string> | undefined),
     },
   });
