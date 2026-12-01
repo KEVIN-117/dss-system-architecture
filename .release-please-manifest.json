@@ -2,17 +2,17 @@
   "auth-service": "1.16.0",
   "olap-service": "1.4.1",
   "infra/keycloak": "1.14.0",
-  "etl-layer/apache-hop": "1.4.0",
+  "etl-layer/apache-hop": "1.5.0",
   "infra/dw-schema": "1.13.0",
   "infra/dw-control-db-provision": "1.1.0",
-  "infra/olap": "1.1.0",
+  "infra/olap": "1.2.0",
   "dss-monorepo/apps/bff": "1.20.0",
   "dw-control-service": "1.8.0",
   "dss-monorepo/apps/docs-portal": "1.16.0",
   "dss-monorepo/apps/admin-portal": "1.24.0",
   "dss-monorepo/apps/rector-dashboard": "1.15.0",
-  "dss-monorepo/apps/director-dashboard": "1.11.0",
+  "dss-monorepo/apps/director-dashboard": "1.12.0",
   "dss-monorepo/apps/decano-dashboard": "1.10.0",
   "dss-monorepo/apps/landing": "1.4.0",
-  "dss-monorepo/apps/olap-workspace": "1.7.0"
+  "dss-monorepo/apps/olap-workspace": "1.8.0"
 }
