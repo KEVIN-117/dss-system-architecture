@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.1](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.24.0...admin-portal-v1.24.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* cierre academico selector bug ([#592](https://github.com/KEVIN-117/dss-system-architecture/issues/592)) ([e57cd82](https://github.com/KEVIN-117/dss-system-architecture/commit/e57cd825b89da970a05577c187fb4ba7b33a5ae1))
+
 ## [1.24.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.23.0...admin-portal-v1.24.0) (2026-11-30)
 
 
