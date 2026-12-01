@@ -24,6 +24,9 @@ import {
  * - The gestión is one choice for the whole portal, made in the header. Each
  *   panel publishes the gestiones it has data for, so the header always lists
  *   the ones the current page can show.
+ * - The periodo is optional and only for the panels that opt in (OLAP-107): it
+ *   narrows the gestión to one of its periods and is cleared whenever the
+ *   gestión changes or the value is not offered any more.
  */
 interface AcademicScopeState {
   units: string[];
@@ -33,6 +36,10 @@ interface AcademicScopeState {
   /** The current panel can also show every gestión at once (ALL_YEARS). */
   allowAll: boolean;
   year: string;
+  /** Periodos of the selected gestión the current panel can filter by (captions). */
+  periods: string[];
+  /** Selected periodo caption, or '' for every periodo. */
+  period: string;
 }
 
 /** The "Todas las gestiones" choice, for panels that can aggregate them. */
@@ -46,6 +53,8 @@ interface AcademicScopeValue extends AcademicScopeState {
   setUnit: (unit: string) => void;
   setYears: (years: string[], allowAll?: boolean) => void;
   setYear: (year: string) => void;
+  setPeriods: (periods: string[]) => void;
+  setPeriod: (period: string) => void;
 }
 
 const AcademicScopeContext = createContext<AcademicScopeValue | null>(null);
@@ -56,6 +65,8 @@ const EMPTY_SCOPE: AcademicScopeState = {
   years: [],
   allowAll: false,
   year: '',
+  periods: [],
+  period: '',
 };
 
 /** Per-tab memory of the unit names and gestión, so a reload keeps them. */
@@ -77,6 +88,8 @@ function readStoredScope(roleLabel: string): AcademicScopeState {
       years: [],
       allowAll: false,
       year: typeof parsed.year === 'string' ? parsed.year : '',
+      periods: [],
+      period: typeof parsed.period === 'string' ? parsed.period : '',
     };
   } catch {
     return EMPTY_SCOPE;
@@ -114,12 +127,41 @@ function useScopeState(initial: AcademicScopeState) {
   const setYear = useCallback(
     (year: string) =>
       setState((current) =>
-        current.year === year ? current : { ...current, year },
+        // A periodo belongs to its gestión: a new gestión starts with every periodo.
+        current.year === year
+          ? current
+          : { ...current, year, period: '', periods: [] },
+      ),
+    [],
+  );
+  const setPeriods = useCallback(
+    (periods: string[]) =>
+      setState((current) =>
+        current.periods.length === periods.length &&
+        current.periods.every((period, index) => period === periods[index])
+          ? current
+          : { ...current, periods },
+      ),
+    [],
+  );
+  const setPeriod = useCallback(
+    (period: string) =>
+      setState((current) =>
+        current.period === period ? current : { ...current, period },
       ),
     [],
   );
 
-  return { state, setState, setUnits, setUnit, setYears, setYear };
+  return {
+    state,
+    setState,
+    setUnits,
+    setUnit,
+    setYears,
+    setYear,
+    setPeriods,
+    setPeriod,
+  };
 }
 
 export function AcademicScopeProvider({
@@ -129,8 +171,16 @@ export function AcademicScopeProvider({
   roleLabel: string;
   children: ReactNode;
 }) {
-  const { state, setState, setUnits, setUnit, setYears, setYear } =
-    useScopeState(EMPTY_SCOPE);
+  const {
+    state,
+    setState,
+    setUnits,
+    setUnit,
+    setYears,
+    setYear,
+    setPeriods,
+    setPeriod,
+  } = useScopeState(EMPTY_SCOPE);
 
   // Restore after mount (not during render) so server and client markup match.
   useEffect(() => {
@@ -149,6 +199,7 @@ export function AcademicScopeProvider({
           units: state.units,
           unit: state.unit,
           year: state.year,
+          period: state.period,
         }),
       );
     } catch {
@@ -165,8 +216,19 @@ export function AcademicScopeProvider({
       setUnit,
       setYears,
       setYear,
+      setPeriods,
+      setPeriod,
     }),
-    [state, roleLabel, setUnits, setUnit, setYears, setYear],
+    [
+      state,
+      roleLabel,
+      setUnits,
+      setUnit,
+      setYears,
+      setYear,
+      setPeriods,
+      setPeriod,
+    ],
   );
   return (
     <AcademicScopeContext.Provider value={value}>
@@ -192,6 +254,8 @@ export function useAcademicScope(): AcademicScopeValue {
       setUnit: local.setUnit,
       setYears: local.setYears,
       setYear: local.setYear,
+      setPeriods: local.setPeriods,
+      setPeriod: local.setPeriod,
     }
   );
 }
@@ -227,6 +291,35 @@ export function useScopeYear(
     requested,
     setYear,
   };
+}
+
+/**
+ * The periodo a panel should show (OLAP-107), or '' for every periodo of the
+ * gestión. `available` are the captions of the periods of the gestión on
+ * screen; the panel publishes them so the header can offer them. A choice that
+ * the current gestión does not offer is cleared once the list is known.
+ */
+export function useScopePeriod(available: string[]): {
+  period: string;
+  setPeriod: (period: string) => void;
+} {
+  const scope = useAcademicScope();
+  const { setPeriods, setPeriod, period: requested } = scope;
+
+  useEffect(() => {
+    setPeriods(available);
+  }, [available, setPeriods]);
+  // Clear the list when the panel leaves, so the header never offers a
+  // previous page's periods.
+  useEffect(() => () => setPeriods([]), [setPeriods]);
+
+  const valid = requested === '' || available.includes(requested);
+  useEffect(() => {
+    // An empty list means "not loaded yet", not "no periods": keep the choice.
+    if (!valid && available.length) setPeriod('');
+  }, [valid, available.length, setPeriod]);
+
+  return { period: valid ? requested : '', setPeriod };
 }
 
 /** "Ingeniería de Sistemas" → "Sistemas", for the badge on narrow screens. */
@@ -286,6 +379,10 @@ export function AcademicScopeHeader({
       : []),
     ...years.map((year) => ({ value: year, label: `Gestión ${year}` })),
   ];
+  const periodOptions = [
+    { value: '', label: 'Todos los periodos' },
+    ...scope.periods.map((period) => ({ value: period, label: period })),
+  ];
   const showBadge =
     badge === 'always' || (badge === 'multiple' && scope.units.length > 1);
   return (
@@ -302,6 +399,17 @@ export function AcademicScopeHeader({
           }
           onChange={(event) => scope.setYear(event.currentTarget.value)}
           options={options}
+          containerClassName="shrink-0"
+          className="h-9 min-w-0 rounded-full border-(--glass-border) bg-(--glass-track) pr-8 pl-3 text-xs font-semibold text-foreground hover:border-ring/50"
+        />
+      ) : null}
+      {years.length && scope.periods.length ? (
+        <NativeSelect
+          label="Periodo académico"
+          hideLabel
+          value={scope.periods.includes(scope.period) ? scope.period : ''}
+          onChange={(event) => scope.setPeriod(event.currentTarget.value)}
+          options={periodOptions}
           containerClassName="shrink-0"
           className="h-9 min-w-0 rounded-full border-(--glass-border) bg-(--glass-track) pr-8 pl-3 text-xs font-semibold text-foreground hover:border-ring/50"
         />

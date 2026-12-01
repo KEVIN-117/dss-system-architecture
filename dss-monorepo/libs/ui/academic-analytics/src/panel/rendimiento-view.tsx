@@ -23,16 +23,26 @@ import {
 import { useReveal } from '@dss-monorepo/design-system/motion';
 import { AcademicBarChart, TrendLineChart } from '@dss-monorepo/charts';
 import { AcademicSparkline } from '../academic-sparkline';
-import { useAcademicScope, useScopeYear } from './academic-scope';
+import { useAcademicScope, useScopePeriod, useScopeYear } from './academic-scope';
+import { exploreHref } from './olap-bridge';
 import {
+  MATERIA_AXIS,
+  PERIOD_AXIS,
   YEAR_AXIS,
   assertViewerScope,
   type AcademicScopeKind,
+  type Axis,
+  cubeInfo,
   formatValue,
+  periodMembers,
+  periodsOf,
   queryCube,
   readLabel,
   readNumber,
+  timeFilters,
   yearMembers,
+  type CubeFilter,
+  type CubeInfo,
   type CubeName,
   type DataRow,
   type Member,
@@ -66,21 +76,42 @@ function measuresOf(view: RendimientoView, cube: CubeName): string[] {
     .map((measure) => measure.name);
 }
 
+/** The cube that carries the Periodo level: the views that opt in to the periodo filter read it. */
+const PERIOD_CUBE: CubeName = 'Rendimiento académico';
+const NO_PERIODS: string[] = [];
+/**
+ * Every subject is a long row set: rank it by the headline so the 500-row cap keeps the top of the
+ * ranking (without an order the cap cuts before NON EMPTY and can drop the rows of a scoped career).
+ */
+function rankedBy(view: RendimientoView, axis: Axis): string | undefined {
+  return axis.level === MATERIA_AXIS.level ? view.headline : undefined;
+}
+/**
+ * The subject ranking lists the worst subjects first (lowest % aprobadas): that is what a director
+ * looks for (OLAP-107 product decision). Other breakdowns keep the best first.
+ */
+const MATERIA_RANK_DIRECTION = 'ASC' as const;
+/** Bars drawn for a long ranking (every subject); the table below lists them all. */
+const CHART_ROWS = 20;
+
 /** Runs one query per source cube and merges the rows by their label. */
 async function loadRows(
   view: RendimientoView,
   rowsFor: (cube: CubeName) => {
     axes: Parameters<typeof queryCube>[2];
     label: (row: DataRow) => string | null;
+    /** Measure to rank by when the row set is large (every subject). */
+    orderBy?: string;
+    orderDirection?: 'ASC' | 'DESC';
   },
-  yearFor: (cube: CubeName) => Member | undefined,
+  timeFor: (cube: CubeName) => CubeFilter[],
 ): Promise<Row[]> {
   const merged = new Map<string, Values>();
   await Promise.all(
     sourcesOf(view).map(async (cube) => {
       const names = measuresOf(view, cube);
-      const { axes, label } = rowsFor(cube);
-      const data = await queryCube(cube, names, axes, yearFor(cube));
+      const { axes, label, orderBy, orderDirection } = rowsFor(cube);
+      const data = await queryCube(cube, names, axes, timeFor(cube), orderBy, orderDirection);
       for (const row of data) {
         const key = label(row);
         if (key === null) continue;
@@ -254,9 +285,11 @@ export function RendimientoViewPanel({
     [trend, view.headline],
   );
   const { year, setYear } = useScopeYear(trendLabels, latestYear);
+  const [periods, setPeriods] = useState<Member[]>([]);
+  const [cubeRef, setCubeRef] = useState<CubeInfo | null>(null);
   const breakdowns = useMemo(
     () =>
-      (view.breakdowns ?? [FACULTY_BREAKDOWN]).map((option) =>
+      (view.scopedBreakdowns?.[scope] ?? view.breakdowns ?? [FACULTY_BREAKDOWN]).map((option) =>
         scope !== 'global' && option.id === FACULTY_BREAKDOWN.id
           ? CAREER_BREAKDOWN
           : option,
@@ -285,17 +318,32 @@ export function RendimientoViewPanel({
     shared: sharedScope,
   } = useAcademicScope();
 
-  // A new gestión starts the drill-down again from the first level.
-  useEffect(() => {
-    setParent(null);
-  }, [year]);
-
   const headline =
     view.measures.find((m) => m.name === view.headline) ?? view.measures[0];
-  const memberFor = useCallback(
-    (cube: CubeName) => years[cube]?.find((member) => member.caption === year),
-    [years, year],
+  const yearMember = years[PERIOD_CUBE]?.find((member) => member.caption === year);
+  const yearPeriods = useMemo(() => periodsOf(periods, yearMember), [periods, yearMember]);
+  const periodCaptions = useMemo(
+    () => [...new Set(yearPeriods.map((member) => member.caption))],
+    [yearPeriods],
   );
+  const { period, setPeriod } = useScopePeriod(view.period ? periodCaptions : NO_PERIODS);
+  const periodMember = view.period
+    ? yearPeriods.find((member) => member.caption === period)
+    : undefined;
+  const timeFor = useCallback(
+    (cube: CubeName) =>
+      timeFilters(
+        cube,
+        years[cube]?.find((member) => member.caption === year),
+        cube === PERIOD_CUBE ? periodMember : undefined,
+      ),
+    [years, year, periodMember],
+  );
+  const periodKey = periodMember?.uniqueName ?? '';
+  // A new gestión or periodo starts the drill-down again from the first level.
+  useEffect(() => {
+    setParent(null);
+  }, [year, periodKey]);
 
   // Years and the evolution by gestión.
   useEffect(() => {
@@ -312,13 +360,17 @@ export function RendimientoViewPanel({
       const byCube = Object.fromEntries(entries) as Partial<
         Record<CubeName, Member[]>
       >;
+      const [periodList, cube] = await Promise.all([
+        view.period ? periodMembers(PERIOD_CUBE) : Promise.resolve([]),
+        view.explore ? cubeInfo(sourcesOf(view)[0]) : Promise.resolve(null),
+      ]);
       const rows = await loadRows(
         view,
         (cube) => ({
           axes: [YEAR_AXIS[cube]],
           label: (row) => readLabel(row, 'Gestión'),
         }),
-        () => undefined,
+        () => [],
       );
       rows.sort((a, b) =>
         a.label.localeCompare(b.label, 'es', { numeric: true }),
@@ -354,6 +406,8 @@ export function RendimientoViewPanel({
       }
       if (!active) return;
       setYears(byCube);
+      setPeriods(periodList);
+      setCubeRef(cube);
       setTrend(rows);
     })()
       .catch((reason: unknown) => {
@@ -388,20 +442,28 @@ export function RendimientoViewPanel({
                 readLabel(row, selected.first.level) === parent
                   ? readLabel(row, selected.second!.level)
                   : null,
+              orderBy: rankedBy(view, selected.second),
+              orderDirection: MATERIA_RANK_DIRECTION,
             }
           : {
               axes: [selected.first],
               label: (row) => readLabel(row, selected.first.level),
+              orderBy: rankedBy(view, selected.first),
+              orderDirection: MATERIA_RANK_DIRECTION,
             },
-      memberFor,
+      timeFor,
     )
       .then((rows) => {
         if (!active) return;
-        rows.sort(
-          (a, b) =>
-            (b.values[view.headline] ?? -Infinity) -
-            (a.values[view.headline] ?? -Infinity),
-        );
+        const leaf = parent && selected.second ? selected.second : selected.first;
+        const worstFirst = leaf.level === MATERIA_AXIS.level;
+        // Masked cells (null) always go last, whichever the direction.
+        rows.sort((a, b) => {
+          const x = a.values[view.headline];
+          const y = b.values[view.headline];
+          if (x == null || y == null) return (x == null ? 1 : 0) - (y == null ? 1 : 0);
+          return worstFirst ? x - y : y - x;
+        });
         setBreakdown(rows);
       })
       .catch((reason: unknown) => {
@@ -425,9 +487,33 @@ export function RendimientoViewPanel({
     selected,
     loading,
     error,
-    memberFor,
+    timeFor,
     breakdownAttempt,
   ]);
+
+  // Indicators of the chosen periodo (the gestión rows above them are annual).
+  const [periodValues, setPeriodValues] = useState<Values | null>(null);
+  useEffect(() => {
+    if (!periodMember || loading || error) {
+      setPeriodValues(null);
+      return;
+    }
+    let active = true;
+    loadRows(
+      view,
+      () => ({ axes: [PERIOD_AXIS], label: (row) => readLabel(row, PERIOD_AXIS.level) }),
+      timeFor,
+    )
+      .then((rows) => {
+        if (active) setPeriodValues(rows[0]?.values ?? {});
+      })
+      .catch(() => {
+        if (active) setPeriodValues(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [view, periodMember, loading, error, timeFor, breakdownAttempt]);
 
   // Drill-down focus: into the detail, focus "Volver"; back out, focus the heading.
   const backRef = useRef<HTMLButtonElement>(null);
@@ -441,6 +527,8 @@ export function RendimientoViewPanel({
 
   const yearIndex = trend.findIndex((row) => row.label === year);
   const yearRow = trend[yearIndex];
+  // With a periodo chosen the indicators are its own; the change against the previous gestión is annual.
+  const kpiValues: Values | undefined = periodMember ? (periodValues ?? undefined) : yearRow?.values;
   const previousRow = yearIndex > 0 ? trend[yearIndex - 1] : undefined;
   const kpis = useMemo(
     () => view.measures.slice(0, view.kpiCount ?? 4),
@@ -495,6 +583,23 @@ export function RendimientoViewPanel({
       ) as Record<string, { label: string; value: number }[]>,
     [kpis, trend],
   );
+
+  const exploreLink = useMemo(() => {
+    if (!view.explore || !cubeRef) return null;
+    const rows = parent && selected.second ? [selected.first, selected.second] : [selected.first];
+    return exploreHref({
+      cube: cubeRef,
+      measures: measuresOf(view, sourcesOf(view)[0]),
+      rows,
+      rankBy: view.headline,
+      rankDirection: rows[rows.length - 1].level === MATERIA_AXIS.level ? MATERIA_RANK_DIRECTION : 'DESC',
+      gestion: yearMember,
+      periodo: periodMember,
+    });
+  }, [view, cubeRef, parent, selected, yearMember, periodMember]);
+  // A long ranking (every subject) draws its first bars; the table keeps all the rows.
+  const longRanking = (parent && selected.second ? selected.second : selected.first).level === MATERIA_AXIS.level;
+  const chartRows = longRanking ? breakdown.slice(0, CHART_ROWS) : breakdown;
 
   const unit = headline.format === 'percent' ? ' (%)' : '';
   const firstSingular = selected.first.level.toLocaleLowerCase('es');
@@ -580,6 +685,18 @@ export function RendimientoViewPanel({
                 label,
               }))}
             />
+            {view.period && periodCaptions.length ? (
+              <NativeSelect
+                label="Periodo académico"
+                value={period}
+                disabled={firstLoad}
+                onChange={(event) => setPeriod(event.currentTarget.value)}
+                options={[
+                  { value: '', label: 'Todos los periodos' },
+                  ...periodCaptions.map((caption) => ({ value: caption, label: caption })),
+                ]}
+              />
+            ) : null}
           </FilterBar>
         )}
 
@@ -593,7 +710,9 @@ export function RendimientoViewPanel({
 
         <section
           aria-label={
-            year ? `Indicadores de la gestión ${year}` : 'Indicadores'
+            year
+              ? `Indicadores de la gestión ${year}${periodMember ? `, ${periodMember.caption}` : ''}`
+              : 'Indicadores'
           }
           className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
         >
@@ -601,13 +720,13 @@ export function RendimientoViewPanel({
             <KpiCard
               key={measure.name}
               label={measure.label}
-              value={yearRow?.values[measure.name] ?? null}
+              value={kpiValues?.[measure.name] ?? null}
               format={(value) => formatValue(value, measure.format)}
               emptyLabel="Sin dato para esta gestión"
               loading={firstLoad}
               refreshing={refreshing}
               delta={
-                yearRow?.values[measure.name] == null
+                periodMember || yearRow?.values[measure.name] == null
                   ? undefined
                   : deltaFor(
                       measure,
@@ -693,7 +812,9 @@ export function RendimientoViewPanel({
                 tabIndex={-1}
                 className="font-heading text-base font-semibold tracking-tight outline-none"
               >
-                {year ? `${scopeLabel}, gestión ${year}` : scopeLabel}
+                {year
+                  ? `${scopeLabel}, gestión ${year}${periodMember ? `, ${periodMember.caption.toLocaleLowerCase('es')}` : ''}`
+                  : scopeLabel}
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {parent
@@ -701,6 +822,10 @@ export function RendimientoViewPanel({
                   : selected.second
                     ? `Ranking por ${headline.label}. Elige un elemento de la tabla para ver su detalle (${(selected.secondPlural ?? '').toLocaleLowerCase('es')}).`
                     : `Ranking por ${headline.label}.`}
+                {longRanking ? ` El gráfico muestra las primeras ${CHART_ROWS}; la tabla lista todas.` : ''}
+                {view.period && periodCaptions.length
+                  ? ' Las carreras anuales registran toda la gestión en el periodo 1.'
+                  : ''}
               </p>
             </div>
             <div className="flex flex-wrap items-end gap-2">
@@ -717,6 +842,13 @@ export function RendimientoViewPanel({
                     label: option.label,
                   }))}
                 />
+              ) : null}
+              {exploreLink ? (
+                <Button asChild variant="outline" className="h-10">
+                  <a href={exploreLink} data-testid="explore-olap">
+                    Explorar en Espacio OLAP
+                  </a>
+                </Button>
               ) : null}
               {parent ? (
                 <Button
@@ -797,7 +929,7 @@ export function RendimientoViewPanel({
                   horizontal
                   ariaLabel={`${view.title}: ${scopeLabel.toLocaleLowerCase('es')} en ${year}`}
                   parts={view.stack.map((part) => part.label)}
-                  rows={breakdown.map((row) => ({
+                  rows={chartRows.map((row) => ({
                     label: row.label,
                     parts: view.stack!.map(
                       (part) => row.values[part.name] ?? null,
@@ -806,7 +938,7 @@ export function RendimientoViewPanel({
                 />
               ) : (
                 <AcademicBarChart
-                  data={breakdownPoints}
+                  data={longRanking ? breakdownPoints.slice(0, CHART_ROWS) : breakdownPoints}
                   ariaLabel={`${headline.label}${unit} por ${parent && selected.second ? selected.second.level.toLocaleLowerCase('es') : firstSingular}`}
                   height={340}
                 />

@@ -36,6 +36,7 @@ export const MEASURE_NAMES = [
   'Reprobadas mismo periodo gestión anterior',
   'Variación de reprobadas',
   'Variación de tasa de reprobación (puntos)',
+  'Paralelos',
 ];
 
 export function realMeasures(names: string[] = MEASURE_NAMES): SaikuMeasure[] {
@@ -61,6 +62,7 @@ export function realDimensions(): SaikuDimension[] {
       hierarchy('Materia', 'Nivel y materia', ['Nivel', 'Materia']),
     ]),
     dimension('Grupo', [hierarchy('Grupo', 'Grupo', ['Grupo'])]),
+    dimension('Docente', [hierarchy('Docente', 'Docente', ['Docente'])]),
   ] as unknown as SaikuDimension[];
 }
 

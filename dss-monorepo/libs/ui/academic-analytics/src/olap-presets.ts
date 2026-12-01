@@ -17,7 +17,8 @@ export type OlapPresetId =
   | 'evolucion-tasa-reprobacion'
   | 'materias-mayor-tasa'
   | 'materia-por-grupo'
-  | 'variacion-gestion-anterior';
+  | 'variacion-gestion-anterior'
+  | 'reprobacion-docente-carrera-materia';
 
 export interface OlapPresetMetadata {
   dimensions: SaikuDimension[];
@@ -51,6 +52,8 @@ export const DEFAULT_MIN_INSCRIPCIONES = 30;
 const MATERIA_FCC = '[Materia].[Facultad, carrera y ciclo]';
 const MATERIA_NIVEL = '[Materia].[Nivel y materia]';
 const GRUPO = '[Grupo].[Grupo]';
+const DOCENTE = '[Docente].[Docente]';
+const PROGRAMA = '[Programa].[Facultad y carrera]';
 
 const INSCRIPCIONES = 'Inscripciones en materias';
 const REPROBADAS = 'Materias reprobadas';
@@ -59,6 +62,7 @@ const TASA = 'Tasa de reprobación';
 const REPROBADAS_ANTERIOR = 'Reprobadas mismo periodo gestión anterior';
 const VARIACION = 'Variación de reprobadas';
 const VARIACION_TASA = 'Variación de tasa de reprobación (puntos)';
+const PARALELOS = 'Paralelos';
 
 interface PresetDefinition extends OlapPresetInfo {
   hierarchies: string[];
@@ -101,6 +105,14 @@ const DEFINITIONS: PresetDefinition[] = [
     description: 'Reprobadas y tasa de cada gestión frente a la gestión anterior.',
     hierarchies: [TIME_HIERARCHY],
     measures: [REPROBADAS, REPROBADAS_ANTERIOR, VARIACION, VARIACION_TASA],
+  },
+  {
+    id: 'reprobacion-docente-carrera-materia',
+    title: 'Reprobación por docente, carrera y materia',
+    description:
+      'Qué docente concentra más reprobados, en qué carrera de los estudiantes y en qué materia. Siempre con inscripciones y paralelos; las celdas con menos de 5 estudiantes se ocultan.',
+    hierarchies: [DOCENTE, PROGRAMA, MATERIA_NIVEL],
+    measures: [REPROBADAS, TASA, INSCRIPCIONES, PARALELOS],
   },
 ];
 
@@ -211,6 +223,18 @@ export function buildPreset(
         },
       };
     }
+    case 'reprobacion-docente-carrera-materia':
+      // Materia uses "Nivel y materia": its Materia level is flat and unique per materia, like presets 3 and 4.
+      // Carrera is the student's career (Programa), the same one the server scope filters by.
+      // The Gestión/Periodo time bar adds its FILTER on top (applyTimeSelection), like the other presets.
+      rows.push(
+        hierarchyFor(metadata, DOCENTE, ['Docente']),
+        hierarchyFor(metadata, PROGRAMA, ['Carrera']),
+        hierarchyFor(metadata, MATERIA_NIVEL, ['Materia']),
+      );
+      model.axes.ROWS.sortOrder = 'BDESC';
+      model.axes.ROWS.sortEvaluationLiteral = measureUniqueName(REPROBADAS);
+      return { ok: true, query };
     case 'materia-por-grupo': {
       rows.push(hierarchyFor(metadata, GRUPO, ['Grupo']));
       const materia = findHierarchy(metadata, MATERIA_NIVEL);

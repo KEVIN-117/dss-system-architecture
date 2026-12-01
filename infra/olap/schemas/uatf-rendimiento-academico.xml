@@ -32,6 +32,15 @@
     <Table name="vw_fact_cursado_olap">
       <!-- Grupo es degenerada: un grupo sin dato se etiqueta en vez de salir como nulo. -->
       <ColumnDefs>
+        <!-- Paralelo (OLAP-107): un grupo solo es único dentro de una materia y un periodo; "Grupo 1" de dos
+             materias es otro paralelo. Clave compuesta materia|periodo|grupo para contar paralelos distintos
+             sin colapsar por nombre. Sin grupo (nulo) no es un paralelo: queda nula y no se cuenta. -->
+        <CalculatedColumnDef name="paralelo_clave" type="String">
+          <ExpressionView>
+            <SQL dialect="postgres">CASE WHEN <Column name="grupo_degenerado" /> IS NULL THEN NULL ELSE CAST(<Column name="materia_sk" /> AS VARCHAR) || '|' || CAST(<Column name="periodo_academico_sk" /> AS VARCHAR) || '|' || CAST(<Column name="grupo_degenerado" /> AS VARCHAR) END</SQL>
+            <SQL dialect="generic">CASE WHEN <Column name="grupo_degenerado" /> IS NULL THEN NULL ELSE CAST(<Column name="materia_sk" /> AS VARCHAR) || '|' || CAST(<Column name="periodo_academico_sk" /> AS VARCHAR) || '|' || CAST(<Column name="grupo_degenerado" /> AS VARCHAR) END</SQL>
+          </ExpressionView>
+        </CalculatedColumnDef>
         <CalculatedColumnDef name="grupo_nombre" type="String">
           <ExpressionView>
             <SQL dialect="postgres">COALESCE(CAST(<Column name="grupo_degenerado" /> AS VARCHAR), 'Sin grupo')</SQL>
@@ -555,6 +564,8 @@
               description="Denominador de la tasa de abandono." />
           <Measure name="Conteo de privacidad" column="estudiante_sk" aggregator="distinct-count" formatString="#,##0"
               description="Uso interno: estudiantes distintos por celda para el control de privacidad." />
+          <Measure name="Paralelos" column="paralelo_clave" aggregator="distinct-count" formatString="#,##0"
+              description="Paralelos distintos (materia, periodo y grupo); un grupo sin dato no cuenta. Es la oferta de grupos, no estudiantes." />
         </Measures>
         <DimensionLinks>
           <ForeignKeyLink dimension="Programa" foreignKeyColumn="programa_sk" />

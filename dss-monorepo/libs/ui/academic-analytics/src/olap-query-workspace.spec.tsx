@@ -259,6 +259,7 @@ function sentQuery(index = -1) {
   const calls = mocks.executeQuery.mock.calls;
   return calls.at(index)?.[0] as {
     queryModel: {
+      details: { measures: { name: string }[] };
       axes: Record<
         'ROWS' | 'FILTER' | 'COLUMNS',
         {
@@ -388,7 +389,21 @@ describe('OlapQueryWorkspace', () => {
       await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(1));
       expect(sentQuery().queryModel.axes.ROWS.hierarchies.map((h) => h.name)).toEqual([TIME]);
       const options = within(screen.getByLabelText('Plantillas')).getAllByRole('option');
-      expect(options.filter((o) => !(o as HTMLOptionElement).disabled)).toHaveLength(6);
+      expect(options.filter((o) => !(o as HTMLOptionElement).disabled)).toHaveLength(7);
+      expect(options.map((o) => o.textContent)).toContain('Reprobación por docente, carrera y materia');
+    });
+
+    it('runs Reprobación por docente, carrera y materia with Docente, Carrera and Materia on ROWS', async () => {
+      await openWorkspace();
+      await applyPreset('reprobacion-docente-carrera-materia');
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(1));
+      const model = sentQuery().queryModel;
+      expect(model.axes.ROWS.hierarchies.map((h) => h.name)).toEqual([
+        '[Docente].[Docente]',
+        '[Programa].[Facultad y carrera]',
+        '[Materia].[Nivel y materia]',
+      ]);
+      expect(model.details.measures.map((m) => m.name)).toContain('Paralelos');
     });
 
     it('opens the member picker for Una materia por grupo and runs after applying', async () => {

@@ -16,6 +16,7 @@ test('describes published measures in plain Spanish', () => {
   assert.equal(measureDescription('Medida desconocida'), null);
   assert.match(measureDescription('Estudiantes reprobados') ?? '', /al menos una materia reprobada/);
   assert.match(measureDescription('Nota promedio de reprobados') ?? '', /nota efectiva/);
+  assert.match(measureDescription('Paralelos') ?? '', /Paralelos distintos/);
   assert.match(measureDescription('Reprobadas mismo periodo gestión anterior') ?? '', /gestión anterior/);
   assert.match(measureDescription('Variación de reprobadas') ?? '', /sin gestión previa|no hay gestión previa/);
   assert.match(measureDescription('Variación de tasa de reprobación (puntos)') ?? '', /puntos porcentuales/);

@@ -65,6 +65,7 @@ const measureDescriptions: Record<string, string> = {
   Estudiantes: 'Estudiantes distintos con al menos una inscripción.',
   'Estudiantes reprobados': 'Estudiantes distintos con al menos una materia reprobada.',
   'Nota promedio de reprobados': 'Promedio de la nota efectiva de las inscripciones reprobadas (nota entre 1 y 50); no incluye aprobadas ni sin nota.',
+  Paralelos: 'Paralelos distintos (materia, periodo y grupo); un grupo sin dato no cuenta. Es la oferta de grupos, no estudiantes.',
   'Reprobadas mismo periodo gestión anterior': 'Materias reprobadas en el mismo miembro de la gestión anterior. Compare en el nivel Gestión: por debajo mezcla los regímenes anual y semestral.',
   'Variación de reprobadas': 'Materias reprobadas menos las de la gestión anterior; vacía si no hay gestión previa.',
   'Variación de tasa de reprobación (puntos)': 'Tasa de reprobación menos la de la gestión anterior, en puntos porcentuales; vacía si no hay gestión previa.',

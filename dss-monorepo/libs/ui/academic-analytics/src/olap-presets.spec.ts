@@ -15,6 +15,7 @@ const IDS: OlapPresetId[] = [
   'materias-mayor-tasa',
   'materia-por-grupo',
   'variacion-gestion-anterior',
+  'reprobacion-docente-carrera-materia',
 ];
 const cube = CUBE as unknown as SaikuCube;
 
@@ -25,7 +26,7 @@ function rowHierarchies(id: OlapPresetId) {
 }
 
 describe('olap presets', () => {
-  it('lists the five presets for every role, all enabled on the real cube', () => {
+  it('lists the six presets for every role, all enabled on the real cube', () => {
     for (const role of ['rector', 'decano', 'director', undefined] as const) {
       const presets = listPresets(realMetadata(), role);
       expect(presets.map((p) => p.id)).toEqual(IDS);
@@ -87,6 +88,27 @@ describe('olap presets', () => {
     ]);
   });
 
+  it('builds Reprobación por docente, carrera y materia with the four measures sorted by reprobadas', () => {
+    const { rows, built } = rowHierarchies('reprobacion-docente-carrera-materia');
+    expect(rows.map((h) => h.name)).toEqual([
+      '[Docente].[Docente]',
+      '[Programa].[Facultad y carrera]',
+      '[Materia].[Nivel y materia]',
+    ]);
+    expect(rows.map((h) => Object.keys(h.levels))).toEqual([['Docente'], ['Carrera'], ['Materia']]);
+    const model = built.query.queryModel;
+    expect(model?.details.measures.map((m) => m.name)).toEqual([
+      'Materias reprobadas',
+      'Tasa de reprobación',
+      'Inscripciones en materias',
+      'Paralelos',
+    ]);
+    expect(model?.axes.ROWS.sortOrder).toBe('BDESC');
+    expect(model?.axes.ROWS.sortEvaluationLiteral).toBe('[Measures].[Materias reprobadas]');
+    expect(model?.axes.FILTER.hierarchies).toEqual([]);
+    expect(built.ok && built.minFilter).toBeUndefined();
+  });
+
   it('never uses the privacy measure or the hidden scope dimensions', () => {
     for (const id of IDS) {
       const text = JSON.stringify(rowHierarchies(id).built.query.queryModel);
@@ -103,6 +125,13 @@ describe('olap presets', () => {
     expect(withoutGrupo.find((p) => p.id === 'evolucion-tasa-reprobacion')?.disabledReason).toBeNull();
     const built = buildPreset('materia-por-grupo', cube, noGrupo);
     expect(built.ok).toBe(false);
+
+    const noParalelos = listPresets(realMetadata(MEASURE_NAMES.filter((m) => m !== 'Paralelos')));
+    expect(noParalelos.find((p) => p.id === 'reprobacion-docente-carrera-materia')?.disabledReason).toContain('Paralelos');
+    const noDocente = realMetadata();
+    noDocente.dimensions = noDocente.dimensions.filter((d) => d.name !== 'Docente');
+    expect(buildPreset('reprobacion-docente-carrera-materia', cube, noDocente).ok).toBe(false);
+    expect(listPresets(noDocente).find((p) => p.id === 'reprobacion-docente-carrera-materia')?.disabledReason).toContain('[Docente].[Docente]');
 
     const noVariation = realMetadata(MEASURE_NAMES.filter((m) => !m.startsWith('Variación')));
     const reasons = listPresets(noVariation);

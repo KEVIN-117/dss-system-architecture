@@ -17,6 +17,7 @@ El ámbito de facultad y carrera (`Ámbito de facultad`, `Ámbito de carrera`) n
 
 - **Estudiantes reprobados**: conteo distinto de `estudiante_reprobado_sk`.
 - **Nota promedio de reprobados**: promedio de `nota_reprobado`, columna añadida al final de `vw_fact_cursado_olap` por la migración `0078` (`nota_efectiva` si `conteo_reprobado > 0`, `NULL` en las demás filas; `AVG` ignora los nulos). Solo se recrea la vista, no la vista materializada.
+- **Paralelos** (OLAP-107): conteo distinto de `paralelo_clave`, columna calculada del esquema Mondrian (`materia_sk|periodo_academico_sk|grupo_degenerado`; nula si no hay grupo, así que un "Sin grupo" no cuenta). Se usa una clave compuesta porque un grupo solo es único dentro de su materia y periodo: contar por nombre colapsaría "Grupo 1" de dos materias y subcontaría al agrupar por docente o carrera. No hay migración: la vista ya expone esas tres columnas. Es oferta de grupos, no estudiantes; el BFF la enmascara con el conteo de privacidad como cualquier otra medida.
 - **Conteo de privacidad** no cambia: el BFF aplica k≥5 sobre él.
 
 ## Tiempo y comparación con la gestión anterior
@@ -30,6 +31,13 @@ Miembros calculados de Rendimiento académico:
 - `Variación de tasa de reprobación (puntos)` = (tasa actual − tasa de la gestión anterior) × 100.
 
 Todos quedan vacíos en el miembro "Todas" y cuando la gestión anterior no existe, o tiene menos de 5 estudiantes (`Conteo de privacidad` de la celda paralela): el BFF solo enmascara la celda actual, así que sin este control los calculados revelarían un conteo pequeño del periodo anterior. **No se usa `PrevMember` ni `TimeHalfYears`**: las carreras anuales solo tienen el periodo 1 y las semestrales los periodos 1 y 2, así que "el periodo anterior" mezclaría regímenes. `ParallelPeriod` sobre el nivel Gestión compara el mismo periodo de la gestión previa; por debajo de Gestión el periodo 2 no tiene equivalente anual (la celda queda vacía) y la comparación mezcla ambos regímenes. Compare siempre a nivel Gestión.
+
+## Reportes guiados y plantilla de docente (OLAP-107)
+
+- **Evaluación de materias** añade el nivel Materia (`[Materia].[Nivel y materia]`, cuyo nivel Materia es plano y de etiqueta única; es la misma jerarquía de las plantillas 3 y 4) y el filtro Periodo. Con un periodo elegido el panel filtra solo por el periodo: un periodo ya implica su gestión y el olap-service rechaza dos filtros sobre la misma jerarquía (`VALIDATION_ERROR`). Las carreras anuales registran toda la gestión en el periodo 1.
+- **Explorar en Espacio OLAP** abre `/analisis-olap?q=…` con el mismo cubo, medidas, desglose en filas y Gestión (y Periodo) en filtros, con los `uniqueName` de los miembros que el panel ya cargó. Nunca incluye `Conteo de privacidad` ni las dimensiones de ámbito.
+- **Plantilla "Reprobación por docente, carrera y materia"**: filas Docente › Carrera (del estudiante) › Materia; medidas Materias reprobadas, Tasa de reprobación, Inscripciones en materias y Paralelos, ordenadas por reprobadas. El ámbito del servidor filtra por la carrera del estudiante (no por la oferta académica): el director ve los docentes que enseñaron a estudiantes de su carrera, el decano los de su facultad y el rector todos. Las celdas con menos de 5 estudiantes salen enmascaradas, pero el nombre del docente sigue visible en la fila.
+- **Listado de miembros** (`olapCubeMembers` de GraphQL): una cuenta de facultad o carrera solo puede listar Periodo, Gestión, Programa y Materia; Docente y Grupo (y cualquier dimensión nueva) responden `MEMBER_LISTING_FORBIDDEN` hasta que se agreguen a propósito. Los nombres de miembros no se enmascaran con k, y este listado no se acota al ámbito.
 
 ## Verificación
 
