@@ -3,7 +3,7 @@
   "olap-service": "1.4.1",
   "infra/keycloak": "1.14.0",
   "etl-layer/apache-hop": "1.4.0",
-  "infra/dw-schema": "1.13.0",
+  "infra/dw-schema": "1.14.0",
   "infra/dw-control-db-provision": "1.1.0",
   "infra/olap": "1.1.0",
   "dss-monorepo/apps/bff": "1.20.0",
