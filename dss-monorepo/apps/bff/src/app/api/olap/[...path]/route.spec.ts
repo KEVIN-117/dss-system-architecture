@@ -684,7 +684,6 @@ describe('OLAP BFF proxy route', () => {
 
     it.each([
       ['TopCount 10', { filterType: 'TopCount', count: 10 }],
-      ['BottomCount 5', { filterType: 'BottomCount', count: 5 }],
       ['count 1000', { filterType: 'TopCount', count: 1000 }],
     ])('accepts the axis filter %s', async (_label, filter) => {
       authenticateRequest.mockResolvedValue(globalAuthentication);
@@ -701,6 +700,7 @@ describe('OLAP BFF proxy route', () => {
       ['string count', { filterType: 'TopCount', count: '10' }],
       ['unknown filterType', { filterType: 'Filter', count: 10 }],
       ['TopPercent', { filterType: 'TopPercent', count: 10 }],
+      ['BottomCount (hidden)', { filterType: 'BottomCount', count: 5 }],
       ['extra expression field', { filterType: 'TopCount', count: 10, expressions: ['[Measures].[X] > 3'] }],
       ['saiku-native generic filter', { flavour: 'Generic', function: 'Filter', expressions: ['x'] }],
       ['non-object entry', 'TopCount'],
@@ -714,6 +714,91 @@ describe('OLAP BFF proxy route', () => {
         await expect(response.json()).resolves.toMatchObject({ code: 'AXIS_FILTER_FORBIDDEN' });
         expect(fetchMock).not.toHaveBeenCalled();
       }
+    });
+
+    describe('Top/Bottom N translation (OLAP-106)', () => {
+      const sentRows = (fetchMock: ReturnType<typeof vi.fn>) =>
+        (JSON.parse(fetchMock.mock.calls[0][1].body as string) as {
+          queryModel: { axes: { ROWS: { filters: unknown[] } } };
+        }).queryModel.axes.ROWS;
+
+      it.each([
+        ['TopCount with a measure', { filterType: 'TopCount', count: 5, measure: '[Measures].[Tasa de reprobación]' },
+          { flavour: 'N', operator: null, function: 'TopCount', expressions: ['5', '[Measures].[Tasa de reprobación]'] }],
+        ['TopCount without measure ranks by the first requested measure', { filterType: 'TopCount', count: 10 },
+          { flavour: 'N', operator: null, function: 'TopCount', expressions: ['10', '[Measures].[Matriculados]'] }],
+      ])('translates %s to the native Saiku filter', async (_label, filter, native) => {
+        for (const caller of [globalAuthentication, authentication]) {
+          authenticateRequest.mockResolvedValue(caller);
+          const query = executeQuery();
+          (query.queryModel.axes.ROWS as { filters: unknown[] }).filters = [filter];
+          const { response, fetchMock } = await run(query, Response.json(cellsetResult([[10, 9]])));
+          expect(response.status).toBe(200);
+          expect(sentRows(fetchMock).filters).toEqual([native]);
+        }
+      });
+
+      it.each([
+        ['the privacy measure', '[Measures].[Conteo de privacidad]'],
+        ['raw MDX', 'TopCount([C].Members, 3)'],
+        ['a nested expression', '[Measures].[X] + [Measures].[Y]'],
+        ['a measure of another dimension', '[Programa].[Facultad]'],
+        ['an injected bracket', '[Measures].[X]], [Measures].[Y]'],
+        ['a non-string', 5],
+      ])('rejects a Top/Bottom measure that is %s', async (_label, measure) => {
+        authenticateRequest.mockResolvedValue(globalAuthentication);
+        const query = executeQuery();
+        (query.queryModel.axes.ROWS as { filters: unknown[] }).filters = [
+          { filterType: 'TopCount', count: 5, measure },
+        ];
+        const { response, fetchMock } = await run(query, Response.json({}));
+        expect(response.status).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({ code: 'AXIS_FILTER_FORBIDDEN' });
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('rejects the native Saiku filter even with the right fields', async () => {
+        authenticateRequest.mockResolvedValue(globalAuthentication);
+        const query = executeQuery();
+        (query.queryModel.axes.ROWS as { filters: unknown[] }).filters = [
+          { flavour: 'N', operator: null, function: 'TopCount', expressions: ['5', '[Measures].[Matriculados]'] },
+        ];
+        const { response, fetchMock } = await run(query, Response.json({}));
+        expect(response.status).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({ code: 'AXIS_FILTER_FORBIDDEN' });
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('keeps the privacy measure and masking when ranking', async () => {
+        authenticateRequest.mockResolvedValue(authentication);
+        const query = executeQuery();
+        (query.queryModel.axes.ROWS as { filters: unknown[] }).filters = [
+          { filterType: 'TopCount', count: 5, measure: '[Measures].[Matriculados]' },
+        ];
+        const { response, fetchMock } = await run(query, Response.json(cellsetResult([[100, 4]])));
+        const sent = JSON.parse(fetchMock.mock.calls[0][1].body as string) as {
+          queryModel: { details: { measures: { uniqueName: string }[] } };
+        };
+        expect(sent.queryModel.details.measures.map((m) => m.uniqueName)).toContain(PRIVACY_UNIQUE_NAME);
+        const body = (await response.json()) as { cellset: { value: string; type: string }[][] };
+        expect(JSON.stringify(body)).not.toContain('100');
+      });
+
+      it.each([
+        ['order by a measure', { sortOrder: 'BDESC', sortEvaluationLiteral: '[Measures].[Matriculados]' }, 200],
+        ['order by the privacy measure', { sortOrder: 'BDESC', sortEvaluationLiteral: PRIVACY_UNIQUE_NAME }, 400],
+        ['order by an MDX expression', { sortOrder: 'ASC', sortEvaluationLiteral: '[Measures].[X] * 2' }, 400],
+        ['an unknown sort order', { sortOrder: 'RANDOM', sortEvaluationLiteral: '[Measures].[Matriculados]' }, 400],
+      ])('axis sort: %s', async (_label, sort, status) => {
+        authenticateRequest.mockResolvedValue(globalAuthentication);
+        const query = executeQuery();
+        Object.assign(query.queryModel.axes.ROWS, sort);
+        const { response } = await run(query, Response.json(cellsetResult([[10, 9]])));
+        expect(response.status).toBe(status);
+        if (status === 400) {
+          await expect(response.json()).resolves.toMatchObject({ code: 'AXIS_SORT_FORBIDDEN' });
+        }
+      });
     });
 
     it('still accepts a normal workspace query and empty cmembers', async () => {

@@ -35,6 +35,24 @@ export class DatabaseClient {
   }
 
   /**
+   * Falla si alguna de las tablas ya tiene filas: sin --clean los INSERT son
+   * ON CONFLICT DO NOTHING y una segunda corrida mezclaría épocas distintas.
+   */
+  public async assertTablesEmpty(tables: string[]): Promise<void> {
+    const dirty: string[] = [];
+    for (const table of tables) {
+      const res = await this.pool.query(`SELECT count(*)::bigint AS n FROM ${table}`);
+      if (Number(res.rows[0].n) > 0) dirty.push(`${table} (${res.rows[0].n} filas)`);
+    }
+    if (dirty.length > 0) {
+      throw new Error(
+        `La base destino no está vacía: ${dirty.join(', ')}. ` +
+        `Use --clean para truncar o recree la base (docker compose down --volumes) antes de cargar otra época.`
+      );
+    }
+  }
+
+  /**
    * Ejecuta un script SQL completo dentro de una transacción
    */
   public async executeTransaction(sqlContent: string): Promise<void> {

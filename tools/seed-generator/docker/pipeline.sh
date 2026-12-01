@@ -1,7 +1,8 @@
 #!/bin/sh
 # Pipeline del dataset OLTP sintético: generar → cargar → validar → exportar → sellar.
 # Variables: DB_HOST DB_PORT DB_USER DB_PASSWORD DB_NAME SEED PROFILE SCENARIO
-#            START_YEAR END_YEAR COHORT_SIZE (opcional) OUT_DIR
+#            START_YEAR END_YEAR COHORT_SIZE GROUP_CAPACITY MAX_GROUPS_PER_TEACHER
+#            CROSS_PROGRAM_RATE (opcionales) OUT_DIR
 set -eu
 
 export PGHOST="$DB_HOST" PGPORT="$DB_PORT" PGUSER="$DB_USER" PGPASSWORD="$DB_PASSWORD" PGDATABASE="$DB_NAME"
@@ -24,7 +25,19 @@ set -- --profile "$PROFILE" --seed "$SEED" --scenario "$SCENARIO" \
   --start-year "$START_YEAR" --end-year "$END_YEAR" \
   --catalogs-dir /app/catalogs --export-dir "$DATASET_DIR" --clean
 if [ -n "${COHORT_SIZE:-}" ]; then set -- "$@" --cohort-size "$COHORT_SIZE"; fi
-bun dist/cli.js "$@"
+if [ -n "${GROUP_CAPACITY:-}" ]; then set -- "$@" --group-capacity "$GROUP_CAPACITY"; fi
+if [ -n "${MAX_GROUPS_PER_TEACHER:-}" ]; then set -- "$@" --max-groups-per-teacher "$MAX_GROUPS_PER_TEACHER"; fi
+if [ -n "${WARMUP_YEARS:-}" ]; then set -- "$@" --warmup-years "$WARMUP_YEARS"; fi
+if [ -n "${CROSS_PROGRAM_RATE:-}" ]; then set -- "$@" --cross-program-rate "$CROSS_PROGRAM_RATE"; fi
+bun --smol dist/cli.js "$@"
+
+# El healthcheck puede pasar durante el servidor temporal de init (solo socket Unix): esperar TCP.
+tries=0
+until psql -X -At -c "select to_regclass('academico.notas_planilla') is not null" 2>/dev/null | grep -q t; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 90 ]; then echo "La OLTP no aceptó conexiones TCP a tiempo." >&2; exit 1; fi
+  sleep 2
+done
 
 log "2/5 Cargando OLTP (${DB_NAME}@${DB_HOST}) en una sola transacción"
 $PSQL -f "$DATASET_DIR/sql/seed_oltp.sql"
@@ -32,6 +45,9 @@ $PSQL -c "ANALYZE"
 
 log "3/5 Validando integridad y narrativa del escenario"
 $PSQL -v scenario="$SCENARIO" -f /app/docker/validate_seed.sql
+
+log "3b/5 Validando coherencia (dct, grupos, docentes, cursados cruzados, arrastres, postulantes)"
+$PSQL -v scenario="$SCENARIO" -v start_year="$START_YEAR" -v end_year="$END_YEAR"   -v group_capacity="${GROUP_CAPACITY:-400}" -v max_groups_per_teacher="${MAX_GROUPS_PER_TEACHER:-8}"   -f /app/docker/validate_coherence.sql
 
 log "4/5 Exportando tablas pobladas a CSV (RFC 4180, UTF-8)"
 TABLES="public.prs_pais_v2 public._bp_estados_civiles public.prs_calificacion public.prs_examen

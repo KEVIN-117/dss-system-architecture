@@ -42,15 +42,19 @@ assert_query_count "academico.alumnos" "select_alumnos.sql" 3
 assert_query_count "public.postulantes" "select_postulantes.sql" 4
 assert_query_count "academico.alm_programas" "select_programas.sql" 2
 assert_query_count "academico.pln_materias" "select_materias.sql" 3
-assert_query_count "academico.notas_planilla" "select_notas_planilla.sql" 6
+assert_query_count "academico.notas_planilla" "select_notas_planilla.sql" 7
 assert_query_count "academico.alm_programas_facultades" "select_facultades.sql" 2
 assert_query_count "public.prs_colegios" "select_colegios.sql" 2
 assert_query_count "public.lugar_localidad" "select_localidades.sql" 2
+assert_query_count "academico.docentes" "select_docentes.sql" 4
+# 5 rows in the table; the inactive one (_estado = I) is filtered by the contract.
+assert_query_count "academico.dct_asignaciones" "select_dct_asignaciones.sql" 4
 
-for filename in select_postulantes.sql select_notas_planilla.sql; do
+for filename in select_postulantes.sql select_notas_planilla.sql select_dct_asignaciones.sql; do
     case "$filename" in
         select_postulantes.sql) expected_cut_rows=1 ;;
         select_notas_planilla.sql) expected_cut_rows=2 ;;
+        select_dct_asignaciones.sql) expected_cut_rows=1 ;;
     esac
     query=$(tr -d '\r' < "/queries/$filename" | sed -e 's/?::smallint/2025::smallint/' \
         -e 's/?::smallint/2025::smallint/' \
@@ -73,5 +77,7 @@ assert_unique_key "academico.notas_planilla" "id_matricula"
 assert_unique_key "academico.alm_programas_facultades" "id_facultad"
 assert_unique_key "public.prs_colegios" "id_colegio"
 assert_unique_key "public.lugar_localidad" "cod_loc"
+assert_unique_key "academico.docentes" "id_docente"
+assert_unique_key "academico.dct_asignaciones" "id_programa, id_materia, id_grupo, id_gestion, id_periodo"
 
-echo "All nine read-only source queries passed against the synthetic Jachasun fixture."
+echo "All eleven read-only source queries passed against the synthetic Jachasun fixture."

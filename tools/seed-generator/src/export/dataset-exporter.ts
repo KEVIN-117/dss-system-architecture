@@ -114,7 +114,7 @@ export class DatasetExporter {
         conventions: {
           periods: 'Semestral: id_periodo 1 y 2. Anual: id_periodo 1 (gestión completa).',
           pass_rule: 'GREATEST(nota, nota_2da, nota_ex_mesa) >= 51',
-          abandonment: "notas_planilla.estado = 'X' (menos de 2 parciales rendidos)",
+          abandonment: "notas_planilla.observacion = 'REGLA_DSA:abandono_menos_de_dos_parciales' (menos de 2 parciales rendidos); estado no codifica abandono",
         },
       },
       generator_counts: metadata.counts,

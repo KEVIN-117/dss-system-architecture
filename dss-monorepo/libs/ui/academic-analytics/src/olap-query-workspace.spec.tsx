@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OlapQueryWorkspace } from './olap-query-workspace';
@@ -6,6 +6,8 @@ import { OlapQueryWorkspace } from './olap-query-workspace';
 const mocks = vi.hoisted(() => ({
   permissions: new Set<string>(),
   getLevelMembers: vi.fn(),
+  timeMembers: vi.fn(),
+  executeQuery: vi.fn(),
 }));
 
 const CUBE = {
@@ -16,6 +18,10 @@ const CUBE = {
   uniqueName: 'c/Cubo',
   caption: 'Cubo',
 };
+const OTHER_CUBE = { ...CUBE, name: 'Otro', uniqueName: 'c/Otro', caption: 'Otro' };
+
+const TIME = '[Periodo].[Gestión y periodo]';
+const FCC = '[Materia].[Facultad, carrera y ciclo]';
 
 vi.mock('@dss-monorepo/auth', () => ({
   useAuth: () => ({
@@ -29,7 +35,8 @@ vi.mock('@dss-monorepo/charts', () => ({
   SaikuChart: () => null,
 }));
 
-vi.mock('@dss-monorepo/olap-data-access', () => {
+vi.mock('@dss-monorepo/olap-data-access', async () => {
+  const { realDimensions, realMeasures } = await import('./olap-test-fixtures');
   const axis = (location: string) => ({
     location,
     mdx: null,
@@ -42,16 +49,18 @@ vi.mock('@dss-monorepo/olap-data-access', () => {
   });
   return {
     drillthrough: vi.fn(),
-    executeQuery: vi.fn(),
+    executeQuery: mocks.executeQuery,
     getQueryMdx: vi.fn(),
     deserializeQueryFromHash: () => null,
     serializeQueryToHash: () => 'x',
-    getLevelMembers: mocks.getLevelMembers,
+    // The time bar loads its Gestión/Periodo members through the same API.
+    getLevelMembers: (...args: unknown[]) =>
+      args[2] === 'Periodo' ? mocks.timeMembers(...args) : mocks.getLevelMembers(...args),
     listOlapConnections: async () => [
-      { catalogs: [{ schemas: [{ cubes: [CUBE] }] }] },
+      { catalogs: [{ schemas: [{ cubes: [CUBE, OTHER_CUBE] }] }] },
     ],
     getCubeMetadata: async () => ({
-      measures: [],
+      measures: realMeasures(),
       dimensions: [
         {
           name: 'Programa',
@@ -68,6 +77,7 @@ vi.mock('@dss-monorepo/olap-data-access', () => {
             },
           ],
         },
+        ...realDimensions(),
       ],
     }),
     newQuery: (cube: unknown) => ({
@@ -93,14 +103,43 @@ vi.mock('@dss-monorepo/design-system', () => ({
   Button: ({ children, ...p }: React.ComponentProps<'button'>) => (
     <button {...p}>{children}</button>
   ),
-  Select: () => null,
+  Select: ({ children, ...p }: React.ComponentProps<'select'>) => (
+    <select {...p}>{children}</select>
+  ),
+  Breadcrumb: ({ children }: { children: React.ReactNode }) => (
+    <nav aria-label="Ruta de navegación">{children}</nav>
+  ),
+  BreadcrumbList: ({ children }: { children: React.ReactNode }) => <ol>{children}</ol>,
+  BreadcrumbItem: ({ children }: { children: React.ReactNode }) => <li>{children}</li>,
+  BreadcrumbLink: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  BreadcrumbPage: ({ children }: { children: React.ReactNode }) => (
+    <span aria-current="page">{children}</span>
+  ),
+  BreadcrumbSeparator: () => <li aria-hidden="true">›</li>,
   DrillthroughResultModal: () => null,
   FilterModal: () => null,
-  LimitModal: () => null,
   MDXModal: () => null,
   OrderModal: () => null,
+  TopBottomCountModal: ({
+    open,
+    allowMdx,
+    onSave,
+  }: {
+    open: boolean;
+    allowMdx?: boolean;
+    onSave: (expression: string) => void;
+  }) =>
+    open ? (
+      <div>
+        <p data-testid="topbottom-mdx">{String(allowMdx)}</p>
+        <button onClick={() => onSave('5, [Measures].[Tasa de reprobación]')}>guardar-top</button>
+      </div>
+    ) : null,
   CubePicker: ({ onCubeChange }: { onCubeChange: (c: unknown) => void }) => (
-    <button onClick={() => onCubeChange(CUBE)}>elegir-cubo</button>
+    <>
+      <button onClick={() => onCubeChange(CUBE)}>elegir-cubo</button>
+      <button onClick={() => onCubeChange(OTHER_CUBE)}>elegir-otro-cubo</button>
+    </>
   ),
   DimensionList: ({
     onOpenMemberFilter,
@@ -118,18 +157,61 @@ vi.mock('@dss-monorepo/design-system', () => ({
   QueryCanvas: ({
     axes,
     onOpenFilterModal,
+    onOpenLimitModal,
+    onToggleNonEmpty,
   }: {
     axes: Record<string, { id: string }[]>;
     onOpenFilterModal?: (a: string) => void;
+    onOpenLimitModal?: (a: string) => void;
+    onToggleNonEmpty?: (value: boolean) => void;
   }) => (
     <div>
       <p data-testid="filter-axis">{axes.FILTER.map((i) => i.id).join(',')}</p>
+      <p data-testid="rows-axis">{axes.ROWS.map((i) => i.id).join(',')}</p>
       {onOpenFilterModal && <button>Filtro avanzado</button>}
+      <button onClick={() => onOpenLimitModal?.('ROWS')}>abrir-topbottom</button>
+      <button onClick={() => onToggleNonEmpty?.(false)}>sin-vacios</button>
     </div>
   ),
-  CellsetTable: ({ onDrillthrough }: { onDrillthrough?: unknown }) => (
-    <div>{onDrillthrough ? 'drill-on' : 'drill-off'}</div>
-  ),
+  CellsetTable: ({
+    result,
+    onDrillthrough,
+    onMemberClick,
+    getMemberState,
+  }: {
+    result?: { cellset: { value: string }[][] } | null;
+    onDrillthrough?: unknown;
+    onMemberClick?: (cell: unknown) => void;
+    getMemberState?: (cell: unknown) => string;
+  }) => {
+    const level = (name: string) => ({
+      value: `m-${name}`,
+      type: 'ROW_HEADER',
+      properties: {
+        uniquename: `${FCC}.[m-${name}]`,
+        level: `${FCC}.[${name}]`,
+        hierarchy: FCC,
+        dimension: 'Materia',
+      },
+    });
+    return (
+      <div>
+        <div>{onDrillthrough ? 'drill-on' : 'drill-off'}</div>
+        <p data-testid="result-first">{result?.cellset?.[0]?.[0]?.value ?? ''}</p>
+        <p data-testid="result-rows">{result?.cellset?.length ?? 0}</p>
+        {onMemberClick &&
+          ['Facultad', 'Carrera que dicta', 'Ciclo', 'Materia'].map((name) => (
+            <button
+              key={name}
+              data-state={getMemberState?.(level(name))}
+              onClick={() => onMemberClick(level(name))}
+            >
+              {`miembro-${name}`}
+            </button>
+          ))}
+      </div>
+    );
+  },
   MemberSelectionModal: ({
     open,
     error,
@@ -162,16 +244,48 @@ vi.mock('@dss-monorepo/design-system', () => ({
     ) : null,
 }));
 
+const cellsetOf = (label: string) => ({
+  cellset: [[{ value: label, type: 'ROW_HEADER_HEADER' }], [{ value: 'x', type: 'ROW_HEADER' }]],
+});
+
 async function openWorkspace() {
   render(<OlapQueryWorkspace />);
   fireEvent.click(await screen.findByText('elegir-cubo'));
   return screen.findByText('filtrar-miembros');
 }
 
+/** The ThinQuery sent by the n-th (default: last) executeQuery call. */
+function sentQuery(index = -1) {
+  const calls = mocks.executeQuery.mock.calls;
+  return calls.at(index)?.[0] as {
+    queryModel: {
+      details: { measures: { name: string }[] };
+      axes: Record<
+        'ROWS' | 'FILTER' | 'COLUMNS',
+        {
+          hierarchies: { name: string; levels: Record<string, { selection?: { members: { uniqueName: string }[] } }> }[];
+          filters: unknown[];
+          nonEmpty: boolean;
+        }
+      >;
+    };
+  };
+}
+
+async function applyPreset(id: string) {
+  const select = await screen.findByLabelText('Plantillas');
+  await waitFor(() => expect(select).toHaveProperty('disabled', false));
+  fireEvent.change(select, { target: { value: id } });
+}
+
 describe('OlapQueryWorkspace', () => {
   beforeEach(() => {
     mocks.permissions = new Set();
     mocks.getLevelMembers.mockReset();
+    mocks.timeMembers.mockReset();
+    mocks.timeMembers.mockResolvedValue([]);
+    mocks.executeQuery.mockReset();
+    mocks.executeQuery.mockResolvedValue(cellsetOf('R'));
   });
   afterEach(cleanup);
 
@@ -250,5 +364,229 @@ describe('OlapQueryWorkspace', () => {
     mocks.getLevelMembers.mockResolvedValue([]);
     fireEvent.click(await openWorkspace());
     await waitFor(() => expect(screen.getByTestId('truncated').textContent).toBe('500'));
+  });
+
+  it('keeps only the latest query result when executions resolve out of order', async () => {
+    let resolveFirst!: (v: unknown) => void;
+    mocks.executeQuery
+      .mockImplementationOnce(() => new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce(cellsetOf('SEGUNDA'));
+    await openWorkspace();
+    await applyPreset('evolucion-tasa-reprobacion');
+    await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(1));
+    await applyPreset('variacion-gestion-anterior');
+    await waitFor(() => expect(screen.getByTestId('result-first').textContent).toBe('SEGUNDA'));
+    resolveFirst(cellsetOf('PRIMERA'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(screen.getByTestId('result-first').textContent).toBe('SEGUNDA');
+  });
+
+  describe('presets', () => {
+    it('applies a preset and runs it, with role-agnostic availability', async () => {
+      await openWorkspace();
+      await applyPreset('evolucion-tasa-reprobacion');
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(1));
+      expect(sentQuery().queryModel.axes.ROWS.hierarchies.map((h) => h.name)).toEqual([TIME]);
+      const options = within(screen.getByLabelText('Plantillas')).getAllByRole('option');
+      expect(options.filter((o) => !(o as HTMLOptionElement).disabled)).toHaveLength(7);
+      expect(options.map((o) => o.textContent)).toContain('Reprobación por docente, carrera y materia');
+    });
+
+    it('runs Reprobación por docente, carrera y materia with Docente, Carrera and Materia on ROWS', async () => {
+      await openWorkspace();
+      await applyPreset('reprobacion-docente-carrera-materia');
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(1));
+      const model = sentQuery().queryModel;
+      expect(model.axes.ROWS.hierarchies.map((h) => h.name)).toEqual([
+        '[Docente].[Docente]',
+        '[Programa].[Facultad y carrera]',
+        '[Materia].[Nivel y materia]',
+      ]);
+      expect(model.details.measures.map((m) => m.name)).toContain('Paralelos');
+    });
+
+    it('opens the member picker for Una materia por grupo and runs after applying', async () => {
+      mocks.getLevelMembers.mockResolvedValue([
+        { name: 'M', uniqueName: '[Programa].[Carrera].[SIS]', caption: 'M' },
+      ]);
+      await openWorkspace();
+      await applyPreset('materia-por-grupo');
+      expect(mocks.executeQuery).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByText('aplicar'));
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(1));
+      expect(sentQuery().queryModel.axes.ROWS.hierarchies.map((h) => h.name)).toEqual(['[Grupo].[Grupo]']);
+    });
+
+    it('hides rows under the minimum inscripciones after running Materias con mayor tasa', async () => {
+      await openWorkspace();
+      await applyPreset('materias-mayor-tasa');
+      const input = (await screen.findByLabelText('Mínimo de inscripciones')) as HTMLInputElement;
+      expect(input.value).toBe('30');
+      expect(sentQuery().queryModel.axes.ROWS.hierarchies[0].name).toBe('[Materia].[Nivel y materia]');
+    });
+  });
+
+  describe('drill by clicking', () => {
+    async function reprobadosPreset() {
+      await openWorkspace();
+      await applyPreset('reprobados-por-gestion');
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(1));
+      await screen.findByText('miembro-Facultad');
+    }
+    const levelsOf = (call = -1) =>
+      Object.keys(
+        sentQuery(call).queryModel.axes.ROWS.hierarchies.find((h) => h.name === FCC)?.levels ?? {},
+      );
+
+    it('drills a member down, updates the ThinQuery and shows breadcrumbs that go back up', async () => {
+      await reprobadosPreset();
+      expect(screen.getByText('miembro-Facultad').getAttribute('data-state')).toBe('expand');
+      fireEvent.click(screen.getByText('miembro-Facultad'));
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(2));
+      expect(levelsOf()).toEqual(['Facultad', 'Carrera que dicta']);
+      const selection = sentQuery().queryModel.axes.ROWS.hierarchies.find((h) => h.name === FCC)
+        ?.levels['Facultad'].selection;
+      expect(selection?.members.map((m) => m.uniqueName)).toEqual([`${FCC}.[m-Facultad]`]);
+      const nav = screen.getByRole('navigation', { name: 'Ruta de navegación' });
+      expect(within(nav).getByText('Inicio')).toBeTruthy();
+      expect(within(nav).getByText('m-Facultad').getAttribute('aria-current')).toBe('page');
+
+      fireEvent.click(within(nav).getByText('Inicio'));
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(3));
+      expect(levelsOf()).toEqual(['Facultad']);
+      expect(screen.queryByRole('navigation', { name: 'Ruta de navegación' })).toBeNull();
+    });
+
+    it('collapses an expanded member with a second click', async () => {
+      await reprobadosPreset();
+      fireEvent.click(screen.getByText('miembro-Facultad'));
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(2));
+      expect(screen.getByText('miembro-Facultad').getAttribute('data-state')).toBe('collapse');
+      fireEvent.click(screen.getByText('miembro-Facultad'));
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(3));
+      expect(levelsOf()).toEqual(['Facultad']);
+      expect(
+        sentQuery().queryModel.axes.ROWS.hierarchies.find((h) => h.name === FCC)?.levels['Facultad'].selection,
+      ).toBeUndefined();
+      expect(screen.queryByRole('navigation', { name: 'Ruta de navegación' })).toBeNull();
+    });
+
+    it('goes Facultad > Carrera > Ciclo > Materia > Grupo with clicks only', async () => {
+      await reprobadosPreset();
+      let calls = 1;
+      for (const level of ['Facultad', 'Carrera que dicta', 'Ciclo']) {
+        fireEvent.click(await screen.findByText(`miembro-${level}`));
+        calls += 1;
+        await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(calls));
+      }
+      expect(levelsOf()).toEqual(['Facultad', 'Carrera que dicta', 'Ciclo', 'Materia']);
+      // Materia is the deepest level of its hierarchy: the next click offers "Ver por Grupo".
+      fireEvent.click(screen.getByText('miembro-Materia'));
+      expect(mocks.executeQuery).toHaveBeenCalledTimes(calls);
+      fireEvent.click(await screen.findByText('Ver por Grupo'));
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(calls + 1));
+      const axes = sentQuery().queryModel.axes;
+      expect(axes.ROWS.hierarchies.map((h) => h.name)).toEqual([TIME, '[Grupo].[Grupo]']);
+      expect(axes.FILTER.hierarchies.map((h) => h.name)).toEqual([FCC]);
+      expect(Object.keys(axes.FILTER.hierarchies[0].levels)).toEqual(['Materia']);
+      const nav = screen.getByRole('navigation', { name: 'Ruta de navegación' });
+      expect(within(nav).getByText('Grupo de m-Materia')).toBeTruthy();
+    });
+  });
+
+  describe('time bar', () => {
+    const year = (y: number) => ({ name: String(y), uniqueName: `${TIME}.[${y}]`, caption: String(y) });
+    const period = (y: number, n: number) => ({
+      name: `Periodo ${n}`,
+      uniqueName: `${TIME}.[${y}].[Periodo ${n}]`,
+      caption: `Periodo ${n}`,
+    });
+    beforeEach(() => {
+      mocks.timeMembers.mockImplementation(async (...args: unknown[]) =>
+        args[4] === 'Gestión' ? [year(2024), year(2025)] : [period(2025, 1), period(2025, 2)],
+      );
+    });
+
+    async function pickGestion2025() {
+      await openWorkspace();
+      const from = await screen.findByLabelText('Gestión desde');
+      await waitFor(() => expect(from).toHaveProperty('disabled', false));
+      fireEvent.change(from, { target: { value: `${TIME}.[2025]` } });
+      await waitFor(() => expect(screen.getByTestId('filter-axis').textContent).toBe(TIME));
+    }
+
+    it('is shown when the cube has the Gestión y periodo hierarchy and writes to FILTER', async () => {
+      await pickGestion2025();
+      expect(screen.getByLabelText('Periodo')).toBeTruthy();
+    });
+
+    it('survives a "no vacíos" toggle without wiping the query', async () => {
+      await pickGestion2025();
+      fireEvent.click(screen.getByText('sin-vacios'));
+      await waitFor(() => expect(screen.getByTestId('filter-axis').textContent).toBe(TIME));
+      expect((screen.getByLabelText('Gestión desde') as HTMLSelectElement).value).toBe(`${TIME}.[2025]`);
+    });
+
+    it('is re-applied when a preset replaces the query, writing to ROWS if the hierarchy is there', async () => {
+      await pickGestion2025();
+      await applyPreset('variacion-gestion-anterior');
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(1));
+      const axes = sentQuery().queryModel.axes;
+      expect(axes.FILTER.hierarchies).toEqual([]);
+      expect(axes.ROWS.hierarchies[0].levels['Gestión'].selection?.members.map((m) => m.uniqueName)).toEqual([
+        `${TIME}.[2025]`,
+      ]);
+      expect((screen.getByLabelText('Gestión desde') as HTMLSelectElement).value).toBe(`${TIME}.[2025]`);
+      // And a preset without the time hierarchy on an axis falls back to FILTER.
+      await applyPreset('materias-mayor-tasa');
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(2));
+      expect(sentQuery().queryModel.axes.FILTER.hierarchies.map((h) => h.name)).toEqual([TIME]);
+    });
+
+    it('is kept per cube: another cube starts empty and the first one is remembered', async () => {
+      await pickGestion2025();
+      fireEvent.click(screen.getByText('elegir-otro-cubo'));
+      await waitFor(() => expect(screen.getByTestId('filter-axis').textContent).toBe(''));
+      expect((screen.getByLabelText('Gestión desde') as HTMLSelectElement).value).toBe('');
+      fireEvent.click(screen.getByText('elegir-cubo'));
+      await waitFor(() => expect(screen.getByTestId('filter-axis').textContent).toBe(TIME));
+      expect((screen.getByLabelText('Gestión desde') as HTMLSelectElement).value).toBe(`${TIME}.[2025]`);
+    });
+  });
+
+  describe('Top/Bottom N', () => {
+    async function openTopBottom() {
+      await openWorkspace();
+      await applyPreset('evolucion-tasa-reprobacion');
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(1));
+      fireEvent.click(await screen.findByText('abrir-topbottom'));
+    }
+
+    it('replaces the limit modal and saves the BFF contract for portal users (no MDX tab)', async () => {
+      await openTopBottom();
+      expect(screen.getByTestId('topbottom-mdx').textContent).toBe('false');
+      fireEvent.click(screen.getByText('guardar-top'));
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(2));
+      expect(sentQuery().queryModel.axes.ROWS.filters).toEqual([
+        { filterType: 'TopCount', count: 5, measure: '[Measures].[Tasa de reprobación]' },
+      ]);
+    });
+
+    it('sends the native Saiku filter for olap:admin, who also keeps the MDX tab', async () => {
+      mocks.permissions = new Set(['olap:admin']);
+      await openTopBottom();
+      expect(screen.getByTestId('topbottom-mdx').textContent).toBe('true');
+      fireEvent.click(screen.getByText('guardar-top'));
+      await waitFor(() => expect(mocks.executeQuery).toHaveBeenCalledTimes(2));
+      expect(sentQuery().queryModel.axes.ROWS.filters).toEqual([
+        {
+          flavour: 'N',
+          operator: null,
+          function: 'TopCount',
+          expressions: ['5', '[Measures].[Tasa de reprobación]'],
+        },
+      ]);
+    });
   });
 });

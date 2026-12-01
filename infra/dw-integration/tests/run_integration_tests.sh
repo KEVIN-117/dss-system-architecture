@@ -96,7 +96,10 @@ assert_source_count public.postulantes 4
 assert_source_count academico.alm_programas 2
 assert_source_count academico.alm_programas_facultades 2
 assert_source_count academico.pln_materias 3
-assert_source_count academico.notas_planilla 6
+assert_source_count academico.notas_planilla 7
+assert_source_count academico.docentes 4
+assert_source_count academico.docentes_tiempo 3
+assert_source_count academico.dct_asignaciones 5
 
 expected_cases=$(grep -h -c '^[[:space:]]*-[[:space:]]*case_code:' \
     /fixtures/expected/scd2-cases.yml \
@@ -111,7 +114,7 @@ echo 'Checking source contracts and quality cases'
 source_psql -Atqc "SELECT id_alumno FROM academico.alumnos WHERE id_alumno = 1002 AND id_ra IS NULL;" | grep -qx '1002'
 source_psql -Atqc "SELECT count(*) FROM academico.notas_planilla WHERE nota < 0 OR nota > 100;" | grep -qx '1'
 grep -c 'expected_result: BLOCK' /fixtures/expected/quality-cases.yml | grep -qx '2'
-source_psql -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema IN ('public','academico') AND column_name ~* '(nombre|documento|telefono|correo|email|direccion|fecha_nacimiento)';" | grep -qx '0'
+source_psql -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema IN ('public','academico') AND column_name ~* '(nombre|documento|telefono|correo|email|direccion|fecha_nacimiento)' AND NOT (table_schema = 'academico' AND table_name = 'docentes' AND column_name = 'nombres');" | grep -qx '0'
 
 echo 'Checking source read-only boundary'
 if source_psql -c 'CREATE TABLE public.dw008_should_fail (id integer);' >/dev/null 2>&1; then
@@ -123,6 +126,7 @@ echo 'Checking DW migrations and technical members'
 assert_olap_connection_budget
 assert_target_count 'migration history' \
     "SELECT count(*) FROM etl_control.schema_migration WHERE version IN ('0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012','0013','0014','0015','0016','0017','0018','0019','0020');" 20
+assert_target_count 'OLAP-103/104/105 migrations (docente dimension, oferta, Hop publication, nota_reprobado)'     "SELECT count(*) FROM etl_control.schema_migration WHERE version IN ('0071','0072','0073','0074','0075','0076','0077','0078');" 8
 assert_target_count 'conformed dimensions' \
     "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'dw' AND table_name IN ('dim_estudiante','dim_programa','dim_materia','dim_periodo_academico','dim_admision');" 5
 assert_target_count 'technical dimension members' \
@@ -204,9 +208,11 @@ SQL
 assert_file_hash /fixtures/source/alm_programas.sql 313e73a41e5d6f1aa18aa981e2e9c18316f9adfad0ed5ed632e198d76bc8490e
 assert_file_hash /fixtures/source/alm_programas_facultades.sql 5994f8097179bdc92a8bcf4a034a5767d97373a55881cb0c3bb1ff0002149197
 assert_file_hash /fixtures/source/alumnos.sql a9cfbb63aa00ec2668580029be7ed675bcac3b480f7869222a48fe3cf1ea2b82
+assert_file_hash /fixtures/source/dct_asignaciones.sql 5b47cd804304d9e9c02e06639230b56794d1dd24822b610ebfa5652f23739665
+assert_file_hash /fixtures/source/docentes.sql c033f32a9669759efed62098a2437a2dfe8bd8afcee8bbeca6cb20e397e3c1d1
 assert_file_hash /fixtures/source/lugar_localidad.sql e48302f047217cc1b02ee720678ab97fc65d3f212d11405fe0e95639addd322f
-assert_file_hash /fixtures/source/notas_planilla.sql c6cc589b189bc76d9e14b27ab5742fb014a805b3e6f7220c876f3c074fe7ea96
-assert_file_hash /fixtures/source/pln_materias.sql c1214f02ae2ca90f7f9fc02331c74aac334208cb6fa69a93123b1d46037b8df4
+assert_file_hash /fixtures/source/notas_planilla.sql 0eebe4c77df6e457658b239ecb2e759749d7610f03a710bd581c46c6fb49e582
+assert_file_hash /fixtures/source/pln_materias.sql bcbd6e7d0fe143c348703cf3ed95f097eaf4e4f259de59fbaaa1d1458a4620a5
 assert_file_hash /fixtures/source/postulantes.sql ba21833d51efedd014ab36b76b7f869145adea52635dc753b58f0faec0fa03da
 assert_file_hash /fixtures/source/prs_colegios.sql aca98e12a95aa3a1595fcf8ebcedbce631cebcb1e24789b4c8ed0adec2413e13
 assert_file_hash /fixtures/source/uatf_datos.sql 28c29706dec71a8d92ad47d257533b77622b60ce3f8491e64f5e9fbf0e3dc7a5

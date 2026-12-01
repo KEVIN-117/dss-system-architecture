@@ -27,3 +27,4 @@ dist-ssr
 out/
 *.sql
 !docker/*.sql
+loader/.build/

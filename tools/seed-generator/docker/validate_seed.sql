@@ -36,8 +36,8 @@ BEGIN
   SELECT count(*) INTO v FROM academico.notas_planilla n
   JOIN academico.alumnos a USING (id_alumno)
   JOIN academico.alm_programas p ON p.id_programa = a.id_programa
-  WHERE p.tipo = 'A' AND n.id_periodo <> 1;
-  IF v > 0 THEN failures := failures || format('%s notas anuales fuera del periodo 1', v); END IF;
+  WHERE p.tipo = 'A' AND n.id_periodo NOT IN (1, 3);
+  IF v > 0 THEN failures := failures || format('%s notas anuales fuera de los periodos 1 y 3 (verano)', v); END IF;
 
   SELECT count(*) INTO v FROM actas_graduacion.graduados g
   JOIN academico.alumnos a USING (id_alumno)
@@ -71,7 +71,7 @@ WITH post AS (
          count(*) AS cursados,
          count(*) FILTER (WHERE greatest(nota, nota_2da, nota_ex_mesa) >= 51) AS aprobados,
          count(*) FILTER (WHERE greatest(nota, nota_2da, nota_ex_mesa) > 0) AS con_nota,
-         count(*) FILTER (WHERE estado = 'X') AS abandonos,
+         count(*) FILTER (WHERE observacion LIKE 'REGLA_DSA:%') AS abandonos,
          round(avg(nullif(greatest(nota, nota_2da, nota_ex_mesa), 0)), 1) AS nota_media
   FROM academico.notas_planilla GROUP BY 1
 ), tit AS (

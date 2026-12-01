@@ -223,6 +223,8 @@ export interface EntityAlumno {
   carrera: number;
   ssu: string;
   _fecha_registro: string;
+  /** Id del postulante (public.postulantes.id_alumno) del que proviene el alumno; coincide con id_alumno. */
+  id_postulante: number;
 }
 
 export interface EntityMatricula {
@@ -283,7 +285,8 @@ export interface EntityDocente {
   estado: string;
   ci: string;
   id_programa: string;
-  tiempo: string;
+  /** TC / TH o NULL (OLTP real: ~38 % TC, ~33 % TH, ~29 % NULL). */
+  tiempo: string | null;
   usuario: string;
 }
 
@@ -299,6 +302,10 @@ export interface EntityAsignacionDocente {
   se_elegido: string;
   cupo_max: number;
   _estado: string;
+  /** smallint en el DDL: 1 = vigente. */
+  estado: number | null;
+  /** Siempre NULL, como en la OLTP real (el DW no lo usa). */
+  tipo_docente: string | null;
 }
 
 export interface EntityProgramacion {
@@ -331,7 +338,9 @@ export interface EntityNotaPlanilla {
   grupo: number;
   nota: number;
   ult_usuario: string;
-  estado: 'A' | 'R' | 'X'; // A=Aprobado, R=Reprobado, X=Abandono
+  /** Bandera interna (no se emite): abandono según la regla DSA (< 2 parciales). */
+  abandono: boolean;
+  estado: string; // código observado en la OLTP real (~99 % 'A'); NO indica aprobación ni abandono
   observacion: string;
   nota_2da: number;
   nota_ex_mesa: number;

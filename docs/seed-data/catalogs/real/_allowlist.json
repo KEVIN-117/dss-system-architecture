@@ -1,0 +1,20 @@
+{
+  "_comment": "Tablas/columnas institucionales extraidas del dump jachasun_real. Nada de personas: ver tools/seed-generator/docs/real-catalogs.md",
+  "academico.pln_materias": {"columns": ["id_programa", "id_plan", "sigla", "materia", "ciclo", "hrs_teoricas", "hrs_practicas", "hrs_laboratorio", "_creditos", "nota_minima", "materia_graduacion"], "where": "_estado = 'REGISTRADO' and id_programa is not null and trim(id_programa) not in ('', 'ojo', 'OJO', 'XXX')"},
+  "academico.alm_programas": {"columns": ["id_programa", "programa", "id_facultad", "id_nivel", "titulo", "activo", "nivel", "tipo", "nota_minima", "sede", "num_parc", "nota_2do_habilitacion", "pabreviacion", "_tipo_academico"]},
+  "academico.alm_programas_facultades": {"columns": ["id_facultad", "facultad", "estado", "facu_abre"]},
+  "academico.sedes": {"columns": ["id_sede", "sede"]},
+  "academico.carreras_tipos": {"columns": ["tipo", "descripcion", "semanas"]},
+  "academico.alumnos_estados": {"columns": ["estado", "descripcion"]},
+  "academico.docentes_tiempo": {"columns": ["tiempo", "descripcion", "horas"]},
+  "academico.periodos": {"columns": ["id_periodo", "des_periodo", "orden"]},
+  "academico.alm_periodos": {"columns": ["id_periodo", "descripcion", "id_periodo_relacion"]},
+  "public.prs_calificacion": {"columns": ["id_calificacion", "calificacion"]},
+  "public.prs_examen": {"columns": ["id_examen", "examen", "abreviacion"]},
+  "public.prs_pais_v2": {"columns": ["id_pais", "pais", "estado"]},
+  "public._bp_estados_civiles": {"columns": ["id_estado_civil", "cod_estado_civil", "estado_civil", "_estado"]},
+  "public.lugar_departamento": {"columns": ["cod_dep", "departamento", "cod_pais", "expedido"]},
+  "public.lugar_provincia": {"columns": ["cod_dep", "cod_prov_original", "provincia", "cod_pais", "cod_prov", "cod_prov_2"]},
+  "public.lugar_localidad": {"columns": ["cod_loc", "cod_prov_original", "cod_prov", "cod_dep", "cod_pais", "localidad", "cod_prov_3", "cod_prov_2", "_estado"]},
+  "public.prs_colegios": {"columns": ["id_colegio", "id_colegio_original", "colegio", "tipo", "turno", "area", "cod_dep", "cod_prov", "cod_loc", "cod_prov_2", "id_pais", "cod_ue", "_estado", "cod_prov_original"]}
+}

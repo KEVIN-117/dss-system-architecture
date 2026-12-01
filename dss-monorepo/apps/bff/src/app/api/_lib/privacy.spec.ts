@@ -261,3 +261,20 @@ describe('maskCellsetBelowK', () => {
     expect(() => maskCellsetBelowK(input)).toThrow(PrivacyEnforcementError);
   });
 });
+
+describe('maskRecordsBelowK with Paralelos (OLAP-107)', () => {
+  it('masks Paralelos like any other measure when the paired count is below k, so a small docente row shows no group count', () => {
+    const rows = [
+      { Docente: 'Docente Cuatro', 'Materias reprobadas': { value: 3 }, Paralelos: { value: 2 }, [P]: { value: 3 } },
+      { Docente: 'Docente Uno', 'Materias reprobadas': { value: 9 }, Paralelos: { value: 13 }, [P]: { value: 12 } },
+    ];
+    const { rows: published, maskedRows } = maskRecordsBelowK(rows, {
+      requestedMeasures: ['Materias reprobadas', 'Paralelos'],
+    });
+    expect(published).toEqual([
+      { Docente: 'Docente Cuatro', 'Materias reprobadas': null, Paralelos: null },
+      { Docente: 'Docente Uno', 'Materias reprobadas': { value: 9 }, Paralelos: { value: 13 } },
+    ]);
+    expect(maskedRows).toBe(1);
+  });
+});

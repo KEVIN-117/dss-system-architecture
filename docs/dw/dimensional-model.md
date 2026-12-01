@@ -12,6 +12,16 @@ Se conservan únicamente `dw.fact_admision`, `dw.fact_cursado` y `dw.fact_retenc
 
 `fact_enrollment` queda para una ampliación futura. `fact_graduation` también queda fuera del DDL y las cargas del MVP: `actas_graduacion.graduados` es la fuente oficial identificada para una futura issue, que deberá fijar el grano, el evento de graduación y su correspondencia temporal. Ambas fuentes quedan fuera de los nueve contratos actuales. Esta decisión no cambia silenciosamente las reglas de egreso ni los denominadores de retención. Véase [la base consolidada](mvp-direct-hop.md).
 
+### Dimensión Docente y oferta académica (OLAP, épica #458)
+
+- `dim_docente` es SCD1, con miembros técnicos −1 (sin asignación) y 0; fuente: [contrato 10](source-contracts/10-docentes.md), sin PII fuera de `nombre_completo` (visible solo en ámbito académico con k≥5).
+- `fact_cursado.docente_sk` se resuelve con el [contrato 11](source-contracts/11-dct-asignaciones.md) (v2) con fallback: primero `pln_materias.id_programa`; si no hay coincidencia, `alumnos.id_programa` con la misma clave; si tampoco, `−1` (también cuando `id_docente = 0`). `alumnos.id_programa` solo nunca es el join primario.
+- La dimensión "Oferta académica" se crea: `fact_cursado.programa_oferta_sk` (programa dueño de la materia, `pln_materias.id_programa`) es un uso role-playing de `dim_programa`, junto a `programa_sk` (programa del estudiante). Motivo: la medición M1 en Jachasun real da 3,82 % de cursados limpios de materias de otro programa (8,68 % sobre todas las filas), casi todo del programa de servicio `OJO`.
+- Migración `0076`: `fact_cursado.programa_oferta_sk` (`NOT NULL DEFAULT -1`, FK a `dim_programa`) y la columna al final de `vw_fact_cursado_olap`; Hop la carga en OLAP-104.
+- OLAP-103 (migraciones `0071`-`0075`): `fact_cursado.docente_sk` (`NOT NULL DEFAULT -1`, FK a `dim_docente`), y `dw.vw_fact_cursado_olap` expone `grupo_degenerado`, `docente_sk` y `estudiante_reprobado_sk` (para contar estudiantes distintos reprobados); `vw_dim_materia_olap`, `vw_dim_docente_olap` y `vw_dim_periodo_olap` (`periodo_orden`, `periodo_corto`, `fecha_cierre`) alimentan Mondrian. Hasta OLAP-104 todas las filas conservan `-1`.
+- OLAP-104 (#454, migración `0077`): ambas fuentes se extraen con Hop y el gate de manifiestos pasa de nueve a once (`academico.docentes`, `academico.dct_asignaciones`); `dim_docente` es el noveno lote de publicación. `fact_cursado.docente_sk` y `programa_oferta_sk` se resuelven en la lectura OLTP de `pl_fact_cursado_mvp` (el DW no lee `academico.*`) y el DW solo mapea claves naturales a surrogate keys, con `−1` ante cualquier faltante. `docentes_tiempo` no es una fuente: `pl_dim_docente_mvp` la une para obtener la dedicación.
+- OLAP-105 (#455, migración `0078`): `vw_fact_cursado_olap` añade `nota_reprobado` (`nota_efectiva` solo en filas reprobadas, `NULL` en las demás) para la medida "Nota promedio de reprobados"; solo se recrea la vista, no `mv_fact_cursado_olap`. El esquema Mondrian lee `vw_dim_materia_olap` (facultad y carrera del programa dueño), agrega Grupo (degenerada), Docente (con Dedicación y Título), Oferta académica (rol de `dim_programa` sobre `programa_oferta_sk`) y hace de Periodo una dimensión de tiempo con `ParallelPeriod` a nivel Gestión; no se usa `PrevMember` porque mezcla los regímenes anual y semestral. Detalle en [cubo-rendimiento-academico](../olap/cubo-rendimiento-academico.md).
+
 ## Principios de diseño
 
 - Cada hecho responde a un proceso de negocio y tiene un grano propio. No existe una tabla de hechos única que mezcle admisiones, calificaciones y snapshots de permanencia.
@@ -96,6 +106,7 @@ erDiagram
         bigint programa_sk FK
         bigint materia_sk FK
         bigint periodo_academico_sk FK
+        bigint docente_sk FK
         integer id_matricula_origen UK
         smallint grupo_degenerado
         uuid run_id

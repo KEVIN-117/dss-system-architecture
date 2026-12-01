@@ -1,0 +1,83 @@
+# OLAP-105 smoke: disposable DW (migrations 0001-latest + synthetic data) and a real
+# olap-service (Saiku/Mondrian) loading infra/olap/schemas/uatf-rendimiento-academico.xml.
+# Driven by run-smoke.sh; nothing here touches the dev stack. Ports are loopback-only.
+name: dss-olap-smoke
+
+services:
+  postgres-dw:
+    image: postgres:15-alpine
+    ports:
+      - "127.0.0.1:${OLAP_SMOKE_DW_PORT:-15433}:5432"
+    environment:
+      POSTGRES_DB: dw_smoke
+      POSTGRES_USER: dw_test
+      POSTGRES_PASSWORD: dw_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dw_test -d dw_smoke"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+      start_period: 2s
+
+  # Applies every migration and loads the synthetic fixture (seed/olap_smoke_seed.sql).
+  dw-load:
+    image: postgres:15-alpine
+    depends_on:
+      postgres-dw:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres-dw
+      PGPORT: "5432"
+      PGDATABASE: dw_smoke
+      PGUSER: dw_test
+      PGPASSWORD: dw_test
+    volumes:
+      - ../../dw-schema/migrations:/migrations:ro
+      - ../../dw-schema/scripts:/scripts:ro
+      - ./olap_smoke_seed.sql:/tests/olap_smoke_seed.sql:ro
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        tr -d '\r' < /scripts/apply-migrations.sh | /bin/sh
+        psql -X -v ON_ERROR_STOP=1 -f /tests/olap_smoke_seed.sql
+    restart: "no"
+
+  # Real init image: installs the schema and datasource exactly as docker-compose.yml does.
+  olap-home-init:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    depends_on:
+      dw-load:
+        condition: service_completed_successfully
+    environment:
+      OLAP_DB_USER: dw_olap_runtime
+      OLAP_DB_PASSWORD: ${OLAP_SMOKE_DB_PASSWORD:-0123456789abcdef}
+      OLAP_DB_NAME: dw_smoke
+      OLAP_DB_HOST: postgres-dw
+      OLAP_DB_PORT: "5432"
+    volumes:
+      - olap_home:/app/saiku-home
+    restart: "no"
+
+  olap-service:
+    image: ${OLAP_SMOKE_IMAGE:-local/dss-olap-service:local}
+    depends_on:
+      olap-home-init:
+        condition: service_completed_successfully
+    mem_limit: 1536m
+    environment:
+      SAIKU_HOME: /app/saiku-home
+      SAIKU_DEMO: "false"
+      # Disposable credentials for this loopback-only network.
+      SAIKU_ADMIN_PASSWORD: ${OLAP_SMOKE_ADMIN_PASSWORD:-smoke-Admin-2026-xyz}
+    ports:
+      - "127.0.0.1:${OLAP_SMOKE_SAIKU_PORT:-18088}:8080"
+    volumes:
+      - olap_home:/app/saiku-home
+
+volumes:
+  olap_home:

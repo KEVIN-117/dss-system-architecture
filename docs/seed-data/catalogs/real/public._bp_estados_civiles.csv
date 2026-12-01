@@ -1,0 +1,15 @@
+id_estado_civil,cod_estado_civil,estado_civil,_estado
+1,0,Soltero(a)                                        ,A
+2,,Tiene una relación                                ,X
+3,,Prometido(a)                                      ,X
+4,1,Casado(a)                                         ,A
+5,,Es complicado                                     ,X
+6,,Tiene una relación abierta                        ,X
+7,4,Viudo(a)                                          ,A
+8,,Separado(a)                                       ,X
+9,3,Divorciado(a)                                     ,A
+11,2,Concubino(a)                                      ,A
+12,5,Separado(a)                                       ,A
+13,6,Fallecido(a)                                      ,O
+14,7,Abandono                                          ,A
+15,8,Infante                                           ,A

@@ -23,7 +23,7 @@ RUN sed -i 's/\r$//' docker/*.sh docker/*.sql && chmod +x docker/*.sh
 
 ENV NODE_ENV=development \
     SEED=20260101 \
-    PROFILE=full \
+    PROFILE=medium \
     SCENARIO=decline-growth \
     START_YEAR=2005 \
     END_YEAR=2026 \

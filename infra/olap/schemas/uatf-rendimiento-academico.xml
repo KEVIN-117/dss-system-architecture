@@ -17,12 +17,38 @@
     * "Conteo de privacidad": el BFF lo usa para ocultar celdas con menos de 5
       personas (k-anonimato).
     * Denominadores de las tasas.
+
+  Comparación temporal (OLAP-105): "Periodo" es una dimensión de tiempo (type="TIME")
+  compartida por Admisión, Matrícula, Rendimiento académico y Permanencia. Las
+  comparaciones con la gestión anterior usan ParallelPeriod en el nivel Gestión. NO
+  se usan PrevMember ni TimeHalfYears: por debajo del nivel Gestión mezclan los
+  regímenes anual (un solo periodo, el 1) y semestral (periodos 1 y 2); el periodo 2
+  de una gestión no tiene equivalente anual. Compare siempre al nivel Gestión.
 -->
 <Schema name="UATF_DW" metamodelVersion="4.0">
   <PhysicalSchema>
     <Table name="vw_fact_admision_olap" />
     <Table name="vw_fact_matricula_olap" />
-    <Table name="vw_fact_cursado_olap" />
+    <Table name="vw_fact_cursado_olap">
+      <!-- Grupo es degenerada: un grupo sin dato se etiqueta en vez de salir como nulo. -->
+      <ColumnDefs>
+        <!-- Paralelo (OLAP-107): un grupo solo es único dentro de una materia y un periodo; "Grupo 1" de dos
+             materias es otro paralelo. Clave compuesta materia|periodo|grupo para contar paralelos distintos
+             sin colapsar por nombre. Sin grupo (nulo) no es un paralelo: queda nula y no se cuenta. -->
+        <CalculatedColumnDef name="paralelo_clave" type="String">
+          <ExpressionView>
+            <SQL dialect="postgres">CASE WHEN <Column name="grupo_degenerado" /> IS NULL THEN NULL ELSE CAST(<Column name="materia_sk" /> AS VARCHAR) || '|' || CAST(<Column name="periodo_academico_sk" /> AS VARCHAR) || '|' || CAST(<Column name="grupo_degenerado" /> AS VARCHAR) END</SQL>
+            <SQL dialect="generic">CASE WHEN <Column name="grupo_degenerado" /> IS NULL THEN NULL ELSE CAST(<Column name="materia_sk" /> AS VARCHAR) || '|' || CAST(<Column name="periodo_academico_sk" /> AS VARCHAR) || '|' || CAST(<Column name="grupo_degenerado" /> AS VARCHAR) END</SQL>
+          </ExpressionView>
+        </CalculatedColumnDef>
+        <CalculatedColumnDef name="grupo_nombre" type="String">
+          <ExpressionView>
+            <SQL dialect="postgres">COALESCE(CAST(<Column name="grupo_degenerado" /> AS VARCHAR), 'Sin grupo')</SQL>
+            <SQL dialect="generic">COALESCE(CAST(<Column name="grupo_degenerado" /> AS VARCHAR), 'Sin grupo')</SQL>
+          </ExpressionView>
+        </CalculatedColumnDef>
+      </ColumnDefs>
+    </Table>
     <Table name="vw_fact_retencion_olap" />
     <Table name="vw_fact_rendimiento_estudiante_olap" />
     <Table name="vw_dim_programa_olap"><Key><Column name="programa_sk" /></Key></Table>
@@ -31,7 +57,44 @@
     <Table name="vw_dim_admision_olap"><Key><Column name="admision_sk" /></Key></Table>
     <Table name="vw_dim_tipo_estudiante_olap"><Key><Column name="codigo" /></Key></Table>
     <Table name="vw_dim_cohorte_olap"><Key><Column name="cohorte" /></Key></Table>
-    <Table name="dim_materia"><Key><Column name="materia_sk" /></Key></Table>
+    <!-- vw_dim_materia_olap: facultad y carrera son las del programa DUEÑO de la materia.
+         Los miembros técnicos (id_materia nulo) traen nivel, ciclo y sigla nulos: se etiquetan. -->
+    <Table name="vw_dim_materia_olap">
+      <Key><Column name="materia_sk" /></Key>
+      <ColumnDefs>
+        <CalculatedColumnDef name="nivel_clave" type="Integer">
+          <ExpressionView>
+            <SQL dialect="postgres">COALESCE(<Column name="nivel_academico" />, -1)</SQL>
+            <SQL dialect="generic">COALESCE(<Column name="nivel_academico" />, -1)</SQL>
+          </ExpressionView>
+        </CalculatedColumnDef>
+        <CalculatedColumnDef name="nivel_nombre" type="String">
+          <ExpressionView>
+            <SQL dialect="postgres">COALESCE(CAST(<Column name="nivel_academico" /> AS VARCHAR), 'Sin nivel')</SQL>
+            <SQL dialect="generic">COALESCE(CAST(<Column name="nivel_academico" /> AS VARCHAR), 'Sin nivel')</SQL>
+          </ExpressionView>
+        </CalculatedColumnDef>
+        <CalculatedColumnDef name="ciclo_clave" type="Integer">
+          <ExpressionView>
+            <SQL dialect="postgres">COALESCE(<Column name="ciclo" />, -1)</SQL>
+            <SQL dialect="generic">COALESCE(<Column name="ciclo" />, -1)</SQL>
+          </ExpressionView>
+        </CalculatedColumnDef>
+        <CalculatedColumnDef name="ciclo_nombre" type="String">
+          <ExpressionView>
+            <SQL dialect="postgres">COALESCE(CAST(<Column name="ciclo" /> AS VARCHAR), 'Sin ciclo')</SQL>
+            <SQL dialect="generic">COALESCE(CAST(<Column name="ciclo" /> AS VARCHAR), 'Sin ciclo')</SQL>
+          </ExpressionView>
+        </CalculatedColumnDef>
+        <CalculatedColumnDef name="sigla_nombre" type="String">
+          <ExpressionView>
+            <SQL dialect="postgres">COALESCE(<Column name="sigla" />, 'Sin sigla')</SQL>
+            <SQL dialect="generic">COALESCE(<Column name="sigla" />, 'Sin sigla')</SQL>
+          </ExpressionView>
+        </CalculatedColumnDef>
+      </ColumnDefs>
+    </Table>
+    <Table name="vw_dim_docente_olap"><Key><Column name="docente_sk" /></Key></Table>
     <Table name="vw_dim_gestion_olap"><Key><Column name="gestion" /></Key></Table>
     <Table name="vw_dim_sexo_olap"><Key><Column name="codigo" /></Key></Table>
     <Table name="vw_dim_tipo_colegio_olap"><Key><Column name="codigo" /></Key></Table>
@@ -79,6 +142,24 @@
     </Hierarchies>
   </Dimension>
 
+  <!-- Segundo rol de vw_dim_programa_olap: el programa que DICTA la materia
+       (fact_cursado.programa_oferta_sk). El ámbito del usuario sigue aplicándose sobre
+       el programa del estudiante (Ámbito de facultad / de carrera), no sobre este. -->
+  <Dimension name="Oferta académica" table="vw_dim_programa_olap" key="Clave programa"
+      description="Facultad y carrera que dicta (es dueña de) la materia cursada; puede diferir de la carrera del estudiante, p. ej. programas de servicio.">
+    <Attributes>
+      <Attribute name="Clave programa" keyColumn="programa_sk" hasHierarchy="false" />
+      <Attribute name="Facultad" keyColumn="facultad_codigo" nameColumn="facultad" orderByColumn="facultad" hasHierarchy="false" />
+      <Attribute name="Carrera que dicta" keyColumn="carrera_codigo" nameColumn="carrera" orderByColumn="carrera" hasHierarchy="false" />
+    </Attributes>
+    <Hierarchies>
+      <Hierarchy name="Facultad y carrera que dicta" allMemberName="Todas las facultades">
+        <Level attribute="Facultad" />
+        <Level attribute="Carrera que dicta" />
+      </Hierarchy>
+    </Hierarchies>
+  </Dimension>
+
   <!-- Filtros de seguridad del BFF; ocultos en cada cubo. -->
   <Dimension name="Ámbito de facultad" table="vw_dim_programa_olap" key="Clave programa">
     <Attributes>
@@ -100,13 +181,17 @@
     </Hierarchies>
   </Dimension>
 
-  <Dimension name="Periodo" table="vw_dim_periodo_olap" key="Clave periodo"
+  <!-- Dimensión de tiempo compartida por cuatro cubos. Gestión es TimeYears y se ordena por
+       gestion. Periodo se ordena por periodo_orden (gestión*10+periodo) y no declara un
+       levelType de calendario: el periodo es un corte académico, no un trimestre ni un mes.
+       ParallelPeriod se usa SIEMPRE con el nivel Gestión (ver comentario del esquema). -->
+  <Dimension name="Periodo" table="vw_dim_periodo_olap" key="Clave periodo" type="TIME"
       description="Gestión (año) y periodo académico del cierre. En carreras anuales el año completo se registra en el periodo 1.">
     <Attributes>
       <Attribute name="Clave periodo" keyColumn="periodo_academico_sk" hasHierarchy="false" />
-      <Attribute name="Gestión" keyColumn="gestion" nameColumn="gestion_nombre" orderByColumn="gestion" hasHierarchy="false" />
+      <Attribute name="Gestión" keyColumn="gestion" nameColumn="gestion_nombre" orderByColumn="gestion" levelType="TimeYears" hasHierarchy="false" />
       <!-- El periodo se repite cada año: la clave incluye la gestión. -->
-      <Attribute name="Periodo" nameColumn="periodo_nombre" orderByColumn="periodo" hasHierarchy="false">
+      <Attribute name="Periodo" nameColumn="periodo_nombre" orderByColumn="periodo_orden" hasHierarchy="false">
         <Key>
           <Column name="gestion" />
           <Column name="periodo" />
@@ -237,20 +322,67 @@
     </Hierarchies>
   </Dimension>
 
-  <Dimension name="Materia" table="dim_materia" key="Clave materia"
-      description="Materia cursada, con su nivel en el plan de estudios y su sigla.">
+  <!-- Facultad y carrera de esta dimensión son las del programa que DICTA la materia. -->
+  <Dimension name="Materia" table="vw_dim_materia_olap" key="Clave materia"
+      description="Materia cursada, con su nivel y ciclo en el plan de estudios, su sigla y la facultad y carrera que la dictan.">
     <Attributes>
       <Attribute name="Clave materia" keyColumn="materia_sk" hasHierarchy="false" />
-      <Attribute name="Nivel" keyColumn="nivel_academico" nameColumn="nivel_academico" hasHierarchy="false" />
-      <Attribute name="Materia" keyColumn="id_materia" nameColumn="materia" orderByColumn="materia" hasHierarchy="false" />
-      <Attribute name="Sigla" keyColumn="sigla" nameColumn="sigla" hasHierarchy="false" />
+      <Attribute name="Nivel" keyColumn="nivel_clave" nameColumn="nivel_nombre" orderByColumn="nivel_clave" hasHierarchy="false" />
+      <!-- La clave es materia_sk (no id_materia, nulo en miembros técnicos): no hay miembros nulos. -->
+      <Attribute name="Materia" keyColumn="materia_sk" nameColumn="materia_etiqueta" orderByColumn="materia_etiqueta" hasHierarchy="false" />
+      <Attribute name="Sigla" keyColumn="sigla_nombre" nameColumn="sigla_nombre" hasHierarchy="false" />
+      <Attribute name="Facultad" keyColumn="facultad_codigo" nameColumn="facultad" orderByColumn="facultad" hasHierarchy="false" />
+      <!-- Carrera y ciclo incluyen a su padre en la clave para que sean únicos bajo él. -->
+      <Attribute name="Carrera que dicta" nameColumn="carrera" orderByColumn="carrera" hasHierarchy="false">
+        <Key>
+          <Column name="facultad_codigo" />
+          <Column name="carrera_codigo" />
+        </Key>
+      </Attribute>
+      <Attribute name="Ciclo" nameColumn="ciclo_nombre" orderByColumn="ciclo_clave" hasHierarchy="false">
+        <Key>
+          <Column name="facultad_codigo" />
+          <Column name="carrera_codigo" />
+          <Column name="ciclo_clave" />
+        </Key>
+      </Attribute>
     </Attributes>
     <Hierarchies>
       <Hierarchy name="Nivel y materia" allMemberName="Todas las materias">
         <Level attribute="Nivel" />
         <Level attribute="Materia" />
       </Hierarchy>
+      <Hierarchy name="Facultad, carrera y ciclo" allMemberName="Todas las facultades">
+        <Level attribute="Facultad" />
+        <Level attribute="Carrera que dicta" />
+        <Level attribute="Ciclo" />
+        <Level attribute="Materia" />
+      </Hierarchy>
       <Hierarchy name="Sigla" allMemberName="Todas las siglas"><Level attribute="Sigla" /></Hierarchy>
+    </Hierarchies>
+  </Dimension>
+
+  <!-- Grupo es una dimensión degenerada sobre la fila de cursado (FactLink). -->
+  <Dimension name="Grupo" table="vw_fact_cursado_olap" key="Grupo"
+      description="Grupo de la materia en que se inscribió el estudiante.">
+    <Attributes>
+      <Attribute name="Grupo" keyColumn="grupo_nombre" nameColumn="grupo_nombre" orderByColumn="grupo_nombre" />
+    </Attributes>
+  </Dimension>
+
+  <Dimension name="Docente" table="vw_dim_docente_olap" key="Docente"
+      description="Docente titular del cursado, con su dedicación y título.">
+    <Attributes>
+      <Attribute name="Docente" keyColumn="docente_sk" nameColumn="docente" orderByColumn="docente" hasHierarchy="false">
+        <Property attribute="Dedicación" />
+        <Property attribute="Título" />
+      </Attribute>
+      <!-- Atributos sin jerarquía propia: se exponen como propiedades del miembro Docente. -->
+      <Attribute name="Dedicación" keyColumn="dedicacion" hasHierarchy="false" />
+      <Attribute name="Título" keyColumn="abre_titulo" hasHierarchy="false" />
+    </Attributes>
+    <Hierarchies>
+      <Hierarchy name="Docente" allMemberName="Todos los docentes"><Level attribute="Docente" /></Hierarchy>
     </Hierarchies>
   </Dimension>
 
@@ -395,6 +527,9 @@
       <Dimension source="Sede" />
       <Dimension source="Periodo" />
       <Dimension source="Materia" />
+      <Dimension source="Grupo" />
+      <Dimension source="Docente" />
+      <Dimension source="Oferta académica" />
       <Dimension source="Perfil del estudiante" />
       <Dimension source="Procedencia" />
       <Dimension source="Ámbito de facultad" visible="false" />
@@ -419,18 +554,27 @@
               description="Promedio de la nota efectiva de las inscripciones con resultado (no incluye notas en 0 ni vacías)." />
           <Measure name="Estudiantes" column="estudiante_sk" aggregator="distinct-count" formatString="#,##0"
               description="Estudiantes distintos con al menos una inscripción." />
+          <Measure name="Estudiantes reprobados" column="estudiante_reprobado_sk" aggregator="distinct-count" formatString="#,##0"
+              description="Estudiantes distintos con al menos una materia reprobada." />
+          <Measure name="Nota promedio de reprobados" column="nota_reprobado" aggregator="avg" formatString="#,##0.00"
+              description="Promedio de la nota efectiva de las inscripciones reprobadas (nota entre 1 y 50); no incluye aprobadas ni sin nota." />
           <Measure name="Inscripciones con repetición conocida" column="conteo_repeticion_conocida" aggregator="sum" formatString="#,##0" visible="false"
               description="Denominador de la tasa de repitencia." />
           <Measure name="Inscripciones con abandono conocido" column="conteo_abandono_conocido" aggregator="sum" formatString="#,##0" visible="false"
               description="Denominador de la tasa de abandono." />
           <Measure name="Conteo de privacidad" column="estudiante_sk" aggregator="distinct-count" formatString="#,##0"
               description="Uso interno: estudiantes distintos por celda para el control de privacidad." />
+          <Measure name="Paralelos" column="paralelo_clave" aggregator="distinct-count" formatString="#,##0"
+              description="Paralelos distintos (materia, periodo y grupo); un grupo sin dato no cuenta. Es la oferta de grupos, no estudiantes." />
         </Measures>
         <DimensionLinks>
           <ForeignKeyLink dimension="Programa" foreignKeyColumn="programa_sk" />
           <ForeignKeyLink dimension="Sede" foreignKeyColumn="programa_sk" />
           <ForeignKeyLink dimension="Periodo" foreignKeyColumn="periodo_academico_sk" />
           <ForeignKeyLink dimension="Materia" foreignKeyColumn="materia_sk" />
+          <FactLink dimension="Grupo" />
+          <ForeignKeyLink dimension="Docente" foreignKeyColumn="docente_sk" />
+          <ForeignKeyLink dimension="Oferta académica" foreignKeyColumn="programa_oferta_sk" />
           <ForeignKeyLink dimension="Perfil del estudiante" foreignKeyColumn="estudiante_sk" />
           <ForeignKeyLink dimension="Procedencia" foreignKeyColumn="estudiante_sk" />
           <ForeignKeyLink dimension="Ámbito de facultad" foreignKeyColumn="programa_sk" />
@@ -484,6 +628,24 @@
           formula="IIf([Measures].[Estudiantes] = 0, NULL, [Measures].[Inscripciones en materias] / [Measures].[Estudiantes])">
         <CalculatedMemberProperty name="FORMAT_STRING" value="#,##0.00" />
         <CalculatedMemberProperty name="DESCRIPTION" value="Inscripciones en materias por estudiante distinto." />
+      </CalculatedMember>
+      <!-- Comparación con la gestión anterior (ParallelPeriod en el nivel Gestión; vacía en
+           "Todas", sin gestión previa o si la gestión previa tiene menos de 5 estudiantes
+           (Conteo de privacidad): el BFF solo enmascara la celda actual, no la previa). Bajo el nivel Gestión mezcla regímenes anual y semestral. -->
+      <CalculatedMember name="Reprobadas mismo periodo gestión anterior" dimension="Measures"
+          formula="IIf([Periodo].[Gestión y periodo].CurrentMember.Level.Ordinal = 0 OR IsEmpty(([Measures].[Conteo de privacidad], ParallelPeriod([Periodo].[Gestión y periodo].[Gestión], 1, [Periodo].[Gestión y periodo].CurrentMember))) OR ([Measures].[Conteo de privacidad], ParallelPeriod([Periodo].[Gestión y periodo].[Gestión], 1, [Periodo].[Gestión y periodo].CurrentMember)) &lt; 5, NULL, ([Measures].[Materias reprobadas], ParallelPeriod([Periodo].[Gestión y periodo].[Gestión], 1, [Periodo].[Gestión y periodo].CurrentMember)))">
+        <CalculatedMemberProperty name="FORMAT_STRING" value="#,##0" />
+        <CalculatedMemberProperty name="DESCRIPTION" value="Materias reprobadas en el mismo miembro de la gestión anterior." />
+      </CalculatedMember>
+      <CalculatedMember name="Variación de reprobadas" dimension="Measures"
+          formula="IIf([Periodo].[Gestión y periodo].CurrentMember.Level.Ordinal = 0 OR IsEmpty(([Measures].[Conteo de privacidad], ParallelPeriod([Periodo].[Gestión y periodo].[Gestión], 1, [Periodo].[Gestión y periodo].CurrentMember))) OR ([Measures].[Conteo de privacidad], ParallelPeriod([Periodo].[Gestión y periodo].[Gestión], 1, [Periodo].[Gestión y periodo].CurrentMember)) &lt; 5 OR IsEmpty([Measures].[Reprobadas mismo periodo gestión anterior]), NULL, [Measures].[Materias reprobadas] - [Measures].[Reprobadas mismo periodo gestión anterior])">
+        <CalculatedMemberProperty name="FORMAT_STRING" value="+#,##0;-#,##0;0" />
+        <CalculatedMemberProperty name="DESCRIPTION" value="Materias reprobadas menos las de la gestión anterior; vacía si no hay gestión previa." />
+      </CalculatedMember>
+      <CalculatedMember name="Variación de tasa de reprobación (puntos)" dimension="Measures"
+          formula="IIf([Periodo].[Gestión y periodo].CurrentMember.Level.Ordinal = 0 OR IsEmpty(([Measures].[Conteo de privacidad], ParallelPeriod([Periodo].[Gestión y periodo].[Gestión], 1, [Periodo].[Gestión y periodo].CurrentMember))) OR ([Measures].[Conteo de privacidad], ParallelPeriod([Periodo].[Gestión y periodo].[Gestión], 1, [Periodo].[Gestión y periodo].CurrentMember)) &lt; 5, NULL, IIf(IsEmpty([Measures].[Tasa de reprobación]) OR IsEmpty(([Measures].[Tasa de reprobación], ParallelPeriod([Periodo].[Gestión y periodo].[Gestión], 1, [Periodo].[Gestión y periodo].CurrentMember))), NULL, ([Measures].[Tasa de reprobación] - ([Measures].[Tasa de reprobación], ParallelPeriod([Periodo].[Gestión y periodo].[Gestión], 1, [Periodo].[Gestión y periodo].CurrentMember))) * 100))">
+        <CalculatedMemberProperty name="FORMAT_STRING" value="+0.0;-0.0;0.0" />
+        <CalculatedMemberProperty name="DESCRIPTION" value="Tasa de reprobación menos la de la gestión anterior, en puntos porcentuales; vacía si no hay gestión previa." />
       </CalculatedMember>
     </CalculatedMembers>
   </Cube>

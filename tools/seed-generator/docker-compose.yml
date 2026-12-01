@@ -17,6 +17,10 @@ services:
       POSTGRES_DB: jachasun_test
       POSTGRES_USER: source_test
       POSTGRES_PASSWORD: source_test
+    # Base descartable: parámetros de carga masiva (millones de filas en una sola transacción).
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_wal_size=8GB", "-c", "checkpoint_timeout=30min",
+              "-c", "synchronous_commit=off", "-c", "fsync=off", "-c", "full_page_writes=off", "-c", "wal_level=minimal",
+              "-c", "max_wal_senders=0", "-c", "maintenance_work_mem=256MB"]
     ports:
       - "127.0.0.1:${SEED_OLTP_PORT:-55433}:5432"
     volumes:
@@ -50,11 +54,15 @@ services:
       DB_PASSWORD: source_test
       DB_NAME: jachasun_test
       SEED: ${SEED:-20260101}
-      PROFILE: ${PROFILE:-full}
+      PROFILE: ${PROFILE:-medium}
       SCENARIO: ${SCENARIO:-decline-growth}
       START_YEAR: ${START_YEAR:-2005}
       END_YEAR: ${END_YEAR:-2026}
       COHORT_SIZE: ${COHORT_SIZE:-}
+      GROUP_CAPACITY: ${GROUP_CAPACITY:-400}
+      MAX_GROUPS_PER_TEACHER: ${MAX_GROUPS_PER_TEACHER:-8}
+      WARMUP_YEARS: ${WARMUP_YEARS:-}
+      CROSS_PROGRAM_RATE: ${CROSS_PROGRAM_RATE:-0.04}
     volumes:
       - ./out/dataset:/out
     restart: "no"

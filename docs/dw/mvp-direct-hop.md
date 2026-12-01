@@ -15,7 +15,7 @@ flowchart LR
     P -. valida lease y registra resultado .-> C
 ```
 
-**Interpretación:** Hop lee exclusivamente las nueve fuentes contractuales. Prepara las filas por `run_id` en el buffer privado `etl_work`; el publisher las valida y sustituye el corte en `dw` dentro de una transacción atómica. `etl_control` aporta autorización, locks y auditoría. El buffer privado no es una zona de consumo ni una etapa de extracción desde OLTP.
+**Interpretación:** Hop lee exclusivamente las once fuentes contractuales (nueve DW-001 y, desde OLAP-104, `docentes` y `dct_asignaciones`). Prepara las filas por `run_id` en el buffer privado `etl_work`; el publisher las valida y sustituye el corte en `dw` dentro de una transacción atómica. `etl_control` aporta autorización, locks y auditoría. El buffer privado no es una zona de consumo ni una etapa de extracción desde OLTP.
 
 ### Límite del staging en el MVP
 
@@ -93,7 +93,7 @@ Se conservan los gates de DW-004: validación exitosa, manifiestos completos y a
 
 ## Estado final y límites operativos
 
-- **MVP de desarrollo: completo.** La integración ejecuta nueve fuentes, cinco dimensiones, SCD2 de estudiante, tres hechos, ocho lotes, controles de readiness, auditoría y publicación atómica. Las regresiones Docker/CI validan la ruta completa con bases sintéticas y fixtures históricos.
+- **MVP de desarrollo: completo.** La integración ejecuta once fuentes, seis dimensiones, SCD2 de estudiante, tres hechos, nueve lotes, controles de readiness, auditoría y publicación atómica. Las regresiones Docker/CI validan la ruta completa con bases sintéticas y fixtures históricos.
 - **Issue #133: cerrada.** La PR #142 fue fusionada en `main`; las migraciones hasta `0020` y los workflows del MVP quedaron incluidos.
 - **Producción: no inferida de las pruebas.** El usuario OLTP de solo lectura fue confirmado por el responsable del proyecto, pero este documento no registra una ejecución de carga productiva ni una aprobación formal de despliegue. Al preparar una operación real, TI/DBA revisa endpoint, grants efectivos, capacidad/planes y horario; DSA autoriza el corte. Esto es una puerta de operación, no trabajo abierto para completar el MVP.
 - **Histórico 2000–2025:** el dataset sintético permite probar cobertura histórica. La ejecución real de esa carga debe planificarse con cierres autorizados y un baseline SCD2 apropiado; no se debe ejecutar contra producción sin autorización explícita.

@@ -231,6 +231,56 @@ describe('BFF analytic GraphQL resolvers', () => {
     );
   });
 
+  describe('member listing by academic scope (OLAP-107)', () => {
+    const docenteSchema = {
+      dimensions: {
+        docente: { name: 'Docente', hierarchies: { docente: { name: 'Docente', levels: { docente: { name: 'Docente' } } } } },
+        grupo: { name: 'Grupo', hierarchies: { grupo: { name: 'Grupo', levels: { grupo: { name: 'Grupo' } } } } },
+        materia: { name: 'Materia', hierarchies: { n: { name: 'Nivel y materia', levels: { m: { name: 'Materia' } } } } },
+        periodo: { name: 'Periodo', hierarchies: { g: { name: 'Gestión y periodo', levels: { p: { name: 'Periodo' } } } } },
+      },
+    };
+    const faculty = { ...auth, roles: ['DECANO'] as never, permissions: ['analytics:read', 'analytics:faculty'],
+      user: { ...auth.user, academicContexts: [{ ...academicContext, careerId: null }] } };
+    const rector = { ...auth, roles: ['RECTOR'] as never, permissions: ['analytics:read', 'analytics:global'],
+      user: { ...auth.user, academicContexts: [] } };
+    const list = (authentication: typeof auth, dimension: string, hierarchy: string, level: string) =>
+      resolver().olapCubeMembers({}, { cubeId, dimension, hierarchy, level }, ctx(authentication));
+
+    beforeEach(() => {
+      getServerOlapCubeSchema.mockResolvedValue(docenteSchema);
+      searchServerOlapMembers.mockResolvedValue([{ name: 'Docente Uno', uniqueName: '[Docente].[Docente].[Docente Uno]' }]);
+    });
+
+    it('refuses Docente and Grupo to a career account before listing any member', async () => {
+      for (const [dimension, hierarchy, level] of [['Docente', 'Docente', 'Docente'], ['Grupo', 'Grupo', 'Grupo'], ['docente', 'Docente', 'Docente']]) {
+        await expect(list(auth, dimension, hierarchy, level)).rejects.toMatchObject({
+          extensions: { code: 'MEMBER_LISTING_FORBIDDEN', http: { status: 403 } },
+        });
+      }
+      expect(searchServerOlapMembers).not.toHaveBeenCalled();
+    });
+
+    it('refuses Docente and Grupo to a faculty account', async () => {
+      await expect(list(faculty as never, 'Docente', 'Docente', 'Docente')).rejects.toMatchObject({ extensions: { code: 'MEMBER_LISTING_FORBIDDEN' } });
+      await expect(list(faculty as never, 'Grupo', 'Grupo', 'Grupo')).rejects.toMatchObject({ extensions: { code: 'MEMBER_LISTING_FORBIDDEN' } });
+      expect(searchServerOlapMembers).not.toHaveBeenCalled();
+    });
+
+    it('still lists the structural levels (Periodo, Materia) for a scoped account', async () => {
+      searchServerOlapMembers.mockResolvedValue([{ name: 'Periodo 1', uniqueName: '[Periodo].[Gestión y periodo].[2024].[Periodo 1]' }]);
+      await expect(list(auth, 'Periodo', 'Gestión y periodo', 'Periodo')).resolves.toHaveLength(1);
+      await expect(list(faculty as never, 'Materia', 'Nivel y materia', 'Materia')).resolves.toHaveLength(1);
+      expect(searchServerOlapMembers).toHaveBeenCalledTimes(2);
+    });
+
+    it('lets a global (rector) account list Docente', async () => {
+      await expect(list(rector as never, 'Docente', 'Docente', 'Docente')).resolves.toEqual([
+        { name: 'Docente Uno', uniqueName: '[Docente].[Docente].[Docente Uno]' },
+      ]);
+    });
+  });
+
   it('rejects member lookup for levels absent from the published schema', async () => {
     getServerOlapCubeSchema.mockResolvedValueOnce({ dimensions: {} });
     await expect(resolver().olapCubeMembers({}, {
