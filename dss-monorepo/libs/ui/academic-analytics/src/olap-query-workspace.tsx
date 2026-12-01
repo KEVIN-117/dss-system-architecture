@@ -1620,7 +1620,8 @@ function projectCellset(result: QueryResult) {
   };
 }
 
-function isRestorableQuery(value: unknown): value is ThinQuery {
+/** Exported for the guided-report bridge spec: what `?q=` must satisfy to be restored. */
+export function isRestorableQuery(value: unknown): value is ThinQuery {
   if (!value || typeof value !== 'object') return false;
   const query = value as Partial<ThinQuery>;
   const cube = query.cube as Partial<SaikuCube> | undefined;

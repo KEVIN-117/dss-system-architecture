@@ -1,4 +1,12 @@
-import { CAREER_AXIS, FACULTY_AXIS, type Axis, type CubeName, type MeasureFormat } from './rendimiento-data';
+import {
+  CAREER_AXIS,
+  FACULTY_AXIS,
+  MATERIA_AXIS,
+  type AcademicScopeKind,
+  type Axis,
+  type CubeName,
+  type MeasureFormat,
+} from './rendimiento-data';
 
 /** One measure shown in a view; `source` is the cube that publishes it. */
 export interface ViewMeasure {
@@ -40,6 +48,24 @@ export const CAREER_BREAKDOWN: Breakdown = {
   firstPlural: 'Carreras',
 };
 
+/** Every subject ranked by the headline measure (OLAP-107). */
+export const MATERIA_BREAKDOWN: Breakdown = {
+  id: 'materia',
+  label: 'Materia',
+  first: MATERIA_AXIS,
+  firstPlural: 'Materias',
+};
+
+/** A career's subjects: career portal ranking, drilling from the career into its subjects. */
+export const CAREER_MATERIA_BREAKDOWN: Breakdown = {
+  id: 'carrera-materia',
+  label: 'Carrera y materia',
+  first: CAREER_AXIS,
+  firstPlural: 'Carreras',
+  second: MATERIA_AXIS,
+  secondPlural: 'Materias',
+};
+
 export interface RendimientoView {
   slug: string;
   title: string;
@@ -56,6 +82,12 @@ export interface RendimientoView {
   kpiCount?: number;
   /** Rankings of the selected gestión (default: facultad, drillable to carrera). */
   breakdowns?: Breakdown[];
+  /** Rankings for a scoped portal; they replace `breakdowns` for that scope. */
+  scopedBreakdowns?: Partial<Record<AcademicScopeKind, Breakdown[]>>;
+  /** The view can be narrowed to one periodo of the gestión (needs the Periodo level in its source cube). */
+  period?: boolean;
+  /** Offer "Explorar en Espacio OLAP": every measure comes from one cube that has the breakdown hierarchies. */
+  explore?: boolean;
   /** Composition of one count measure by a category, for every gestión. */
   composition?: { source: CubeName; measure: string; axis: Axis; label: string };
   /** Section shown above the title (default "Rendimiento académico"). */
@@ -108,6 +140,16 @@ export const RENDIMIENTO_VIEWS: RendimientoView[] = [
       { name: 'Materias sin nota', label: 'Abandono' },
     ],
     headline: 'Porcentaje de materias aprobadas',
+    // OLAP-107: Materia ranking and periodo filter. Rector and decano keep facultad › carrera (carreras for the
+    // decano) and can switch to the Materia ranking; the director drills carrera › materia or ranks materias.
+    breakdowns: [FACULTY_BREAKDOWN, MATERIA_BREAKDOWN],
+    scopedBreakdowns: { career: [CAREER_MATERIA_BREAKDOWN, MATERIA_BREAKDOWN] },
+    period: true,
+    explore: true,
+    notes: [
+      'Las carreras anuales registran toda la gestión en el periodo 1; en ellas el periodo 2 no tiene datos.',
+      'El ranking de materias se ordena por el porcentaje de materias aprobadas y muestra las primeras 500.',
+    ],
   },
   {
     slug: 'estudiantes',

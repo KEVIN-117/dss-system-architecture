@@ -31,10 +31,18 @@ export const YEAR_AXIS: Record<CubeName, Axis> = {
 };
 export const FACULTY_AXIS: Axis = { dimension: 'Programa', hierarchy: 'Facultad y carrera', level: 'Facultad' };
 export const CAREER_AXIS: Axis = { dimension: 'Programa', hierarchy: 'Facultad y carrera', level: 'Carrera' };
+/**
+ * Materia of "Rendimiento académico". "Nivel y materia" rather than "Facultad, carrera y ciclo": its Materia
+ * level is flat and each label is unique (the smoke checks it), so the ranking needs no parent chain, and it is
+ * the same hierarchy the OLAP presets use, so the workspace opens on what the report shows.
+ */
+export const MATERIA_AXIS: Axis = { dimension: 'Materia', hierarchy: 'Nivel y materia', level: 'Materia' };
+/** Periodo level of the shared time dimension: the periods of every gestión ("Periodo 1", "Periodo 2"). */
+export const PERIOD_AXIS: Axis = { dimension: 'Periodo', hierarchy: 'Gestión y periodo', level: 'Periodo' };
 
 export type DataRow = Record<string, unknown>;
 
-const CUBES = `query RendimientoCubes { olapCubes { cubeId cubeName } }`;
+const CUBES = `query RendimientoCubes { olapCubes { cubeId cubeName connectionName catalog schema } }`;
 const VIEWER = `query AnalyticsPanelViewer { viewer { academicScope { kind facultyIds careerIds } } }`;
 const MEMBERS = `query RendimientoMembers($cubeId: ID!, $dimension: String!, $hierarchy: String!, $level: String!, $limit: Int) { olapCubeMembers(cubeId: $cubeId, dimension: $dimension, hierarchy: $hierarchy, level: $level, limit: $limit) { name caption uniqueName } }`;
 const QUERY = `query RendimientoQuery($input: AnalyticQueryInput!) { analyticQuery(input: $input) { data } }`;
@@ -84,31 +92,81 @@ export async function assertViewerScope(expected: AcademicScopeKind): Promise<vo
   if (!ok) throw new Error('El contexto académico autorizado no está disponible para esta cuenta.');
 }
 
-let cubeIds: Promise<Map<string, string>> | null = null;
+/** A published cube as the BFF lists it; the OLAP workspace identifies a cube by these four names. */
+export interface CubeInfo {
+  cubeId: string;
+  cubeName: string;
+  connectionName: string;
+  catalog: string;
+  schema: string;
+}
+
+let cubeInfos: Promise<Map<string, CubeInfo>> | null = null;
+
+/** Resolves the published cubes once per page load. */
+export async function cubeInfo(name: CubeName): Promise<CubeInfo> {
+  cubeInfos ??= request<{ olapCubes: CubeInfo[] }>(CUBES)
+    .then(({ olapCubes }) => new Map(olapCubes.map((cube) => [cube.cubeName.toLocaleLowerCase('es'), cube])))
+    .catch((error: unknown) => {
+      cubeInfos = null;
+      throw error;
+    });
+  const info = (await cubeInfos).get(name.toLocaleLowerCase('es'));
+  if (!info) throw new Error(`El cubo «${name}» no está disponible para tu cuenta.`);
+  return info;
+}
 
 /** Resolves published cube ids once per page load. */
 export async function cubeId(name: CubeName): Promise<string> {
-  cubeIds ??= request<{ olapCubes: { cubeId: string; cubeName: string }[] }>(CUBES)
-    .then(({ olapCubes }) => new Map(olapCubes.map((cube) => [cube.cubeName.toLocaleLowerCase('es'), cube.cubeId])))
-    .catch((error: unknown) => {
-      cubeIds = null;
-      throw error;
-    });
-  const id = (await cubeIds).get(name.toLocaleLowerCase('es'));
-  if (!id) throw new Error(`El cubo «${name}» no está disponible para tu cuenta.`);
-  return id;
+  return (await cubeInfo(name)).cubeId;
 }
 
-export async function yearMembers(cube: CubeName): Promise<Member[]> {
+async function levelMembers(cube: CubeName, axis: Axis, limit: number): Promise<Member[]> {
   const result = await request<{ olapCubeMembers: Array<Partial<Member>> }>(MEMBERS, {
     cubeId: await cubeId(cube),
-    ...YEAR_AXIS[cube],
-    limit: 100,
+    ...axis,
+    limit,
   });
   return (result.olapCubeMembers ?? [])
     .filter((m): m is Member => typeof m.name === 'string' && typeof m.uniqueName === 'string')
-    .map((m) => ({ name: m.name, uniqueName: m.uniqueName, caption: m.caption ?? m.name }))
+    .map((m) => ({ name: m.name, uniqueName: m.uniqueName, caption: m.caption ?? m.name }));
+}
+
+export async function yearMembers(cube: CubeName): Promise<Member[]> {
+  return (await levelMembers(cube, YEAR_AXIS[cube], 100)).sort((a, b) =>
+    a.caption.localeCompare(b.caption, 'es', { numeric: true }),
+  );
+}
+
+/**
+ * Periodo-level members of every gestión (never Docente or Grupo: the BFF only lists
+ * period, program and subject levels for a scoped account). Keep the ones of a gestión
+ * with `periodsOf`.
+ */
+export async function periodMembers(cube: CubeName): Promise<Member[]> {
+  return levelMembers(cube, PERIOD_AXIS, 500);
+}
+
+/** Periods of one gestión: the Periodo members that live under the gestión member. */
+export function periodsOf(periods: Member[], year: Member | undefined): Member[] {
+  if (!year) return [];
+  return periods
+    .filter((member) => member.uniqueName.startsWith(`${year.uniqueName}.`))
     .sort((a, b) => a.caption.localeCompare(b.caption, 'es', { numeric: true }));
+}
+
+export interface CubeFilter extends Axis {
+  op: 'IN';
+  members: string[];
+}
+
+/**
+ * Time filter of a query. A periodo already implies its gestión, and two members of the same hierarchy
+ * cannot share a slicer, so a chosen periodo replaces the gestión filter instead of adding to it.
+ */
+export function timeFilters(cube: CubeName, year?: Member, period?: Member): CubeFilter[] {
+  if (period) return [{ ...PERIOD_AXIS, op: 'IN', members: [period.uniqueName] }];
+  return year ? [{ ...YEAR_AXIS[cube], op: 'IN', members: [year.uniqueName] }] : [];
 }
 
 /**
@@ -118,22 +176,26 @@ export async function yearMembers(cube: CubeName): Promise<Member[]> {
  * NON EMPTY, so the rows inside a scoped career can fall outside the cap and
  * the result comes back empty. With an order it ranks with TopCount, which
  * puts empty rows last.
+ *
+ * `time` is the gestión member (filtered on the cube's year axis) or, for panels
+ * that also filter by periodo, the ready-made filters from `timeFilters`.
  */
 export async function queryCube(
   cube: CubeName,
   measures: string[],
   rows: Axis[],
-  year?: Member,
+  time?: Member | CubeFilter[],
   orderBy?: string,
+  direction: 'ASC' | 'DESC' = 'DESC',
 ): Promise<DataRow[]> {
-  const filters = year ? [{ ...YEAR_AXIS[cube], op: 'IN', members: [year.uniqueName] }] : [];
+  const filters = Array.isArray(time) ? time : timeFilters(cube, time);
   const result = await request<{ analyticQuery: { data: unknown } }>(QUERY, {
     input: {
       cubeId: await cubeId(cube),
       measures: measures.map((name) => ({ name })),
       rows,
       filters,
-      ...(orderBy ? { order: [{ by: orderBy, direction: 'DESC' }] } : {}),
+      ...(orderBy ? { order: [{ by: orderBy, direction }] } : {}),
       limit: 500,
     },
   });

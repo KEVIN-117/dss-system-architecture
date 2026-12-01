@@ -241,6 +241,13 @@ export function createAnalyticsResolvers() {
         if (!hasPublishedCubeLevel(schema, args.dimension, args.hierarchy, args.level)) {
           throw new GraphQLError('The requested level is not part of the published cube schema', { extensions: { code: 'BAD_USER_INPUT' } });
         }
+        // Member names are not cell values: the k >= 5 masking cannot hide them, and this listing is not
+        // narrowed to the academic scope. A faculty or career account may only list the structural
+        // dimensions (period, program, subject); people-level ones (Docente, Grupo, ...) stay global.
+        const scope = deriveScopeForGraphQL(context.authentication.permissions, context.authentication.user.academicContexts ?? []);
+        if (scope.kind !== 'global' && !SCOPED_MEMBER_DIMENSIONS.has(args.dimension.trim().toLocaleLowerCase())) {
+          throw authorizationError('Listing members of this dimension is not permitted for the assigned academic scope', 'MEMBER_LISTING_FORBIDDEN');
+        }
         return olapCall(() => searchServerOlapMembers(config, {
           cubeId: args.cubeId,
           dimension: args.dimension,
@@ -380,6 +387,15 @@ export function createAnalyticsResolvers() {
     },
   };
 }
+
+/**
+ * Dimensions a faculty or career account may list members of (olapCubeMembers). Allowlist, not denylist: a new
+ * people-level dimension (Docente, Grupo, ...) must stay closed until it is added here on purpose.
+ * - Periodo, Gestión: the time axes the guided reports and dashboards filter by.
+ * - Programa: faculties and careers (institutional catalog, no people).
+ * - Materia: the subject catalog (institutional, no people).
+ */
+const SCOPED_MEMBER_DIMENSIONS = new Set(['periodo', 'gestión', 'programa', 'materia']);
 
 function hasPublishedCubeLevel(schema: Record<string, unknown>, dimensionName: string, hierarchyName: string, levelName: string): boolean {
   const dimensions = schema.dimensions;

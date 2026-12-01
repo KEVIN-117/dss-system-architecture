@@ -314,6 +314,60 @@ def main():
     check("(f) Ámbito de facultad still applies to the student's program (unchanged)",
           {k: v for k, v in sc.items() if v[0] is not None}, exp)
 
+    # ---------------------------------------------------------------- (g) Paralelos (OLAP-107)
+    # Distinct count over materia|periodo|grupo: "Grupo 1" of two materias is two paralelos, and a
+    # group without a name is not a paralelo (a cell with facts and only unnamed groups shows 0).
+    M_ = "[Materia].[Facultad, carrera y ciclo].[Materia]"
+    par_total = mdx(R, f"SELECT {{[Measures].[Paralelos]}} ON COLUMNS FROM [{R}]")[0][0]
+    exp_total = num(sql("SELECT count(DISTINCT (materia_sk, periodo_academico_sk, grupo_degenerado)) "
+                        "FROM dw.vw_fact_cursado_olap WHERE grupo_degenerado IS NOT NULL")[0][0])
+    check("(g) Paralelos total = distinct (materia, periodo, grupo) with a group", par_total, exp_total)
+    by_name = num(sql("SELECT count(DISTINCT grupo_degenerado) FROM dw.vw_fact_cursado_olap")[0][0])
+    check("(g) fixture sanity: counting group NAMES alone would collapse paralelos", by_name < exp_total, True)
+    check("(g) Paralelos is not the distinct group names", par_total != by_name, True)
+
+    dm = mdx(R, (
+        "SELECT {[Measures].[Paralelos],[Measures].[Inscripciones en materias]} ON COLUMNS, "
+        f"NON EMPTY CrossJoin([Docente].[Docente].[Docente].Members, {M_}.Members) ON ROWS FROM [{R}]"))
+    got = sorted([f"{r[0]}|{r[1]}", num(r[2]), num(r[3])] for r in dm)
+    exp = sorted([f"{r[0]}|{r[1]}", num(r[2]), num(r[3])] for r in sql(
+        "SELECT d.docente, m.materia_etiqueta, "
+        "count(DISTINCT (f.periodo_academico_sk, f.grupo_degenerado)) FILTER (WHERE f.grupo_degenerado IS NOT NULL), count(*) "
+        "FROM dw.mv_fact_cursado_olap f JOIN dw.vw_dim_docente_olap d USING (docente_sk) "
+        "JOIN dw.vw_dim_materia_olap m USING (materia_sk) GROUP BY 1, 2"))
+    check_close("(g) Paralelos per Docente x Materia = its distinct (periodo, grupo) in SQL", got, exp)
+
+    pm = by_row(mdx(R, f"SELECT {{[Measures].[Paralelos]}} ON COLUMNS, {M_}.Members ON ROWS FROM [{R}]"))
+    pm = {k: v[0] for k, v in pm.items() if v[0] is not None}
+    check("(g) Paralelos adds up across Materia (a paralelo belongs to one materia): sum = total",
+          sum(pm.values()), par_total)
+    pp_ = mdx(R, f"SELECT {{[Measures].[Paralelos]}} ON COLUMNS, {GP}.[Periodo].Members ON ROWS FROM [{R}]")
+    check("(g) Paralelos adds up across Periodo: sum = total", sum(r[1] for r in pp_ if r[1] is not None), par_total)
+    check("(g) Paralelos per Materia = SQL", sorted(pm.items()), sorted((r[0], num(r[1])) for r in sql(
+        "SELECT m.materia_etiqueta, count(DISTINCT (f.periodo_academico_sk, f.grupo_degenerado)) "
+        "FILTER (WHERE f.grupo_degenerado IS NOT NULL) "
+        "FROM dw.mv_fact_cursado_olap f JOIN dw.vw_dim_materia_olap m USING (materia_sk) GROUP BY 1")))
+
+    # Slicing by gestión keeps the count exact (the time bar of the guided report and the preset).
+    g24 = mdx(R, (f"SELECT {{[Measures].[Paralelos]}} ON COLUMNS, {M_}.Members ON ROWS FROM [{R}] "
+                  f"WHERE ({GP}.[Gestión].[2024])"))
+    check("(g) Paralelos per Materia sliced by gestión 2024 = SQL",
+          sorted((r[0], r[1]) for r in g24 if r[1] is not None), sorted((r[0], num(r[1])) for r in sql(
+              "SELECT m.materia_etiqueta, count(DISTINCT (f.periodo_academico_sk, f.grupo_degenerado)) "
+              "FILTER (WHERE f.grupo_degenerado IS NOT NULL) "
+              "FROM dw.mv_fact_cursado_olap f JOIN dw.vw_dim_materia_olap m USING (materia_sk) "
+              "JOIN dw.vw_dim_periodo_olap p USING (periodo_academico_sk) WHERE p.gestion = 2024 GROUP BY 1")))
+
+    # Privacy pairing: every Paralelos cell comes with its Conteo de privacidad in the same row, so the
+    # BFF can mask it. The fixture has a Docente x gestión cell below k with a non-empty Paralelos.
+    pv = mdx(R, (
+        "SELECT {[Measures].[Paralelos],[Measures].[Conteo de privacidad]} ON COLUMNS, "
+        f"NON EMPTY CrossJoin([Docente].[Docente].[Docente].Members, {GP}.[Gestión].Members) ON ROWS FROM [{R}]"))
+    check("(g) every non-empty Paralelos cell is paired with a Conteo de privacidad",
+          [r for r in pv if r[3] is None], [])
+    check("(g) fixture has a Paralelos cell with fewer than 5 students (BFF masks it) and one with 5 or more",
+          [any(r[3] < 5 for r in pv), any(r[3] >= 5 for r in pv)], [True, True])
+
     print(f"\n{checks - len(failures)}/{checks} checks passed")
     if failures:
         print("FAILED: " + "; ".join(failures))
