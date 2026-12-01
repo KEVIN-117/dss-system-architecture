@@ -23,6 +23,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -141,16 +142,6 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
                 .authorities(new SimpleGrantedAuthority("iam:users:export"));
     }
 
-    /** The recorder is a mock: run the change and the "after" mapper like the real one does on success. */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private void recorderRunsTheChange() {
-        when(auditRecorder.recordLocal(any(), any(), any())).thenAnswer(invocation -> {
-            Object result = ((java.util.function.Supplier) invocation.getArgument(1)).get();
-            ((java.util.function.Function) invocation.getArgument(2)).apply(result);
-            return result;
-        });
-    }
-
     @Test
     void exportRequiresTheExportPermissionEvenWithReadPermission() throws Exception {
         mockMvc.perform(get("/admin/users/export").with(superadmin())).andExpect(status().isForbidden());
@@ -160,7 +151,8 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
 
     @Test
     void exportStreamsTheFilteredRowsAsCsvWithBomAndHeaders() throws Exception {
-        recorderRunsTheChange();
+        var audit = mock(AdminAuditRecorder.PendingAudit.class);
+        when(auditRecorder.begin(any())).thenReturn(audit);
         var entry = new AdminUserDirectoryEntry(UUID.randomUUID(), "selene", "selene@uatf.edu.bo", "Selene", "=Rojas", true,
                 List.of("DIRECTOR", "SUPERADMIN"), AcademicScope.CAREER,
                 List.of(new UserAcademicContext(UUID.randomUUID(), UUID.randomUUID(), 4, "INF")));
@@ -187,7 +179,11 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
         verify(listUsers).execute(new ListAdminUsersQuery("sel", true, "DIRECTOR", 4, "INF", sort, 0, 1));
         verify(listUsers).execute(new ListAdminUsersQuery("sel", true, "DIRECTOR", 4, "INF", sort, 0, 100));
         var operation = forClass(AdminAuditRecorder.Operation.class);
-        verify(auditRecorder).recordLocal(operation.capture(), any(), any());
+        verify(auditRecorder).begin(operation.capture());
+        verify(auditRecorder, never()).recordLocal(any(), any(), any());
+        // The PENDING row is committed before streaming; the stream completes it with the row count.
+        verify(audit).succeeded(java.util.Map.of("rows", 1L));
+        verify(audit, never()).failed(any());
         assertThat(operation.getValue().action()).isEqualTo("USERS_EXPORTED");
         assertThat(operation.getValue().actor().username()).isEqualTo("ana.admin");
         assertThat(operation.getValue().before().get().get("filters").toString())
@@ -207,6 +203,21 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
 
         verify(listUsers).execute(any(ListAdminUsersQuery.class));
         verify(auditRecorder).recordLocal(any(), any(), any());
+        verify(auditRecorder, never()).begin(any());
+    }
+
+    @Test
+    void exportIsRefusedWith503AndSendsNothingWhenTheAuditRowCannotBeWritten() throws Exception {
+        when(auditRecorder.begin(any())).thenThrow(new IllegalStateException("db down"));
+        when(listUsers.execute(any(ListAdminUsersQuery.class))).thenReturn(new AdminUserDirectoryPage(List.of(), 0, 1, 1, 1));
+
+        mockMvc.perform(get("/admin/users/export").with(exporter()))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(request().asyncNotStarted())
+                .andExpect(jsonPath("$.detail").value("No se pudo registrar la auditoría de la exportación; inténtalo más tarde."));
+
+        // Only the count probe ran: no batch was read and no CsvWriter body was ever built.
+        verify(listUsers).execute(any(ListAdminUsersQuery.class));
     }
 
     @Test

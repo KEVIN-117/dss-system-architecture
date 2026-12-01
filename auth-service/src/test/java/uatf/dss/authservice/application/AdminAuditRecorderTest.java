@@ -170,4 +170,63 @@ class AdminAuditRecorderTest {
 
         assertThat(recorder().recordRemote(operation(), () -> "created", value -> Map.of())).isEqualTo("created");
     }
+
+    // ---- begin / complete (exports) --------------------------------------------------------------------------
+
+    @Test
+    void beginCommitsPendingAndSucceededCompletesItWithTheAfterState() {
+        AdminAuditRecorder.PendingAudit audit = recorder().begin(operation());
+
+        ArgumentCaptor<AdminAuditEntry> pending = ArgumentCaptor.forClass(AdminAuditEntry.class);
+        verify(repository).appendIndependently(pending.capture());
+        verify(repository, never()).completeIndependently(any());
+        assertThat(pending.getValue().outcome()).isEqualTo(AuditOutcome.PENDING);
+        assertThat(pending.getValue().completedAt()).isNull();
+
+        audit.succeeded(Map.of("rows", 7L));
+
+        ArgumentCaptor<AdminAuditEntry> completed = ArgumentCaptor.forClass(AdminAuditEntry.class);
+        InOrder order = inOrder(repository);
+        order.verify(repository).appendIndependently(any());
+        order.verify(repository).completeIndependently(completed.capture());
+        assertThat(completed.getValue().id()).isEqualTo(pending.getValue().id());
+        assertThat(completed.getValue().outcome()).isEqualTo(AuditOutcome.SUCCESS);
+        assertThat(completed.getValue().after()).containsEntry("rows", 7L);
+        assertThat(completed.getValue().before()).containsEntry("exists", false);
+    }
+
+    @Test
+    void failedCompletesThePendingRowWithTheReason() {
+        AdminAuditRecorder.PendingAudit audit = recorder().begin(operation());
+
+        audit.failed(new java.io.UncheckedIOException(new java.io.IOException("Broken pipe")));
+
+        ArgumentCaptor<AdminAuditEntry> completed = ArgumentCaptor.forClass(AdminAuditEntry.class);
+        verify(repository).completeIndependently(completed.capture());
+        assertThat(completed.getValue().outcome()).isEqualTo(AuditOutcome.FAILURE);
+        assertThat(completed.getValue().failureReason()).startsWith("UncheckedIOException");
+        assertThat(completed.getValue().after()).isNull();
+    }
+
+    @Test
+    void beginFailsWhenThePendingRowCannotBeWritten() {
+        doThrow(new IllegalStateException("db down")).when(repository).appendIndependently(any());
+
+        assertThatThrownBy(() -> recorder().begin(operation())).hasMessage("db down");
+        verify(repository, never()).completeIndependently(any());
+    }
+
+    @Test
+    void completionFailureIsLoggedAndNeverHidesTheStreamFailure() {
+        AdminAuditRecorder.PendingAudit audit = recorder().begin(operation());
+        IllegalStateException streamFailure = new IllegalStateException("boom");
+        IllegalStateException auditDown = new IllegalStateException("db down");
+        doThrow(auditDown).when(repository).completeIndependently(any());
+
+        // Neither completion path throws; the failure keeps the audit error as suppressed.
+        audit.succeeded(Map.of("rows", 1L));
+        audit.failed(streamFailure);
+
+        assertThat(streamFailure.getSuppressed()).contains(auditDown);
+    }
 }

@@ -137,7 +137,9 @@ class ExportServiceTests(unittest.TestCase):
 
     def test_success_is_audited_with_actor_filters_and_row_count(self):
         self._csv(q="a", filters="q=a")
-        (row,) = self._audit()
+        started, row = self._audit()
+        self.assertEqual((started["outcome"], started["row_count"], started["started_export_id"]), ("STARTED", 0, None))
+        self.assertEqual(row["started_export_id"], started["export_id"])
         self.assertEqual((row["outcome"], row["row_count"], row["actor_subject"], row["actor_username"]),
                          ("SUCCESS", 4, "actor-1", "ana.rector"))
         self.assertEqual((row["program_ref"], row["closure_id"], row["filters"]), ("P01", "42", "q=a"))
@@ -162,7 +164,11 @@ class ExportServiceTests(unittest.TestCase):
         with self.assertRaises(ExportTooLarge) as error:
             self.service.export("valid-token", "P01", "42", max_rows=4)
         self.assertEqual(str(error.exception), "La exportación supera el máximo de 4 filas; aplica más filtros.")
-        self.assertEqual([(row["outcome"], row["row_count"]) for row in self._audit()], [("FAILURE", 0)])
+        started, failure = self._audit()
+        self.assertEqual([(started["outcome"], started["row_count"]), (failure["outcome"], failure["row_count"])],
+                         [("STARTED", 0), ("FAILURE", 0)])
+        self.assertEqual(failure["started_export_id"], started["export_id"])
+        self.assertIn("Over the export cap of 4 rows", failure["failure_reason"])
         # A filter that brings it under the cap is accepted.
         self.assertEqual(self.service.export("valid-token", "P01", "42", max_rows=4, q="a").total, 4)
 
@@ -171,8 +177,45 @@ class ExportServiceTests(unittest.TestCase):
         stream = export.stream()
         next(stream)
         stream.close()
-        (row,) = self._audit()
+        started, row = self._audit()
         self.assertEqual(row["outcome"], "FAILURE")
+        self.assertEqual(row["started_export_id"], started["export_id"])
+
+    def test_started_audit_failure_is_503_and_nothing_is_read_or_streamed(self):
+        with patch.object(self.store, "record_export_audit", side_effect=RuntimeError("db down")), \
+                patch.object(self.store, "get", side_effect=AssertionError("rows must not be read")), \
+                self.assertLogs(publication_module.logger, level="ERROR"):
+            with self.assertRaises(InferenceFailure) as error:
+                self.service.export("valid-token", "P01", "42")
+        self.assertEqual((error.exception.status_code, error.exception.code), (503, "EXPORT_AUDIT_UNAVAILABLE"))
+        self.assertEqual(error.exception.detail,
+                         "No se pudo registrar la auditoría de la exportación; inténtalo más tarde.")
+        self.assertEqual(self._audit(), [])
+
+    def test_terminal_audit_failure_does_not_break_the_export(self):
+        export = self.service.export("valid-token", "P01", "42")
+        real = self.store.record_export_audit
+
+        def fail_terminal(entry):
+            if entry["outcome"] in ("SUCCESS", "FAILURE"):
+                raise RuntimeError("db down")
+            real(entry)
+
+        with patch.object(self.store, "record_export_audit", side_effect=fail_terminal), \
+                self.assertLogs(publication_module.logger, level="ERROR") as logs:
+            text = b"".join(export.stream()).decode("utf-8")
+        self.assertEqual(len(self._rows(text)), 1 + len(ROWS))
+        self.assertTrue(any("could not be stored" in line for line in logs.output))
+        # The STARTED row stays as evidence.
+        self.assertEqual([row["outcome"] for row in self._audit()], ["STARTED"])
+
+    def test_denied_audit_failure_still_denies(self):
+        self.service.identity = Identity(("RECTOR",), ("analytics:read",))
+        with patch.object(self.store, "record_export_audit", side_effect=RuntimeError("db down")), \
+                self.assertLogs(publication_module.logger, level="ERROR"):
+            with self.assertRaises(InferenceFailure) as error:
+                self.service.export("valid-token", "P01", "42")
+        self.assertEqual(error.exception.status_code, 403)
 
     def test_no_published_batch_gives_a_header_only_file(self):
         with self.store._connect() as c:
@@ -244,6 +287,17 @@ class ExportApiTests(unittest.TestCase):
         self.assertEqual(body["code"], "EXPORT_LIMIT_EXCEEDED")
         self.assertEqual(body["detail"], "La exportación supera el máximo de 3 filas; aplica más filtros.")
         self.assertNotIn("text/csv", response.headers["content-type"])
+
+    def test_started_audit_failure_is_a_503_problem_and_no_csv(self):
+        with patch.object(self.store, "record_export_audit", side_effect=RuntimeError("db down")), \
+                self.assertLogs(publication_module.logger, level="ERROR"):
+            response = self.client.get(self.PATH, headers=self.AUTH)
+        self.assertEqual(response.status_code, 503)
+        body = response.json()
+        self.assertEqual(body["code"], "EXPORT_AUDIT_UNAVAILABLE")
+        self.assertEqual(body["detail"], "No se pudo registrar la auditoría de la exportación; inténtalo más tarde.")
+        self.assertNotIn("text/csv", response.headers["content-type"])
+        self.assertNotIn(b"Estudiante", response.content)
 
     def test_invalid_sort_is_422_and_nothing_is_audited(self):
         response = self.client.get(self.PATH + "&sort=password,asc", headers=self.AUTH)

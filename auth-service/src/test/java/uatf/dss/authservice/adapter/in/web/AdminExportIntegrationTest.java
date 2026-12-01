@@ -126,8 +126,11 @@ class AdminExportIntegrationTest {
 
         assertThat(csv).startsWith("﻿Fecha,Actor,Acción,Tipo de objetivo,Objetivo,Resultado\r\n");
         List<String> lines = csv.substring(1).lines().toList();
-        assertThat(lines).hasSize(1 + listed.content().size());
-        assertThat(lines.subList(1, lines.size())).extracting(line -> line.split(",")[2])
+        // The PENDING row of this export is committed before any data is read (fail-closed audit), so the export
+        // lists itself first (newest, target type USER) followed by the rows of the filtered list.
+        assertThat(lines).hasSize(2 + listed.content().size());
+        assertThat(lines.get(1)).contains(",AUDIT_EXPORTED,").endsWith(",PENDING");
+        assertThat(lines.subList(2, lines.size())).extracting(line -> line.split(",")[2])
                 .containsExactlyElementsOf(listed.content().stream().map(AdminAuditEntry::action).toList());
         assertThat(auditRows("AUDIT_EXPORTED", AuditOutcome.SUCCESS)).isEqualTo(1);
     }

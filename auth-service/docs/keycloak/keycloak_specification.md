@@ -66,10 +66,10 @@ En cumplimiento con el Principio de Mínimo Privilegio (PoLP):
 
 | Realm Role | Permisos de `dss-permissions` | Alcance Académico y Restricción (RNF4.1) |
 | :--- | :--- | :--- |
-| 👑 **`SUPERADMIN`** | `portal:admin`, `iam:*`, `connectors:*`, `pipelines:*`, `prediction:train`, `prediction:forecast:read` | **Técnico Global**. Sin acceso a dashboards académicos. Gestión de usuarios, roles, permisos, aplicaciones y auditoría. |
-| 🎓 **`RECTOR`** | `portal:rector` + analítica de DECANO + `analytics:global`, `connectors:read` | **Negocio Global**. Sin contexto académico. |
-| 🏛️ **`DECANO`** | `portal:decano` + analítica de DIRECTOR + `analytics:faculty`, `pipelines:read` | **Negocio Facultad**. Uno o más contextos de facultad. |
-| 📚 **`DIRECTOR`** | `portal:director`, `analytics:read`, `analytics:career`, `prediction:forecast:read` | **Negocio Carrera**. Uno o más contextos de carrera. |
+| 👑 **`SUPERADMIN`** | `portal:admin`, `iam:*`, `connectors:*`, `pipelines:*`, `prediction:train`, `prediction:forecast:read` (`iam:*` incluye `iam:users:export` e `iam:audit:export`, #560) | **Técnico Global**. Sin acceso a dashboards académicos. Gestión de usuarios, roles, permisos, aplicaciones y auditoría. |
+| 🎓 **`RECTOR`** | `portal:rector` + analítica de DECANO + `analytics:global`, `connectors:read`, `prediction:export` (#560) | **Negocio Global**. Sin contexto académico. |
+| 🏛️ **`DECANO`** | `portal:decano` + analítica de DIRECTOR + `analytics:faculty`, `pipelines:read`, `prediction:export` (#560) | **Negocio Facultad**. Uno o más contextos de facultad. |
+| 📚 **`DIRECTOR`** | `portal:director`, `analytics:read`, `analytics:career`, `prediction:forecast:read`, `prediction:export` (#560) | **Negocio Carrera**. Uno o más contextos de carrera. |
 
 Los permisos `olap:admin`, `olap:user`, `dw:*` y `prediction:publish` se asignan por usuario; `context:read` es solo para la cuenta de servicio de `olap-service`. El detalle y su verificación (`RealmPermissionCatalogTest`) están en `docs/envs/keycloak.md`.
 

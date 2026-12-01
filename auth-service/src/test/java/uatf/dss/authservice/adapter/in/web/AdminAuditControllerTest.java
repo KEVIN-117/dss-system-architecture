@@ -25,6 +25,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -166,15 +167,6 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                 .authorities(new SimpleGrantedAuthority("iam:audit:export"));
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private void recorderRunsTheChange() {
-        when(auditRecorder.recordLocal(any(), any(), any())).thenAnswer(invocation -> {
-            Object result = ((java.util.function.Supplier) invocation.getArgument(1)).get();
-            ((java.util.function.Function) invocation.getArgument(2)).apply(result);
-            return result;
-        });
-    }
-
     @Test
     void exportRequiresTheExportPermissionEvenWithReadPermission() throws Exception {
         mockMvc.perform(get(PATH + "/export").with(jwt().authorities(auditRead()))).andExpect(status().isForbidden());
@@ -184,7 +176,8 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
 
     @Test
     void exportStreamsTheFilteredRowsAsCsvWithBomAndHeaders() throws Exception {
-        recorderRunsTheChange();
+        var audit = mock(AdminAuditRecorder.PendingAudit.class);
+        when(auditRecorder.begin(any())).thenReturn(audit);
         AdminAuditEntry entry = new AdminAuditEntry(UUID.fromString("0f6c1a2e-0000-4000-8000-000000000001"),
                 Instant.parse("2026-11-20T10:00:00Z"), new AuditActor("kc-1", "ana.admin", "203.0.113.9"),
                 "USER_CREATED", AuditTargetType.USER, "u-1", null, Map.of("password", "x"), AuditOutcome.SUCCESS, null,
@@ -213,7 +206,11 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
         verify(useCase).execute(new ListAdminAuditQuery("ana.admin", null, "ana", List.of(AuditTargetType.USER), null,
                 AuditOutcome.SUCCESS, from, null, sort, 0, 100));
         var operation = forClass(AdminAuditRecorder.Operation.class);
-        verify(auditRecorder).recordLocal(operation.capture(), any(), any());
+        verify(auditRecorder).begin(operation.capture());
+        verify(auditRecorder, never()).recordLocal(any(), any(), any());
+        // The PENDING row is committed before streaming; the stream completes it with the row count.
+        verify(audit).succeeded(java.util.Map.of("rows", 1L));
+        verify(audit, never()).failed(any());
         assertThat(operation.getValue().action()).isEqualTo("AUDIT_EXPORTED");
         assertThat(operation.getValue().before().get().get("filters").toString())
                 .contains("actor=ana.admin", "q=ana", "targetType=[USER]", "outcome=SUCCESS", "sort=actor,asc");
@@ -231,6 +228,21 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
 
         verify(useCase).execute(any());
         verify(auditRecorder).recordLocal(any(), any(), any());
+        verify(auditRecorder, never()).begin(any());
+    }
+
+    @Test
+    void exportIsRefusedWith503AndSendsNothingWhenTheAuditRowCannotBeWritten() throws Exception {
+        when(auditRecorder.begin(any())).thenThrow(new IllegalStateException("db down"));
+        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 1, 1, 1));
+
+        mockMvc.perform(get("/admin/iam/audit/export").with(exporter()))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(request().asyncNotStarted())
+                .andExpect(jsonPath("$.detail").value("No se pudo registrar la auditoría de la exportación; inténtalo más tarde."));
+
+        // Only the count probe ran: no batch was read and no CsvWriter body was ever built.
+        verify(useCase).execute(any());
     }
 
     @Test

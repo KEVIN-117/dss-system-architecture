@@ -109,7 +109,12 @@ class PredictionPublicationStore:
                     export_id TEXT PRIMARY KEY, occurred_at TEXT NOT NULL, actor_subject TEXT NOT NULL,
                     actor_username TEXT, program_ref TEXT NOT NULL, closure_id TEXT NOT NULL,
                     event_code TEXT NOT NULL, filters TEXT NOT NULL DEFAULT '',
-                    row_count INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL, failure_reason TEXT);""")
+                    row_count INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL, failure_reason TEXT,
+                    started_export_id TEXT);""")
+                # Export audit: terminal rows point to their STARTED row; upgrade older files.
+                audit_columns = {row["name"] for row in c.execute("PRAGMA table_info(prediction_export_audit)").fetchall()}
+                if "started_export_id" not in audit_columns:
+                    c.execute("ALTER TABLE prediction_export_audit ADD COLUMN started_export_id TEXT")
                 # PRED-103: regression results have no class; upgrade older files.
                 result_columns = {row["name"]: row for row in c.execute("PRAGMA table_info(prediction_results)").fetchall()}
                 if "predicted_value" not in result_columns:
@@ -242,16 +247,21 @@ class PredictionPublicationStore:
             return result
 
     def record_export_audit(self, entry: Mapping[str, Any]) -> None:
-        """Append one row to the export audit (TBL-103.4); ``ml_workspace.prediction_export_audit`` in PostgreSQL."""
+        """Append one row to the export audit (TBL-103.4); ``ml_workspace.prediction_export_audit`` in PostgreSQL.
+
+        Errors are raised: the caller decides whether the write is mandatory (the STARTED row of an export) or
+        best-effort. ``started_export_id`` links a terminal row (SUCCESS/FAILURE) to its STARTED row.
+        """
         table = "prediction_export_audit" if self._sqlite else "ml_workspace.prediction_export_audit"
         ph = "?" if self._sqlite else "%s"
         values = (str(entry["export_id"]), entry["occurred_at"], entry["actor_subject"], entry.get("actor_username"),
                   entry["program_ref"], str(entry["closure_id"]), entry["event_code"], entry.get("filters") or "",
-                  int(entry.get("row_count") or 0), entry["outcome"], entry.get("failure_reason"))
+                  int(entry.get("row_count") or 0), entry["outcome"], entry.get("failure_reason"),
+                  str(entry["started_export_id"]) if entry.get("started_export_id") else None)
         with self._connect() as c:
             c.execute(f"""INSERT INTO {table}
                 (export_id,occurred_at,actor_subject,actor_username,program_ref,closure_id,event_code,filters,
-                 row_count,outcome,failure_reason)
+                 row_count,outcome,failure_reason,started_export_id)
                 VALUES ({','.join([ph] * len(values))})""", values)
 
     def current(self, program_ref: str, closure_id: str,
