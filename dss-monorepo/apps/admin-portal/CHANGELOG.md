@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.23.0...admin-portal-v1.24.0) (2026-11-30)
+
+
+### Features
+
+* filtros del servidor en lanzamientos ETL y jobs ML ([#566](https://github.com/KEVIN-117/dss-system-architecture/issues/566)) ([79dd8a2](https://github.com/KEVIN-117/dss-system-architecture/commit/79dd8a296ae16846f3add6453af0379a292b8a31)), closes [#561](https://github.com/KEVIN-117/dss-system-architecture/issues/561)
+
 ## [1.23.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.22.0...admin-portal-v1.23.0) (2026-11-30)
 
 
