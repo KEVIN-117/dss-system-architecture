@@ -34,6 +34,8 @@ class RealmPermissionCatalogTest {
 
     // PRED-106: every academic authority reads program forecasts (aggregates only).
     private static final List<String> DIRECTOR = List.of("analytics:read", "analytics:career", "prediction:forecast:read");
+    // #560 (iam-022): CSV export permissions granted to system roles.
+    private static final String PREDICTION_EXPORT = "prediction:export";
     private static final List<String> DECANO = concat(DIRECTOR, "analytics:faculty", "pipelines:read");
     private static final List<String> RECTOR = concat(DECANO, "analytics:global", "connectors:read");
     private static final List<String> SUPERADMIN = List.of(
@@ -50,10 +52,10 @@ class RealmPermissionCatalogTest {
             "DECANO", "portal:decano", "DIRECTOR", "portal:director");
 
     private static final Map<String, List<String>> EXPECTED_PERMISSIONS = Map.of(
-            "DIRECTOR", concat(DIRECTOR, SYSTEM_ROLE_PORTALS.get("DIRECTOR")),
-            "DECANO", concat(DECANO, SYSTEM_ROLE_PORTALS.get("DECANO")),
-            "RECTOR", concat(RECTOR, SYSTEM_ROLE_PORTALS.get("RECTOR")),
-            "SUPERADMIN", concat(SUPERADMIN, SYSTEM_ROLE_PORTALS.get("SUPERADMIN")));
+            "DIRECTOR", concat(DIRECTOR, SYSTEM_ROLE_PORTALS.get("DIRECTOR"), PREDICTION_EXPORT),
+            "DECANO", concat(DECANO, SYSTEM_ROLE_PORTALS.get("DECANO"), PREDICTION_EXPORT),
+            "RECTOR", concat(RECTOR, SYSTEM_ROLE_PORTALS.get("RECTOR"), PREDICTION_EXPORT),
+            "SUPERADMIN", concat(SUPERADMIN, SYSTEM_ROLE_PORTALS.get("SUPERADMIN"), "iam:users:export", "iam:audit:export"));
 
     /** Clients whose business roles were retired in IAM-019; the clients themselves stay. */
     private static final List<String> LEGACY_ROLE_CLIENTS = List.of("uatf-auth-service", "olap-service", "dw-control-service");
@@ -199,7 +201,7 @@ class RealmPermissionCatalogTest {
 
     @Test
     void migrationScriptDeclaresTheSameCatalogAsTheExport() throws Exception {
-        // iam-002 creates the base catalog; iam-021 (TBL-103.4) adds the CSV export permissions, assigned to no role.
+        // iam-002 creates the base catalog; iam-021 (TBL-103.4) adds the CSV export permissions (iam-022 assigns them).
         Map<String, String> scripted = new java.util.TreeMap<>();
         Pattern entry = Pattern.compile("^\\s*\"([^|\"]+)\\|([^\"]+)\"\\s*$");
         for (String name : List.of("iam-002-permission-catalog.sh", "iam-021-export-permissions.sh")) {
@@ -314,19 +316,42 @@ class RealmPermissionCatalogTest {
         assertEquals(10, mapped, "every retired role (5 uatf-auth-service, 2 OLAP_*, 3 DW_*) needs a target");
     }
 
-    /** TBL-103.4: exporting is a permission of its own and no role gets it automatically. */
+    /** Export permission each system role holds (#560); every other role and user holds none. */
+    private static final Map<String, Set<String>> EXPORT_GRANTS = Map.of(
+            "SUPERADMIN", Set.of("iam:users:export", "iam:audit:export"),
+            "RECTOR", Set.of("prediction:export"),
+            "DECANO", Set.of("prediction:export"),
+            "DIRECTOR", Set.of("prediction:export"));
+
+    /** TBL-103.4 / #560: exporting is a permission of its own, granted only to the agreed system roles. */
     @Test
-    void exportPermissionsExistAndNoRoleGroupsThem() throws Exception {
+    void exportPermissionsExistAndOnlyTheAgreedSystemRolesGroupThem() throws Exception {
         JsonNode realm = realm();
         Set<String> exports = Set.of("iam:users:export", "iam:audit:export", "prediction:export");
         assertTrue(catalogPermissions(realm).containsAll(exports), "export permissions must be in the catalog");
         for (JsonNode role : realm.path("roles").path("realm")) {
-            Set<String> held = names(role.path("composites").path("client").path(CATALOG));
-            assertTrue(held.stream().noneMatch(exports::contains), role.path("name").asText() + " must not group export permissions");
+            String roleName = role.path("name").asText();
+            Set<String> held = new TreeSet<>(names(role.path("composites").path("client").path(CATALOG)));
+            held.retainAll(exports);
+            assertEquals(new TreeSet<>(EXPORT_GRANTS.getOrDefault(roleName, Set.of())), held, roleName + " export permissions");
         }
         for (JsonNode user : realm.path("users")) {
             Set<String> held = names(user.path("clientRoles").path(CATALOG));
             assertTrue(held.stream().noneMatch(exports::contains), user.path("username").asText() + " must not hold export permissions");
         }
+    }
+
+    @Test
+    void exportAssignmentMigrationMatchesTheExport() throws Exception {
+        Path script = Path.of("..", "infra", "keycloak", "migrations", "iam-022-export-permission-roles.sh");
+        Pattern entry = Pattern.compile("^\\s*\"([A-Z_]+)\\|([a-z:-]+:export)\"\\s*$");
+        Map<String, Set<String>> scripted = new java.util.TreeMap<>();
+        for (String line : Files.readAllLines(script)) {
+            var matcher = entry.matcher(line);
+            if (matcher.matches()) {
+                scripted.computeIfAbsent(matcher.group(1), k -> new TreeSet<>()).add(matcher.group(2));
+            }
+        }
+        assertEquals(new java.util.TreeMap<>(EXPORT_GRANTS), scripted, "iam-022 must match the realm export");
     }
 }

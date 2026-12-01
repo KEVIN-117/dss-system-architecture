@@ -30,7 +30,7 @@ flowchart LR
 ## 1. Keycloak
 
 - Versión **26.7.4**, realm **`uatf-dss-realm`**. Export: `infra/keycloak/realm/uatf-dss-realm-realm.json`.
-- `--import-realm` no sobrescribe un realm existente. Los cambios de modelo se llevan a un entorno ya importado con los scripts idempotentes de `infra/keycloak/migrations/` (`iam-002-permission-catalog.sh`, `iam-019-retire-legacy-roles.sh`, `iam-020-portal-permissions.sh`). La imagen `dss-keycloak` los aplica al arrancar, una vez por versión de cada script, y lo registra en atributos `dssMigration.*` del realm; ver «Migraciones automáticas» en `docs/envs/keycloak.md`.
+- `--import-realm` no sobrescribe un realm existente. Los cambios de modelo se llevan a un entorno ya importado con los scripts idempotentes de `infra/keycloak/migrations/` (`iam-002-permission-catalog.sh`, `iam-019-retire-legacy-roles.sh`, `iam-020-portal-permissions.sh`, `iam-021-export-permissions.sh`, `iam-022-export-permission-roles.sh`). La imagen `dss-keycloak` los aplica al arrancar, una vez por versión de cada script, y lo registra en atributos `dssMigration.*` del realm; ver «Migraciones automáticas» en `docs/envs/keycloak.md`.
 - `keycloak-webhook/src/test/java/uatf/keycloak/RealmPermissionCatalogTest.java` verifica el modelo del export y que los scripts coincidan con él.
 
 ### 1.1 Catálogo de permisos (`dss-permissions`, bearer-only)
@@ -42,7 +42,7 @@ flowchart LR
 | Predicción | `prediction:train`, `prediction:publish`, `prediction:forecast:read` (PRED-106: leer pronósticos de postulaciones y matrícula) | prediction-service, BFF |
 | OLAP | `olap:admin`, `olap:user` | olap-service, BFF (`/rest/saiku/admin/**`) |
 | Data Warehouse | `dw:closure:read`, `dw:closure:manage`, `dw:etl-monitor:read`, `dw:etl:execute`, `dw:etl-schedule:manage` | dw-control-service, BFF |
-| IAM | `iam:users:read`, `iam:users:write`, `iam:users:credentials`, `iam:roles:read`, `iam:roles:write`, `iam:clients:read`, `iam:clients:write`, `iam:audit:read`, `iam:users:export`, `iam:audit:export` (exportación CSV, sin rol por defecto; `iam-021`) | auth-service, BFF, admin-portal |
+| IAM | `iam:users:read`, `iam:users:write`, `iam:users:credentials`, `iam:roles:read`, `iam:roles:write`, `iam:clients:read`, `iam:clients:write`, `iam:audit:read`, `iam:users:export`, `iam:audit:export` (exportación CSV; `iam-021` los crea e `iam-022` los asigna: ver §1.2) | auth-service, BFF, admin-portal |
 | Servicio | `context:read` | auth-service (endpoint interno) |
 | Aplicaciones (IAM-020) | `portal:admin`, `portal:rector`, `portal:decano`, `portal:director` | Llegan al token; la landing, los dashboards y el admin-portal los exigen desde IAM-024 |
 
@@ -52,11 +52,12 @@ Un permiso nuevo se crea desde el admin-portal (**Permisos**) y llega al token s
 
 | Rol | Aplicación (`portal:*`) | Permisos (compuestos) |
 |---|---|---|
-| `DIRECTOR` | director | `portal:director`, `analytics:read`, `analytics:career`, `prediction:forecast:read` |
-| `DECANO` | decano | `portal:decano` + analítica de DIRECTOR + `analytics:faculty`, `pipelines:read` |
-| `RECTOR` | rector | `portal:rector` + analítica de DECANO + `analytics:global`, `connectors:read` |
-| `SUPERADMIN` | admin | `portal:admin`, `iam:*`, `connectors:*`, `pipelines:*`, `prediction:train`, `prediction:forecast:read`, `dw:etl-monitor:read`, `dw:etl:execute`, `dw:etl-schedule:manage` |
+| `DIRECTOR` | director | `portal:director`, `analytics:read`, `analytics:career`, `prediction:forecast:read`, `prediction:export` |
+| `DECANO` | decano | `portal:decano` + analítica de DIRECTOR + `analytics:faculty`, `pipelines:read`, `prediction:forecast:read`, `prediction:export` |
+| `RECTOR` | rector | `portal:rector` + analítica de DECANO + `analytics:global`, `connectors:read`, `prediction:forecast:read`, `prediction:export` |
+| `SUPERADMIN` | admin | `portal:admin`, `iam:*`, `connectors:*`, `pipelines:*`, `prediction:train`, `prediction:forecast:read`, `dw:etl-monitor:read`, `dw:etl:execute`, `dw:etl-schedule:manage`, `iam:users:export`, `iam:audit:export` |
 
+- **Exportación CSV (#560, `iam-022`):** `iam:users:export` e `iam:audit:export` son de SUPERADMIN (el único rol con `iam:users:read` e `iam:audit:read`); `prediction:export` es de RECTOR, DECANO y DIRECTOR (todos tienen `prediction:forecast:read`; prediction-service sigue autorizando cada exportación contra el alcance académico del programa y audita cada intento). Los roles propios no reciben ninguno: un administrador los concede desde el admin-portal. Revisa por entorno los topes `APP_EXPORT_MAX_ROWS` (auth-service) y `PREDICTION_EXPORT_MAX_ROWS` (prediction-service), 10000 por defecto.
 - SUPERADMIN no tiene permisos académicos ni `olap:admin` (D4): administrar la plataforma no da acceso a los datos. Desde LM-005 sí opera el Load Manager: lanza, detiene y programa cargas ETL. Esos permisos no dan acceso a los datos del DW.
 - `olap:*`, `dw:*` y `prediction:publish` se asignan por usuario o en roles creados desde el portal.
 - **Aplicación del rol (IAM-020/021):** cada rol abre una sola aplicación, la de su permiso `portal:*`; ese permiso no se hereda entre RECTOR, DECANO y DIRECTOR. auth-service lo garantiza: la aplicación es obligatoria al crear un rol, cambiarla reemplaza su `portal:*`, la matriz no la cambia (los `portal:*` se conservan aunque falten en la lista y agregar otro da 400), los roles del sistema conservan la suya y los `portal:*` no se crean ni se borran a mano. El atributo libre `portal` ya no se usa (se elimina al editar el rol). La entrada a cada app se decide por esos `portal:*` del token (IAM-024, §4); los roles solo los agrupan.

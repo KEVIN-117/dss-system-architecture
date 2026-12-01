@@ -646,7 +646,8 @@ def get_current_prediction_publication(
         "sin paginación: devuelve en CSV (UTF-8 con BOM) por streaming todas las filas coincidentes. Requiere el "
         "permiso prediction:export además del alcance académico del programa. Si superan el máximo "
         "(PREDICTION_EXPORT_MAX_ROWS, 10000 por defecto) responde 422 sin enviar datos. Cada intento queda en "
-        "ml_workspace.prediction_export_audit."
+        "ml_workspace.prediction_export_audit; el registro inicial (STARTED) se escribe antes de enviar el primer "
+        "byte y, si no se puede escribir, responde 503 (EXPORT_AUDIT_UNAVAILABLE) sin enviar datos."
     ),
     responses={
         200: {"content": {"text/csv": {}}, "description": "Archivo CSV."},

@@ -42,7 +42,7 @@ def export_max_rows() -> int:
 
 @dataclass(frozen=True)
 class PublicationExport:
-    """An authorized, size-checked export; ``stream()`` yields the CSV and writes the audit row when it ends."""
+    """An authorized, size-checked export; ``stream()`` yields the CSV and writes the terminal audit row when it ends."""
 
     total: int
     stream: Callable[[], Iterator[bytes]]
@@ -152,24 +152,34 @@ class PopulationPublicationService:
 
         Same authorization (the requested program's academic scope) and the same ``store.get`` WHERE/ORDER BY
         builder as ``current``; additionally needs ``prediction:export``. Every attempt after authentication leaves
-        a ``prediction_export_audit`` row: SUCCESS (with the row count), FAILURE (over the cap or stream error) or
-        DENIED (missing permission or out of scope). Raises ``ExportTooLarge`` over the cap.
+        a ``prediction_export_audit`` row. Once authorized, a STARTED row is written first and is mandatory: if it
+        cannot be stored the export fails with a 503 ``EXPORT_AUDIT_UNAVAILABLE`` and nothing is read or sent. The
+        terminal row (SUCCESS with the row count, or FAILURE over the cap / on a stream error) points to it through
+        ``started_export_id`` and is best-effort (logged on failure). Missing permission or scope is DENIED
+        (best-effort). Raises ``ExportTooLarge`` over the cap.
         """
         limit = max_rows if max_rows is not None else export_max_rows()
         principal = self.identity.authenticate(access_token)
         event_code = _population_event_code(event_type)
 
-        def audit(outcome: str, row_count: int = 0, reason: str | None = None) -> None:
+        def audit(outcome: str, row_count: int = 0, reason: str | None = None, *,
+                  started_id: str | None = None, mandatory: bool = False) -> str:
+            """Append one audit row and return its id. Best-effort (logged) unless ``mandatory``, which raises."""
             entry = {"export_id": str(uuid4()), "occurred_at": datetime.now(timezone.utc).isoformat(),
                      "actor_subject": principal.subject, "actor_username": principal.username,
                      "program_ref": program_ref, "closure_id": closure_id, "event_code": event_code,
-                     "filters": filters, "row_count": row_count, "outcome": outcome, "failure_reason": reason}
+                     "filters": filters, "row_count": row_count, "outcome": outcome, "failure_reason": reason,
+                     "started_export_id": started_id}
             try:
                 self.store.record_export_audit(entry)
             except Exception:
-                logger.exception("Prediction export audit could not be stored export_id=%s", entry["export_id"])
+                logger.exception("Prediction export audit could not be stored export_id=%s outcome=%s",
+                                 entry["export_id"], outcome)
+                if mandatory:
+                    raise
             logger.info("Prediction export outcome=%s actor=%s program=%s cut=%s event=%s rows=%s filters=%s",
                         outcome, principal.subject, program_ref, closure_id, event_code, row_count, filters)
+            return entry["export_id"]
 
         try:
             if not access_policy.has_permission(principal, access_policy.PREDICTION_EXPORT):
@@ -181,6 +191,12 @@ class PopulationPublicationService:
             if exc.status_code == 403:
                 audit("DENIED", reason=exc.detail)
             raise
+        # Fail closed: the STARTED row must be durable before any prediction row is read or sent.
+        try:
+            started_id = audit("STARTED", mandatory=True)
+        except Exception as exc:
+            raise InferenceFailure("EXPORT_AUDIT_UNAVAILABLE", 503,
+                                   "No se pudo registrar la auditoría de la exportación; inténtalo más tarde.") from exc
         batch = self.store.current(program_ref, context.cut_id, event_code)
         query = {"sort": sort, "q": q, "predicted_classes": predicted_classes, "program_refs": program_refs}
         total = 0
@@ -188,7 +204,7 @@ class PopulationPublicationService:
             probe = self.store.get(batch["batch_id"], include_results=True, limit=1, offset=0, **query)
             total = int((probe or {}).get("filtered_count") or 0)
         if total > limit:
-            audit("FAILURE", reason=f"Over the export cap of {limit} rows ({total} matched).")
+            audit("FAILURE", reason=f"Over the export cap of {limit} rows ({total} matched).", started_id=started_id)
             raise ExportTooLarge(limit)
 
         def stream() -> Iterator[bytes]:
@@ -207,9 +223,10 @@ class PopulationPublicationService:
                         written += 1
                     offset += len(rows)
             except BaseException as exc:  # includes GeneratorExit when the client disconnects
-                audit("FAILURE", written, f"{type(exc).__name__}: {exc}"[:500])
+                # Completing the record never hides the export's own outcome; the STARTED row stays as evidence.
+                audit("FAILURE", written, f"{type(exc).__name__}: {exc}"[:500], started_id=started_id)
                 raise
-            audit("SUCCESS", written)
+            audit("SUCCESS", written, started_id=started_id)
 
         return PublicationExport(total=total, stream=stream)
 

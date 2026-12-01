@@ -340,6 +340,24 @@ describe('Prediction BFF route', () => {
       expect(response.headers.get('cache-control')).toBe('no-store');
     });
 
+    it('passes a 503 EXPORT_AUDIT_UNAVAILABLE through with its message', async () => {
+      process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+      authenticateRequest.mockResolvedValue(authentication);
+      const problem = {
+        code: 'EXPORT_AUDIT_UNAVAILABLE',
+        detail: 'No se pudo registrar la auditoría de la exportación; inténtalo más tarde.',
+      };
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...problem, status: 503 }), {
+        status: 503, headers: { 'Content-Type': 'application/problem+json' },
+      })));
+
+      const response = await GET(new Request(`${EXPORT}?program_ref=P01&cut_id=42`), context);
+
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: 'Export audit unavailable', ...problem });
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    });
+
     it('reports an upstream failure as a bad gateway', async () => {
       process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
       authenticateRequest.mockResolvedValue(authentication);

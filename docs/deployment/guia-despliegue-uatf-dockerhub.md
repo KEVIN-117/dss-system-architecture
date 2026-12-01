@@ -1,24 +1,31 @@
 # Guía de despliegue UATF desde Docker Hub
 
 **Sistema:** DSS UATF
-**Versión de imágenes documentada:** `1.0.0`
-**Fecha de esta guía:** 20 de octubre de 2026
+**Versión de imágenes:** independiente por componente; la versión vigente de cada uno está en `.release-please-manifest.json` y en los releases de GitHub
+**Fecha de esta guía:** 30 de noviembre de 2026
 
 ## 1. Alcance y estado
 
-Esta guía cubre el despliegue de las cuatro imágenes publicadas por el proyecto:
+Esta guía cubre el despliegue de las imágenes que publica hoy el workflow `.github/workflows/container-release.yml` (Release Please versiona cada componente de forma independiente) y de la imagen de prediction-service, que se publica por separado. `<versión>` es el tag semver aprobado de ese componente en su release de GitHub; no se fijan números aquí porque cambian en cada release.
 
-| Componente | Imagen | Tag de release |
+| Componente | Imagen | Notas |
 |---|---|---|
-| IAM / Auth Service | `kevin117rodriguez/dss-auth-service:1.0.0` | `1.0.0` |
-| Proveedor de identidad | `kevin117rodriguez/dss-keycloak:1.0.0` | `1.0.0` |
-| API OLAP / Saiku | `kevin117rodriguez/dss-olap-service:1.0.0` | `1.0.0` |
-| Apache Hop Web + proyecto ETL UATF | `kevin117rodriguez/dss-apache-hop:1.0.0` | `1.0.0` |
-| Apache Hop Server + proyecto ETL UATF (Load Manager) | `kevin117rodriguez/dss-apache-hop-server:<versión de Hop>` | Primera publicación con el próximo release de `apache-hop` |
+| IAM / Auth Service | `kevin117rodriguez/dss-auth-service:<versión>` | Flyway automático al iniciar. |
+| Proveedor de identidad | `kevin117rodriguez/dss-keycloak:<versión>` | Incluye el provider del webhook y las migraciones del realm (`infra/keycloak/migrations`). |
+| API OLAP / Saiku | `kevin117rodriguez/dss-olap-service:<versión>` | |
+| Inicializador OLAP | `kevin117rodriguez/dss-olap-home-init:<versión>` | Tarea de un solo uso que prepara `saiku-home`. |
+| Apache Hop Web + proyecto ETL UATF | `kevin117rodriguez/dss-apache-hop:<versión de Hop>` | |
+| Apache Hop Server + proyecto ETL UATF (motor del Load Manager) | `kevin117rodriguez/dss-apache-hop-server:<versión de Hop>` | Misma versión que Hop Web. |
+| Migrador del DW | `kevin117rodriguez/dss-dw-migrator:<versión>` | Tarea de un solo uso con `infra/dw-schema/migrations`. |
+| Aprovisionamiento del rol runtime de dw-control | `kevin117rodriguez/dss-dw-control-db-provision:<versión>` | Tarea de un solo uso, posterior al migrador. |
+| dw-control-service | `kevin117rodriguez/dss-dw-control-service:<versión>` | |
+| BFF | `kevin117rodriguez/dss-bff:<versión>` | |
+| Portales web | `kevin117rodriguez/dss-admin-portal`, `dss-director-dashboard`, `dss-decano-dashboard`, `dss-rector-dashboard`, `dss-landing`, `dss-docs-portal`, `dss-olap-workspace` (`:<versión>`) | Una imagen por portal. |
+| prediction-service (API y worker) | `ghcr.io/kevin-117/prediction-service-api` y `ghcr.io/kevin-117/prediction-service-worker` (`:<tag>`) | Publicadas en GitHub Container Registry por `prediction-service-ci-cd.yml`, no en Docker Hub; el publisher usa la imagen del worker. |
 
-Las imágenes se publican en [Docker Hub](https://hub.docker.com/u/kevin117rodriguez). El tag de release es el recomendado para un despliegue reproducible; no usar `latest` como referencia operativa. Confirmar la versión aprobada en el release de GitHub y en la pestaña **Tags** de cada repositorio antes de cada instalación.
+Las imágenes de Docker Hub están en [Docker Hub](https://hub.docker.com/u/kevin117rodriguez). El tag de release es el recomendado para un despliegue reproducible; no usar `latest` como referencia operativa. Confirmar la versión aprobada en el release de GitHub y en la pestaña **Tags** de cada repositorio antes de cada instalación.
 
-**Estas cuatro imágenes no forman por sí solas todo el DSS.** Se requieren servicios y artefactos operativos adicionales: PostgreSQL para IAM/Keycloak y DW, RabbitMQ, una base OLTP Jachasun accesible por Hop, las migraciones DW, el archivo de ambiente de Hop, y los archivos de catálogo OLAP. Los portales web, BFF, gateway, prediction service y ETL load manager no están incluidos en estas cuatro imágenes.
+**Estas imágenes no forman por sí solas todo el DSS.** Se requieren servicios y artefactos operativos adicionales: PostgreSQL para IAM/Keycloak y DW, RabbitMQ, una base OLTP Jachasun accesible por Hop, el archivo de ambiente de Hop y los archivos de catálogo OLAP. Las migraciones del DW y el aprovisionamiento del rol de dw-control son tareas de un solo uso que hay que ejecutar (ver la sección 6).
 
 El `docker-compose.yml` raíz del repositorio es de desarrollo: incluye `build:` local, puertos de loopback, `start-dev` para Keycloak y montajes de fuentes. **No debe copiarse directamente como Compose productivo.** Esta guía define los contratos de ejecución de las imágenes; antes del cambio a producción UATF debe aprobar dominios, TLS, redes, base de datos, cuentas, secretos, backups y protección de Hop Web.
 
@@ -56,7 +63,7 @@ Los nombres de host mostrados a una aplicación deben resolverse desde la red do
 |---|---|---|---|
 | OIDC issuer | auth-service, OLAP y clientes web | URL HTTPS pública estable de Keycloak, realm `uatf-dss-realm` | El `iss` del token debe coincidir exactamente con esta URL. |
 | JWKS | auth-service y OLAP | Endpoint de claves accesible desde la red privada | Descargar las claves para verificar JWT. Puede ser el DNS interno de Keycloak. |
-| IAM JDBC | auth-service | PostgreSQL IAM, base `dss_identity` | Flyway ejecuta las migraciones `V1` a `V5` al iniciar auth-service. |
+| IAM JDBC | auth-service | PostgreSQL IAM, base `dss_identity` | Flyway ejecuta las migraciones `V1` a `V9` al iniciar auth-service. |
 | Keycloak JDBC | Keycloak | PostgreSQL IAM, esquema `keycloak` | Almacena realms, usuarios, clientes y sesiones. Usa un rol distinto al de auth-service. |
 | AMQP | Keycloak provider y auth-service | RabbitMQ, puerto `5672`, vhost `/` | Keycloak publica eventos de usuarios; auth-service consume la cola durable `keycloak.user.events`. |
 | DW JDBC | OLAP | PostgreSQL DW, esquema `dw` | Lectura de cubos OLAP con usuario de solo lectura. |
@@ -92,24 +99,29 @@ Completar con UATF antes de producir los archivos de runtime:
 Las imágenes son públicas según la configuración del pipeline. Si Docker Hub las cambia a privadas, hacer `docker login` con un token de solo lectura emitido para el servidor UATF; nunca usar el token de publicación CI.
 
 ```bash
-docker pull kevin117rodriguez/dss-auth-service:1.0.0
-docker pull kevin117rodriguez/dss-keycloak:1.0.0
-docker pull kevin117rodriguez/dss-olap-service:1.0.0
-docker pull kevin117rodriguez/dss-apache-hop:1.0.0
+docker pull kevin117rodriguez/dss-auth-service:<versión>
+docker pull kevin117rodriguez/dss-keycloak:<versión>
+docker pull kevin117rodriguez/dss-olap-service:<versión>
+docker pull kevin117rodriguez/dss-olap-home-init:<versión>
+docker pull kevin117rodriguez/dss-apache-hop:<versión>
+docker pull kevin117rodriguez/dss-apache-hop-server:<versión>
+docker pull kevin117rodriguez/dss-dw-migrator:<versión>
+docker pull kevin117rodriguez/dss-dw-control-db-provision:<versión>
+docker pull kevin117rodriguez/dss-dw-control-service:<versión>
+docker pull kevin117rodriguez/dss-bff:<versión>
+# portales: dss-admin-portal, dss-director-dashboard, dss-decano-dashboard, dss-rector-dashboard,
+# dss-landing, dss-docs-portal y dss-olap-workspace, cada uno con su <versión>
+docker pull ghcr.io/kevin-117/prediction-service-api:<tag>
+docker pull ghcr.io/kevin-117/prediction-service-worker:<tag>
 ```
 
 Registrar los digests descargados para la bitácora de instalación:
 
 ```bash
-docker image inspect \
-  kevin117rodriguez/dss-auth-service:1.0.0 \
-  kevin117rodriguez/dss-keycloak:1.0.0 \
-  kevin117rodriguez/dss-olap-service:1.0.0 \
-  kevin117rodriguez/dss-apache-hop:1.0.0 \
-  --format '{{.RepoTags}} {{.RepoDigests}}'
+docker image inspect <IMAGEN>:<versión> [<IMAGEN>:<versión> ...] --format '{{.RepoTags}} {{.RepoDigests}}'
 ```
 
-Para producción, anotar el digest (`@sha256:...`) asociado a cada tag en el manifiesto del despliegue y considerar fijar los servicios a ese digest. Los tags semver `1.0.0` se deben usar para la primera instalación; `latest`, `1` y `1.0` son conveniencias mutables, no la referencia de auditoría.
+Para producción, anotar el digest (`@sha256:...`) asociado a cada tag en el manifiesto del despliegue y considerar fijar los servicios a ese digest. Usar tags semver explícitos; `latest` y los tags mayores (`1`, `1.0`) son conveniencias mutables, no la referencia de auditoría.
 
 ## 5. Variables por componente
 
@@ -165,7 +177,7 @@ En el proceso Keycloak, usar el comando de producción `start --optimized --impo
 
 El proxy debe enviar `Forwarded`/`X-Forwarded-*` según la política de Keycloak y no aceptar esos headers de clientes directos. Si UATF requiere TLS también entre proxy y contenedor, ajustar `--http-enabled` y certificados según el diseño de seguridad. No usar `start-dev` en UATF.
 
-Antes de importar el realm, revisar `infra/keycloak/realm/uatf-dss-realm-realm.json`: issuer, URL base, redirect URIs y web origins para los dominios definitivos; secreto de `dss-bff` y configuración de clientes que apliquen. `KEYCLOAK_BFF_CLIENT_SECRET` debe coincidir con el secreto que recibe el BFF. El realm inicial se importa con `--import-realm`; actualizar configuración del realm ya existente es un procedimiento de migración aparte y no debe asumirse que el import lo sobrescribe.
+Antes de importar el realm, revisar `infra/keycloak/realm/uatf-dss-realm-realm.json`: issuer, URL base, redirect URIs y web origins para los dominios definitivos; secreto de `dss-bff` y configuración de clientes que apliquen. `KEYCLOAK_BFF_CLIENT_SECRET` debe coincidir con el secreto que recibe el BFF. El realm inicial se importa con `--import-realm`; ese import solo crea el realm la primera vez y no sobrescribe uno existente. Los cambios posteriores del modelo del realm (permisos, roles, mapeos) los aplican los scripts de `infra/keycloak/migrations` que la imagen ejecuta sola al arrancar; ver la sección 7.
 
 Valores que auth-service debe recibir (reemplazar host/realm según el realm aprobado):
 
@@ -210,7 +222,7 @@ AUTH_API_DOCS_ENABLED=false
 
 El perfil `prod` deshabilita Swagger por defecto y requiere orígenes HTTPS. Publicar el endpoint detrás del proxy institucional; el contexto HTTP es `/api/v1` y el puerto interno configurable es `SERVER_PORT` (usar `8080` dentro de la red). Health/info/metrics se exponen por Spring Actuator; limitar los detalles y métricas al acceso interno.
 
-**Migraciones:** Flyway empacado en auth-service ejecuta `auth-service/src/main/resources/db/migration/V1__...sql` a `V5__...sql` al iniciar. Respaldar la base primero. El usuario de conexión debe tener permiso para crear/alterar las tablas iniciales de la aplicación. `ddl-auto=validate` comprueba el modelo; no sustituye las migraciones.
+**Migraciones:** Flyway empacado en auth-service ejecuta `auth-service/src/main/resources/db/migration/V1__...sql` a `V9__...sql` (el rango actual; confirmar con la carpeta de la versión que se despliega) al iniciar. Respaldar la base primero. El usuario de conexión debe tener permiso para crear/alterar las tablas iniciales de la aplicación. `ddl-auto=validate` comprueba el modelo; no sustituye las migraciones.
 
 ### 5.5 Data Warehouse y migrador
 
@@ -228,7 +240,7 @@ Aplicar las migraciones versionadas incluidas en la imagen `dss-dw-migrator:<ver
 
 Ejecutar migraciones con cuenta DBA/migrador controlada y revisar permisos/compatibilidad; no usar `POSTGRES_DW_USER` como usuario diario de Hop ni OLAP. Las migraciones crean estructuras/roles como `dw_reader` y `dw_hop_runtime`, pero la administración de credenciales LOGIN y contraseñas de roles debe completarse de forma segura por DBA, según el procedimiento aprobado.
 
-Antes de cambiar de versión, backup del DW, revisar el diff de migraciones y ejecutar el mismo conjunto en staging. El migrador falla si detecta checksum diferente para una migración ya aplicada; no editar ni volver a numerar migraciones aplicadas.
+El rango actual de migraciones es `0001`–`0079`; la tabla de `etl_control.schema_migration` debe tener una fila por cada archivo de la versión desplegada. Después del migrador hay que ejecutar el aprovisionamiento del rol runtime de dw-control (sección 7). Antes de cambiar de versión, backup del DW, revisar el diff de migraciones y ejecutar el mismo conjunto en staging. El migrador falla si detecta checksum diferente para una migración ya aplicada; no editar ni volver a numerar migraciones aplicadas.
 
 ### 5.6 Apache Hop
 
@@ -315,19 +327,56 @@ Proteger el endpoint de OLAP tras el proxy, validar audience/roles con el realm 
 ## 6. Secuencia recomendada de instalación
 
 1. **Preparación:** UATF confirma hosts, dominios, red, proxy/TLS, cuentas, ventanas, backup y responsables. Aprovisionar los secret values y bases. No iniciar hasta reemplazar todos los marcadores `REPLACE_WITH_...`.
-2. **Descarga/verificación:** ejecutar los `docker pull` de `1.0.0`; registrar tag, digest, fecha, arquitectura y release de GitHub.
+2. **Descarga/verificación:** ejecutar los `docker pull` de las versiones aprobadas; registrar tag, digest, fecha, arquitectura y release de GitHub.
 3. **PostgreSQL IAM:** crear la base, usuarios y esquema `keycloak` de forma segura; confirmar conectividad desde la red de contenedores. Aplicar primero en staging.
 4. **RabbitMQ:** crear vhost, cuentas, permisos, persistencia y health monitoring.
-5. **Keycloak:** configurar hostname público y TLS en el proxy; arrancar con `start --optimized --import-realm` y PostgreSQL. Verificar `/health/ready` desde la red autorizada y el documento discovery del realm. Revisar clients, redirects y secretos.
-6. **Auth-service:** inyectar `prod`, JDBC, issuer/JWKS, audience, CORS y RabbitMQ. Arrancar; validar que Flyway termine y que el health endpoint esté disponible antes de conectar clientes.
-7. **DW:** tomar backup, ejecutar `0001`–`0020` con la cuenta migradora, comprobar `etl_control.schema_migration`, los roles y grants. Configurar secretos runtime separados para OLAP y Hop.
+5. **DW y aprovisionamiento de dw-control:** tomar backup, ejecutar `0001`–`0079` con la cuenta migradora (tarea `dss-dw-migrator`), comprobar `etl_control.schema_migration`, los roles y grants. Configurar secretos runtime separados para OLAP y Hop. Ejecutar a continuación `dss-dw-control-db-provision`. El orden completo de una instalación o actualización está en la sección 7.2.
+6. **Keycloak:** configurar hostname público y TLS en el proxy; arrancar con `start --optimized --import-realm` y PostgreSQL. Verificar `/health/ready` desde la red autorizada y el documento discovery del realm. Revisar clients, redirects y secretos, y los logs `[dss-migrate]` (sección 7.1).
+7. **Auth-service:** inyectar `prod`, JDBC, issuer/JWKS, audience, CORS y RabbitMQ. Arrancar; validar que Flyway termine y que el health endpoint esté disponible antes de conectar clientes.
 8. **OLAP:** provisionar volumen persistente, ejecutar inicialización del catálogo de la misma versión, arrancar servicio y revisar healthcheck, login y conectividad JDBC de solo lectura.
 9. **Apache Hop:** crear y proteger `prod-env.json`, montar en ruta exacta, arrancar en red privada/VPN con ambiente `prod`, verificar que el proyecto y ambiente estén seleccionados. Hacer smoke test solo en una fuente/ventana autorizada y nunca ejecutar cargas productivas sin aprobación de datos.
 10. **Validación integral:** probar login OIDC, consumo de eventos de usuario, API auth, conexión Saiku→DW, ejecución ETL de prueba controlada, backup/restore, reinicio y observabilidad. Registrar versiones/digests y configuración efectiva sin secretos.
 
 Los servicios de aplicación deben arrancar después de sus dependencias saludables. En Compose se representa con `depends_on: condition: service_healthy` para servicios con healthcheck y `service_completed_successfully` para tareas migradoras/inicializadoras. En Kubernetes u otro orquestador, expresar lo mismo con readiness probes y Jobs de migración, no con pausas fijas de tiempo.
 
-## 7. Verificación operativa
+## 7. Migraciones y orden de despliegue
+
+### 7.1 Qué se migra y cómo
+
+| Componente | Origen de las migraciones | Cómo se aplican | Registro y reintento | Rango actual |
+|---|---|---|---|---|
+| Keycloak (modelo del realm) | `infra/keycloak/migrations/*.sh` (empaquetadas en `dss-keycloak`) | Automático: el entrypoint lanza `dss-migrate.sh` en segundo plano en cada arranque `start`/`start-dev`, cuando Keycloak ya responde. Usa el administrador bootstrap del contenedor. | Hash SHA-256 de cada script como atributo del realm (`dssMigration.<script>`). Un script nuevo o con contenido cambiado se ejecuta; uno ya registrado no se repite. Si falla, se detiene, no se registra y se reintenta en el próximo arranque (Keycloak sigue en marcha). | `iam-002`, `iam-019` a `iam-022` |
+| auth-service (base IAM) | `auth-service/src/main/resources/db/migration` | Automático: Flyway al iniciar el servicio. | Tabla de historial de Flyway; falla el arranque si no se puede migrar. | `V1`–`V9` |
+| DW (PostgreSQL) | `infra/dw-schema/migrations` (imagen `dss-dw-migrator`) | Tarea de un solo uso (`dss-dw-migrator`); en Dokploy se ejecuta manualmente, nunca la dispara la publicación de la imagen. | Checksums en `etl_control.schema_migration`; una migración ya aplicada con otro checksum hace fallar el runner. No editar ni renumerar migraciones aplicadas. | `0001`–`0079` |
+| Rol runtime de dw-control | `infra/dw-control-db-provision` (imagen `dss-dw-control-db-provision`) | Tarea de un solo uso, después del migrador del DW. Reconcilia el login restringido con `DW_CONTROL_DB_PASSWORD`. | Idempotente; se ejecuta en cada despliegue que cambie roles del DW. | No numerado |
+
+Variables del migrador de Keycloak (detalle en `docs/envs/keycloak.md`):
+
+- `DSS_KEYCLOAK_MIGRATIONS`: `apply` (por defecto), `dry-run` (simula sin cambiar ni registrar nada) u `off`. Usar `dry-run` en el primer arranque de un entorno existente para revisar qué haría.
+- `DSS_KEYCLOAK_MIGRATIONS_BASELINE`: ids o prefijos (por ejemplo `iam-002 iam-020`) que se registran como ya aplicados **sin ejecutarlos**. Es necesario en un entorno donde esos scripts ya se aplicaron a mano, para que el primer arranque no los repita.
+- `DSS_KEYCLOAK_MIGRATIONS_TIMEOUT`: segundos de espera a que Keycloak responda (por defecto `300`).
+
+Para comprobar el resultado de Keycloak, revisar en los logs del contenedor las líneas `[dss-migrate]` ("aplicado y registrado" o "todas las migraciones ya estaban aplicadas") y, si hay un `ERROR`, corregir y reiniciar para reintentar.
+
+### 7.2 Orden de despliegue
+
+1. **Backup** de IAM, DW, RabbitMQ y `/app/saiku-home`.
+2. **Migrador del DW** (`dss-dw-migrator`): tarea de un solo uso con la cuenta migradora. Debe terminar con éxito antes de seguir.
+3. **Aprovisionamiento de dw-control** (`dss-dw-control-db-provision`): un solo uso, después del migrador.
+4. **Servicios que dependen del DW:** prediction-service (API, worker y publisher), dw-control-service, Hop (Web y Server) y OLAP.
+5. **Keycloak:** al arrancar aplica `iam-021` e `iam-022` (y cualquier migración nueva del realm).
+6. **auth-service:** Flyway aplica sus migraciones al iniciar.
+7. **BFF y portales.**
+
+Por qué este orden: `iam-022` asigna los permisos de exportación a los roles, y desde ese momento los usuarios reciben `prediction:export`, `iam:users:export` e `iam:audit:export` en sus tokens. Las tablas de auditoría de exportación del DW (`0070` y `0079`) y la versión de prediction-service que las usa deben existir **antes** de que esos permisos estén activos. Cada exportación escribe su registro de auditoría antes de enviar el primer byte y falla si no puede escribirlo (503), de modo que una tabla ausente no produce exportaciones sin auditar sino exportaciones rechazadas; aun así el orden importa para no ofrecer a los usuarios una función que fallaría. Del mismo modo, auth-service debe ir después de Keycloak para que los permisos del realm coincidan con los que el servicio espera, y el BFF y los portales al final, cuando todos los servicios que consumen ya responden.
+
+### 7.3 Exportaciones CSV
+
+- **Permisos:** `iam:users:export` e `iam:audit:export` (los asigna `iam-022` a SUPERADMIN; los roles propios no los reciben y se conceden desde el admin-portal) y `prediction:export` (RECTOR, DECANO y DIRECTOR). Los permisos de lectura no autorizan la descarga. La exportación de predicciones, además, se limita al alcance académico del programa solicitado.
+- **Tope de filas:** `APP_EXPORT_MAX_ROWS` (auth-service: usuarios y auditoría) y `PREDICTION_EXPORT_MAX_ROWS` (prediction-service), ambos con valor por defecto `10000`. Si las filas coincidentes superan el tope, la exportación responde 422 sin enviar datos; nunca trunca. El `docker-compose.yml` raíz no pasa ninguna de las dos variables a los contenedores, así que deben definirse en el entorno del despliegue (Dokploy u orquestador) si el valor por defecto no sirve.
+- **Auditoría:** todo intento de exportación queda auditado (permitido, denegado, rechazado por tope o fallido). El registro se confirma antes de enviar el primer byte; si no se puede escribir, la exportación falla con 503 y no se envía ningún dato. En auth-service el registro queda `PENDING` y se completa como `SUCCESS` (con el número de filas) o `FAILURE`; en prediction-service se escribe una fila `STARTED` y una fila final `SUCCESS`/`FAILURE` enlazada por `started_export_id`.
+
+## 8. Verificación operativa
 
 Ejecutar en el servidor, desde la red administrativa. Los puertos son internos y deben probarse según la publicación que haya aprobado UATF:
 
@@ -345,11 +394,14 @@ Comprobaciones de servicio:
 - OLAP: su healthcheck de imagen consulta `HEAD /rest/saiku/info` en puerto 8080 interno.
 - Hop: comprobar que el log no indique `Required Hop environment config is missing`, que `dss-uatf-etl` y `prod` sean el proyecto/ambiente activos y que la UI solo responda desde la red administrativa.
 - RabbitMQ: comprobar el healthcheck del broker, la cola `keycloak.user.events`, consumidores, mensajes pendientes y DLQ.
-- DW: verificar la tabla de control de migraciones, conectividad de `dw_reader`/`dw_hop_runtime` y permisos negativos (cuentas de lectura no deben escribir; OLTP Hop no debe escribir).
+- Keycloak migraciones: los logs `[dss-migrate]` terminan sin `ERROR` y los scripts esperados (`iam-021`, `iam-022`) figuran como aplicados; si no, reiniciar para reintentar.
+- auth-service: Flyway sin errores (`V1`–`V9` aplicadas).
+- Exportaciones CSV: con una cuenta de prueba autorizada, una exportación pequeña responde 200 y deja su auditoría (`PENDING`→`SUCCESS` en auth-service; `STARTED`→`SUCCESS` en prediction-service).
+- DW: verificar la tabla de control de migraciones (`0001`–`0079`), conectividad de `dw_reader`/`dw_hop_runtime` y permisos negativos (cuentas de lectura no deben escribir; OLTP Hop no debe escribir).
 
 No ejecutar `docker compose config`, `docker inspect` con salida completa, `env` ni comandos de dump de configuración en una sesión/log compartido: pueden mostrar contraseñas. No colocar secretos en el texto de evidencia de despliegue.
 
-## 8. Actualización y rollback
+## 9. Actualización y rollback
 
 1. Leer release notes y seleccionar una versión semver explícita para cada imagen. El versionado es independiente por componente; desplegar una nueva versión de un componente no implica actualizar los otros.
 2. Revisar cambios de configuración y migraciones antes de actualizar; respaldar IAM, DW, volúmenes persistentes de RabbitMQ y `/app/saiku-home`.
@@ -360,7 +412,7 @@ No ejecutar `docker compose config`, `docker inspect` con salida completa, `env`
 
 No borrar volúmenes al hacer rollback. El tag `latest` puede cambiar de contenido; una auditoría debe identificar los digests efectivamente ejecutados.
 
-## 9. Referencias de esta versión
+## 10. Referencias de esta versión
 
 - Repositorios Docker Hub: [auth-service](https://hub.docker.com/r/kevin117rodriguez/dss-auth-service), [Keycloak](https://hub.docker.com/r/kevin117rodriguez/dss-keycloak), [OLAP service](https://hub.docker.com/r/kevin117rodriguez/dss-olap-service), [Apache Hop](https://hub.docker.com/r/kevin117rodriguez/dss-apache-hop).
 - [Releases de GitHub](https://github.com/KEVIN-117/dss-system-architecture/releases).

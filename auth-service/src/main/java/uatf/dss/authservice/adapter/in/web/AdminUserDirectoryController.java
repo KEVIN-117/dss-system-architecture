@@ -34,9 +34,7 @@ import uatf.dss.authservice.application.port.in.GetAdminUserByIdUseCase;
 import uatf.dss.authservice.application.port.in.ListAdminUsersQuery;
 import uatf.dss.authservice.application.port.in.ListAdminUsersUseCase;
 
-import java.io.IOException;
 import java.io.OutputStreamWriter;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
@@ -129,26 +127,24 @@ public class AdminUserDirectoryController {
             }, rows -> Map.of());
         }
 
-        StreamingResponseBody body = out -> auditRecorder.recordLocal(operation, () -> {
-            try {
-                var csv = new CsvWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8)).writeBom();
-                csv.writeRow(USER_COLUMNS);
-                long written = 0;
-                for (int page = 0; ; page++) {
-                    var batch = listUsers.execute(new ListAdminUsersQuery(
-                            q, active, role, facultyId, careerId, sort, page, CsvExports.BATCH_SIZE));
-                    for (AdminUserDirectoryEntry user : batch.content()) {
-                        csv.writeRow(userRow(user));
-                        written++;
-                    }
-                    if (batch.content().size() < CsvExports.BATCH_SIZE) break;
+        // Fail closed: the PENDING audit row is committed before the first byte; a failure here is a 503.
+        var audit = CsvExports.beginAudit(auditRecorder, operation);
+        StreamingResponseBody body = CsvExports.audited(audit, out -> {
+            var csv = new CsvWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8)).writeBom();
+            csv.writeRow(USER_COLUMNS);
+            long written = 0;
+            for (int page = 0; ; page++) {
+                var batch = listUsers.execute(new ListAdminUsersQuery(
+                        q, active, role, facultyId, careerId, sort, page, CsvExports.BATCH_SIZE));
+                for (AdminUserDirectoryEntry user : batch.content()) {
+                    csv.writeRow(userRow(user));
+                    written++;
                 }
-                csv.flush();
-                return written;
-            } catch (IOException failure) {
-                throw new UncheckedIOException(failure);
+                if (batch.content().size() < CsvExports.BATCH_SIZE) break;
             }
-        }, rows -> Map.of("rows", rows));
+            csv.flush();
+            return written;
+        });
         return CsvExports.response("usuarios", clock, body);
     }
 

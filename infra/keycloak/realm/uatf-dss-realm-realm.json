@@ -61,6 +61,7 @@
               "analytics:faculty",
               "pipelines:read",
               "prediction:forecast:read",
+              "prediction:export",
               "portal:decano"
             ]
           }
@@ -84,6 +85,7 @@
               "analytics:global",
               "connectors:read",
               "prediction:forecast:read",
+              "prediction:export",
               "portal:rector"
             ]
           }
@@ -147,6 +149,8 @@
               "dw:etl:execute",
               "dw:etl-schedule:manage",
               "prediction:forecast:read",
+              "iam:users:export",
+              "iam:audit:export",
               "portal:admin"
             ]
           }
@@ -166,6 +170,7 @@
               "analytics:read",
               "analytics:career",
               "prediction:forecast:read",
+              "prediction:export",
               "portal:director"
             ]
           }

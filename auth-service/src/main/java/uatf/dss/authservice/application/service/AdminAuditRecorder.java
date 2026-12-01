@@ -27,6 +27,9 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  *     <li>{@link #recordRemote}: for changes executed in Keycloak, which no local transaction can cover. A
  *     {@code PENDING} row is committed <em>before</em> the call (if that fails, the call is not made), then completed
  *     as {@code SUCCESS} or {@code FAILURE}. A row left {@code PENDING} means the outcome is unknown.</li>
+ *     <li>{@link #begin}: the same {@code PENDING}-then-complete protocol for operations that cannot be wrapped in a
+ *     single call, such as a streamed CSV export. The row is committed before the first byte is sent (if that fails,
+ *     nothing is sent) and the returned {@link PendingAudit} completes it once the stream ends.</li>
  * </ul>
  */
 public class AdminAuditRecorder {
@@ -88,6 +91,41 @@ public class AdminAuditRecorder {
         }
         complete(pending.completed(AuditOutcome.SUCCESS, after.apply(result), null, clock.instant()), null);
         return result;
+    }
+
+    /**
+     * Commits a {@code PENDING} row and returns the handle that completes it. The write is not swallowed: if it
+     * fails the caller must not start the operation (fail closed).
+     */
+    public PendingAudit begin(Operation operation) {
+        Map<String, Object> before = readBefore(operation);
+        AdminAuditEntry pending = newEntry(operation, before, null, AuditOutcome.PENDING, null);
+        repository.appendIndependently(pending);
+        return new PendingAudit(this, pending);
+    }
+
+    /**
+     * A committed {@code PENDING} row awaiting its outcome. Completing it never throws: if the update fails the
+     * {@code PENDING} row stays as evidence and the error is logged, so the operation's own outcome is not hidden.
+     */
+    public static class PendingAudit {
+
+        private final AdminAuditRecorder recorder;
+        private final AdminAuditEntry pending;
+
+        PendingAudit(AdminAuditRecorder recorder, AdminAuditEntry pending) {
+            this.recorder = recorder;
+            this.pending = pending;
+        }
+
+        public void succeeded(Map<String, Object> after) {
+            recorder.complete(pending.completed(AuditOutcome.SUCCESS, after, null, recorder.clock.instant()), null);
+        }
+
+        public void failed(RuntimeException failure) {
+            recorder.complete(pending.completed(AuditOutcome.FAILURE, null, describe(failure), recorder.clock.instant()),
+                    failure);
+        }
     }
 
     private Map<String, Object> readBefore(Operation operation) {

@@ -294,7 +294,8 @@ async function handle(
 /**
  * Opens the CSV export of Prediction Service and returns its body unread, with `Content-Type` and
  * `Content-Disposition`. Its 403 (no `prediction:export` or out of scope) and 422 (over the row cap, invalid
- * query) become the usual error JSON `{ error, code, detail }`; other failures are a 502.
+ * query) and its 503 `EXPORT_AUDIT_UNAVAILABLE` (the audit could not be written) become the usual error JSON
+ * `{ error, code, detail }`; other failures are a 502.
  */
 async function streamPublicationExport(request: Request, serviceUrl: string, token: string): Promise<Response> {
   const parsed = readPredictionExportQuery(request);
@@ -323,6 +324,16 @@ async function streamPublicationExport(request: Request, serviceUrl: string, tok
           },
           { status: response.status, headers: { 'Cache-Control': 'no-store' } },
         );
+      }
+      if (response.status === 503) {
+        // The export audit could not be written (fail-closed): the rector page shows the service's own message.
+        const problem = await readProblem(response);
+        if (problem.code === 'EXPORT_AUDIT_UNAVAILABLE') {
+          return NextResponse.json(
+            { error: 'Export audit unavailable', code: problem.code, ...(problem.detail ? { detail: problem.detail } : {}) },
+            { status: 503, headers: { 'Cache-Control': 'no-store' } },
+          );
+        }
       }
       return NextResponse.json({ error: 'Prediction Service is unavailable' }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
     }
