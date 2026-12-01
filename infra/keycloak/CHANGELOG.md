@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/KEVIN-117/dss-system-architecture/compare/keycloak-v1.13.0...keycloak-v1.14.0) (2026-12-01)
+
+
+### Features
+
+* Asignar los permisos de exportación CSV a roles y aplicar sus migraciones ([#571](https://github.com/KEVIN-117/dss-system-architecture/issues/571)) ([925ab4d](https://github.com/KEVIN-117/dss-system-architecture/commit/925ab4d9c86c401cd20307f3aae96d298f71d003))
+
 ## [1.13.0](https://github.com/KEVIN-117/dss-system-architecture/compare/keycloak-v1.12.0...keycloak-v1.13.0) (2026-11-30)
 
 
