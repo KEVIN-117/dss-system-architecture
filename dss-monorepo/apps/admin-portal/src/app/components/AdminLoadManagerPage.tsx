@@ -27,8 +27,8 @@ import {
 } from 'lucide-react';
 
 import {
-  listAcademicClosures,
   listEtlExecutions,
+  listPendingClosures,
   type AcademicClosure,
   type EtlExecutionSummary,
 } from '../data-access/dw-control';
@@ -528,11 +528,12 @@ function LaunchDialog({
     setClosures(null);
     if (process.code !== 'VERTICAL_LOAD') return;
     const controller = new AbortController();
-    // Closed periods pending processing; needs dw:closure:read, otherwise the ID is typed by hand.
-    listAcademicClosures({ status: 'CERRADO', page: 0, size: 50 }, controller.signal)
-      .then((page) => {
-        setClosures(page.items);
-        if (page.items.length > 0) setClosureId(String(page.items[0].closureId));
+    // Every closed period pending processing, oldest first: loads must run in calendar order, so the
+    // oldest is preselected. Needs dw:closure:read, otherwise the ID is typed by hand.
+    listPendingClosures(controller.signal)
+      .then((items) => {
+        setClosures(items);
+        if (items.length > 0) setClosureId(String(items[0].closureId));
       })
       .catch(() => setClosures(null));
     return () => controller.abort();

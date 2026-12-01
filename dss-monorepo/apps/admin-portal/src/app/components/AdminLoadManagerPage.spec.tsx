@@ -13,14 +13,14 @@ const api = vi.hoisted(() => ({
   launchEtlProcess: vi.fn(),
   stopEtlLaunch: vi.fn(),
 }));
-const { listAcademicClosures, listEtlExecutions, push } = vi.hoisted(() => ({
-  listAcademicClosures: vi.fn(),
+const { listPendingClosures, listEtlExecutions, push } = vi.hoisted(() => ({
+  listPendingClosures: vi.fn(),
   listEtlExecutions: vi.fn(),
   push: vi.fn(),
 }));
 
 vi.mock('../data-access/load-manager', () => api);
-vi.mock('../data-access/dw-control', () => ({ listAcademicClosures, listEtlExecutions }));
+vi.mock('../data-access/dw-control', () => ({ listPendingClosures, listEtlExecutions }));
 vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/etl', { push }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...props }: { href: string; children: ReactNode }) => (
@@ -120,13 +120,7 @@ beforeEach(() => {
   api.listEtlProcesses.mockResolvedValue(processes);
   api.queryEtlLaunches.mockResolvedValue(launchPage([]));
   api.listEtlSchedules.mockResolvedValue([]);
-  listAcademicClosures.mockResolvedValue({
-    items: [{ closureId: 7, gestion: 2026, periodo: 2, status: 'CERRADO' }],
-    page: 0,
-    size: 50,
-    totalElements: 1,
-    totalPages: 1,
-  });
+  listPendingClosures.mockResolvedValue([{ closureId: 7, gestion: 2026, periodo: 2, status: 'CERRADO' }]);
 });
 
 describe('AdminLoadManagerPage', () => {
@@ -161,6 +155,38 @@ describe('AdminLoadManagerPage', () => {
         processCode: 'VERTICAL_LOAD',
         executionKind: 'CIERRE_ACADEMICO',
         closureId: 7,
+      }),
+    );
+  });
+
+  it('offers every pending closure and preselects the oldest one', async () => {
+    capabilities(true);
+    // 66 closed periods (2005-1 … 2026-3), oldest first as listPendingClosures returns them.
+    const pending = Array.from({ length: 66 }, (_, n) => ({
+      closureId: 100 + n,
+      gestion: 2005 + Math.floor(n / 3),
+      periodo: (n % 3) + 1,
+      status: 'CERRADO',
+    }));
+    listPendingClosures.mockResolvedValue(pending);
+    api.launchEtlProcess.mockResolvedValue({ ...launch, processCode: 'VERTICAL_LOAD' });
+    render(<AdminLoadManagerPage />);
+
+    const card = await processCard('Carga vertical del DW');
+    fireEvent.click(within(card).getByRole('button', { name: /Ejecutar/ }));
+    const dialog = await screen.findByRole('dialog');
+    const select = (await within(dialog).findByLabelText(/Cierre académico/)) as HTMLSelectElement;
+
+    expect(select.options).toHaveLength(66);
+    expect(select.options[0].textContent).toMatch(/Gestión 2005 · periodo 1/);
+    expect(select.value).toBe('100');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Ejecutar/ }));
+    await waitFor(() =>
+      expect(api.launchEtlProcess).toHaveBeenCalledWith({
+        processCode: 'VERTICAL_LOAD',
+        executionKind: 'CIERRE_ACADEMICO',
+        closureId: 100,
       }),
     );
   });

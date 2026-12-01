@@ -232,6 +232,34 @@ export function queryAcademicClosures(
   return getJson(`${CLOSURES_URL}?${serializeListQuery(query)}`, signal);
 }
 
+/** Largest page the BFF and dw-control-service accept for closures. */
+const CLOSURES_MAX_PAGE_SIZE = 100;
+/** Guard against a server that never reports the last page. */
+const CLOSURES_MAX_PAGES = 50;
+
+/**
+ * Every closure still pending a vertical load (`CERRADO`), oldest period first. Loads must run in
+ * calendar order (SCD2 versions take each closure's effective date), so the oldest one is the next
+ * to process; walking all the pages keeps old periods from being cut off by a page limit.
+ */
+export async function listPendingClosures(signal?: AbortSignal): Promise<AcademicClosure[]> {
+  const items: AcademicClosure[] = [];
+  for (let page = 0; page < CLOSURES_MAX_PAGES; page++) {
+    const result = await queryAcademicClosures(
+      {
+        page,
+        size: CLOSURES_MAX_PAGE_SIZE,
+        sort: [{ field: 'gestion', direction: 'asc' }],
+        filters: { status: 'CERRADO' },
+      },
+      signal,
+    );
+    items.push(...result.items);
+    if (result.items.length === 0 || page + 1 >= result.totalPages) break;
+  }
+  return items;
+}
+
 export function getAcademicClosure(
   closureId: number,
   signal?: AbortSignal,

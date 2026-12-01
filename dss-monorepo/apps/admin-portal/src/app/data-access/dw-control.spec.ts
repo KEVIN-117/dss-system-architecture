@@ -8,6 +8,7 @@ import {
   listAcademicClosures,
   queryAcademicClosureEvents,
   queryAcademicClosures,
+  listPendingClosures,
   queryEtlExecutions,
   reopenAcademicPeriod,
 } from './dw-control';
@@ -157,6 +158,33 @@ describe('dw-control list queries (TBL-104)', () => {
     const url = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://portal');
     expect(url.pathname).toBe(path);
     expect(url.searchParams.toString()).toBe('page=1&size=50&sort=status%2Casc&status=FALLIDA');
+  });
+
+  it('lists every pending closure oldest first, across pages (more than 50)', async () => {
+    const closure = (n: number) => ({ closureId: n, gestion: 2005 + Math.floor(n / 3), periodo: (n % 3) + 1, status: 'CERRADO' });
+    const all = Array.from({ length: 166 }, (_, n) => closure(n));
+    const fetchMock = vi.fn().mockImplementation(async (input: string) => {
+      const url = new URL(String(input), 'http://portal');
+      const page = Number(url.searchParams.get('page') ?? 0);
+      const size = Number(url.searchParams.get('size'));
+      const items = all.slice(page * size, (page + 1) * size);
+      return new Response(
+        JSON.stringify({ items, page, size, totalElements: all.length, totalPages: Math.ceil(all.length / size), sort: [] }),
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const items = await listPendingClosures();
+
+    expect(items).toHaveLength(166);
+    expect(items[0]).toMatchObject({ gestion: 2005, periodo: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const first = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://portal');
+    expect(first.pathname).toBe('/api/admin/dw/academic-closures');
+    expect(first.searchParams.get('status')).toBe('CERRADO');
+    expect(first.searchParams.get('size')).toBe('100');
+    expect(first.searchParams.getAll('sort')).toEqual(['gestion,asc']);
   });
 
   it('shows the BFF message when the query is refused', async () => {
