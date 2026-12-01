@@ -18,7 +18,8 @@
     "./panel/navigation": "./src/panel/navigation.tsx",
     "./panel/data": "./src/panel/rendimiento-data.ts",
     "./panel/academic-scope": "./src/panel/academic-scope.tsx",
-    "./forecast": "./src/forecast/index.ts"
+    "./forecast": "./src/forecast/index.ts",
+    "./random-uuid": "./src/random-uuid.ts"
   },
   "nx": {
     "name": "academic-analytics",

@@ -4,6 +4,7 @@ import Link from 'next/link';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { randomUuid } from '@dss-monorepo/academic-analytics/random-uuid';
 import { useAuth } from '@dss-monorepo/auth';
 import {
   DataTable,
@@ -393,7 +394,7 @@ function PredictionsContent() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Idempotency-Key': crypto.randomUUID(),
+          'Idempotency-Key': randomUuid(),
         },
         credentials: 'include',
         body: JSON.stringify({

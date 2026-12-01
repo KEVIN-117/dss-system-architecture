@@ -1,3 +1,4 @@
+import { randomUuid } from './random-uuid';
 const BFF_BASE_URL =
   process.env.NEXT_PUBLIC_BFF_URL?.trim().replace(/\/$/, '') ?? '';
 const TRAINING_JOBS_URL = `${BFF_BASE_URL}/api/prediction/v1/training-jobs`;
@@ -80,7 +81,7 @@ export async function submitMlTrainingJob(
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
-      'Idempotency-Key': crypto.randomUUID(),
+      'Idempotency-Key': randomUuid(),
     },
     body: JSON.stringify(input),
   });
