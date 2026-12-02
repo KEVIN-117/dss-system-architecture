@@ -27,6 +27,8 @@ export function useTableUrlState(options: TableUrlStateOptions = {}): {
   onStateChange: (state: DataTableState) => void;
   /** The same defaults, so the table knows which sort is "no sort". */
   defaultState: Partial<DataTableUrlState> | undefined;
+  /** Set when the URL's `size` was out of range and adjusted; the table shows a notice. */
+  pageSizeAdjusted: 'min' | 'max' | null;
 } {
   const { prefix, defaults } = options;
   const searchParams = useSearchParams();
@@ -43,6 +45,6 @@ export function useTableUrlState(options: TableUrlStateOptions = {}): {
     [router, pathname],
   );
 
-  const { state, onStateChange } = useDataTableUrlState({ read, write, prefix, defaults });
-  return { state, onStateChange, defaultState: defaults };
+  const { state, onStateChange, pageSizeAdjusted } = useDataTableUrlState({ read, write, prefix, defaults });
+  return { state, onStateChange, defaultState: defaults, pageSizeAdjusted };
 }

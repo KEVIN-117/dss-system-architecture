@@ -92,6 +92,15 @@ export interface DataTableProps<T> {
   quickFilters?: DataTableQuickFilter[];
   /** Default `[10, 20, 50]`. */
   pageSizeOptions?: number[];
+  /**
+   * `'options'` (default): a select with `pageSizeOptions`. `'free'`: a numeric input that takes any size from 1 to
+   * `maxPageSize`. The server must accept that range.
+   */
+  pageSizeMode?: 'options' | 'free';
+  /** Largest size in `'free'` mode. Default `MAX_PAGE_SIZE` (500). */
+  maxPageSize?: number;
+  /** Set by `useDataTableUrlState` when the URL's `size` was adjusted; shows the notice. */
+  pageSizeAdjusted?: 'min' | 'max' | null;
   /** Default true. */
   showColumnFilters?: boolean;
   /**

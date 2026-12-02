@@ -178,6 +178,7 @@ export function AdminAuditPage() {
       <DataTable<AuditEntry>
         {...tableUrlState}
         mode="server"
+        pageSizeMode="free"
         caption="Registros de auditoría"
         columns={columns}
         data={rows}

@@ -8,8 +8,6 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -23,13 +21,17 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
-import uatf.dss.authservice.application.service.AdminAuditRecorder;
-import uatf.dss.authservice.domain.exception.validation.ExportLimitExceededException;
-import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
+import uatf.dss.authservice.application.port.in.AdminAuditCursor;
 import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.AdminAuditSortField;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.in.ListAdminAuditUseCase;
+import uatf.dss.authservice.application.port.in.ScrollAdminAuditUseCase;
+import uatf.dss.authservice.application.service.AdminAuditRecorder;
+import uatf.dss.authservice.configuration.AuditProperties;
+import uatf.dss.authservice.domain.exception.validation.ExportLimitExceededException;
+import uatf.dss.authservice.domain.exception.validation.ValidationException;
+import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
 import uatf.dss.authservice.domain.model.audit.AuditOutcome;
 import uatf.dss.authservice.domain.model.audit.AuditTargetType;
 
@@ -51,15 +53,21 @@ public class AdminAuditController {
             "Resultado");
 
     private final ListAdminAuditUseCase listAudit;
+    private final ScrollAdminAuditUseCase scrollAudit;
     private final AdminAuditRecorder auditRecorder;
     private final int exportMaxRows;
+    private final int maxPageSize;
     private final Clock clock = Clock.systemUTC();
 
-    public AdminAuditController(ListAdminAuditUseCase listAudit, AdminAuditRecorder auditRecorder,
-                                @Value("${app.export.max-rows:10000}") int exportMaxRows) {
+    public AdminAuditController(ListAdminAuditUseCase listAudit, ScrollAdminAuditUseCase scrollAudit,
+                                AdminAuditRecorder auditRecorder,
+                                @Value("${app.export.max-rows:10000}") int exportMaxRows,
+                                AuditProperties auditProperties) {
         this.listAudit = listAudit;
+        this.scrollAudit = scrollAudit;
         this.auditRecorder = auditRecorder;
         this.exportMaxRows = exportMaxRows;
+        this.maxPageSize = auditProperties.maxPageSize();
     }
 
     @GetMapping
@@ -84,9 +92,17 @@ public class AdminAuditController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @Parameter(description = "Hasta (excluido), ISO-8601")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
-            @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+            @Parameter(description = "Página, desde 0", schema = @Schema(minimum = "0"))
+            @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "Filas por página, de 1 al máximo configurado (app.audit.max-page-size, 500 por defecto)")
+            @RequestParam(defaultValue = "20") int size,
             HttpServletRequest request) {
+        if (page < 0) {
+            throw new ValidationException("La página debe ser mayor o igual que 0.");
+        }
+        if (size < 1 || size > maxPageSize) {
+            throw new ValidationException("El tamaño de página debe estar entre 1 y " + maxPageSize + ".");
+        }
         var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AdminAuditSortField.class);
         AdminAuditPage result = listAudit.execute(new ListAdminAuditQuery(
                 actor, action, q, targetType, targetId, outcome, from, to, sort, page, size));
@@ -136,8 +152,8 @@ public class AdminAuditController {
         var operation = new AdminAuditRecorder.Operation(auditActor, "AUDIT_EXPORTED", AuditTargetType.USER, null,
                 () -> Map.of("filters", filters));
 
-        long total = listAudit.execute(new ListAdminAuditQuery(
-                actor, action, q, targetType, targetId, outcome, from, to, sort, 0, 1)).totalElements();
+        var probe = new ListAdminAuditQuery(actor, action, q, targetType, targetId, outcome, from, to, sort, 0, 1);
+        long total = listAudit.execute(probe).totalElements();
         if (total > exportMaxRows) {
             // Recorded as a FAILURE and rethrown as 422 before any byte is streamed.
             auditRecorder.<Long>recordLocal(operation, () -> {
@@ -151,14 +167,15 @@ public class AdminAuditController {
             var csv = new CsvWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8)).writeBom();
             csv.writeRow(COLUMNS);
             long written = 0;
-            for (int page = 0; ; page++) {
-                var batch = listAudit.execute(new ListAdminAuditQuery(
-                        actor, action, q, targetType, targetId, outcome, from, to, sort, page, CsvExports.BATCH_SIZE));
-                for (AdminAuditEntry entry : batch.content()) {
+            AdminAuditCursor cursor = null;
+            while (true) {
+                var batch = scrollAudit.execute(probe, cursor, CsvExports.BATCH_SIZE);
+                for (AdminAuditEntry entry : batch) {
                     csv.writeRow(row(entry));
                     written++;
                 }
-                if (batch.content().size() < CsvExports.BATCH_SIZE) break;
+                if (batch.size() < CsvExports.BATCH_SIZE) break;
+                cursor = AdminAuditCursor.after(batch.getLast(), probe.effectiveSort());
             }
             csv.flush();
             return written;

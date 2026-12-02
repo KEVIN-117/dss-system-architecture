@@ -1,15 +1,19 @@
 package uatf.dss.authservice.adapter.in.web;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
+import uatf.dss.authservice.configuration.AuditProperties;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uatf.dss.authservice.application.service.AdminAuditRecorder;
+import uatf.dss.authservice.application.port.in.AdminAuditCursor;
 import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.AdminAuditSortField;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.in.ListAdminAuditUseCase;
+import uatf.dss.authservice.application.port.in.ScrollAdminAuditUseCase;
 import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.domain.exception.validation.ValidationException;
 import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
@@ -25,6 +29,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -39,6 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = AdminAuditController.class)
+@EnableConfigurationProperties(AuditProperties.class)
 @TestPropertySource(properties = "app.export.max-rows=3")
 class AdminAuditControllerTest extends BaseWebMvcTest {
 
@@ -46,6 +52,9 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
 
     @MockitoBean
     private ListAdminAuditUseCase useCase;
+
+    @MockitoBean
+    private ScrollAdminAuditUseCase scrollUseCase;
 
     @MockitoBean
     private AdminAuditRecorder auditRecorder;
@@ -109,13 +118,70 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
 
     @Test
     void rejectsInvalidParameters() throws Exception {
-        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "500"))
-                .andExpect(status().isBadRequest());
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("targetType", "PLANET"))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("from", "ayer"))
                 .andExpect(status().isBadRequest());
         verify(useCase, never()).execute(any());
+    }
+
+    @Test
+    void acceptsAnySizeUpToTheConfiguredMaximum() throws Exception {
+        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 500, 0, 0));
+
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "500")).andExpect(status().isOk());
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "37")).andExpect(status().isOk());
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "1")).andExpect(status().isOk());
+
+        verify(useCase).execute(new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of(), 0, 500));
+        verify(useCase).execute(new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of(), 0, 37));
+    }
+
+    @Test
+    void rejectsSizesOutOfRangeWithAClearSpanishProblemDetail() throws Exception {
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "501"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("El tamaño de página debe estar entre 1 y 500."));
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("El tamaño de página debe estar entre 1 y 500."));
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "-5"))
+                .andExpect(status().isBadRequest());
+        verify(useCase, never()).execute(any());
+    }
+
+    @Test
+    void rejectsNegativePagesWithAClearSpanishProblemDetail() throws Exception {
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("page", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("La página debe ser mayor o igual que 0."));
+        verify(useCase, never()).execute(any());
+    }
+
+    @Test
+    void rejectsMoreThanThreeSortsAndSortFieldsOutsideTheAllowlist() throws Exception {
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead()))
+                        .param("sort", "occurredAt,asc").param("sort", "actor,asc")
+                        .param("sort", "action,asc").param("sort", "outcome,asc"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("sort", "afterState,desc"))
+                .andExpect(status().isBadRequest());
+        verify(useCase, never()).execute(any());
+    }
+
+    @Test
+    void serializesTheAdminAuditPageShapeWithAZeroBasedPage() throws Exception {
+        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 2, 20, 45, 3));
+
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("page", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.page").value(2))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(45))
+                .andExpect(jsonPath("$.totalPages").value(3))
+                .andExpect(jsonPath("$.pageable").doesNotExist())
+                .andExpect(jsonPath("$.number").doesNotExist());
     }
 
     @Test
@@ -182,7 +248,8 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                 Instant.parse("2026-11-20T10:00:00Z"), new AuditActor("kc-1", "ana.admin", "203.0.113.9"),
                 "USER_CREATED", AuditTargetType.USER, "u-1", null, Map.of("password", "x"), AuditOutcome.SUCCESS, null,
                 Instant.parse("2026-11-20T10:00:00Z"));
-        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(entry), 0, 1, 1, 1));
+        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 1, 1, 1));
+        when(scrollUseCase.execute(any(), any(), anyInt())).thenReturn(List.of(entry));
         var sort = List.of(new SortOrder<>(AdminAuditSortField.ACTOR, true));
 
         var started = mockMvc.perform(get(PATH + "/export").with(exporter())
@@ -201,10 +268,11 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                         + "2026-11-20T10:00:00Z,ana.admin,USER_CREATED,USER,u-1,SUCCESS\r\n"));
 
         Instant from = Instant.parse("2026-11-01T00:00:00Z");
-        verify(useCase).execute(new ListAdminAuditQuery("ana.admin", null, "ana", List.of(AuditTargetType.USER), null,
-                AuditOutcome.SUCCESS, from, null, sort, 0, 1));
-        verify(useCase).execute(new ListAdminAuditQuery("ana.admin", null, "ana", List.of(AuditTargetType.USER), null,
-                AuditOutcome.SUCCESS, from, null, sort, 0, 100));
+        var filters = new ListAdminAuditQuery("ana.admin", null, "ana", List.of(AuditTargetType.USER), null,
+                AuditOutcome.SUCCESS, from, null, sort, 0, 1);
+        verify(useCase).execute(filters);
+        // The export scans by keyset (no page/offset): first batch from the start, same filters and order.
+        verify(scrollUseCase).execute(filters, null, 100);
         var operation = forClass(AdminAuditRecorder.Operation.class);
         verify(auditRecorder).begin(operation.capture());
         verify(auditRecorder, never()).recordLocal(any(), any(), any());
@@ -214,6 +282,29 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
         assertThat(operation.getValue().action()).isEqualTo("AUDIT_EXPORTED");
         assertThat(operation.getValue().before().get().get("filters").toString())
                 .contains("actor=ana.admin", "q=ana", "targetType=[USER]", "outcome=SUCCESS", "sort=actor,asc");
+    }
+
+    @Test
+    void exportContinuesFromTheLastRowOfEachFullBatchUntilAShortBatch() throws Exception {
+        var audit = mock(AdminAuditRecorder.PendingAudit.class);
+        when(auditRecorder.begin(any())).thenReturn(audit);
+        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 1, 1, 1));
+        Instant base = Instant.parse("2026-11-20T10:00:00Z");
+        List<AdminAuditEntry> full = new java.util.ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            full.add(new AdminAuditEntry(UUID.randomUUID(), base.minusSeconds(i), new AuditActor("kc-1", "ana.admin", null),
+                    "USER_CREATED", AuditTargetType.USER, "u-" + i, null, null, AuditOutcome.SUCCESS, null, base));
+        }
+        var firstCursor = AdminAuditCursor.after(full.getLast(), List.of(new SortOrder<>(AdminAuditSortField.OCCURRED_AT, false)));
+        when(scrollUseCase.execute(any(), org.mockito.ArgumentMatchers.isNull(), anyInt())).thenReturn(full);
+        when(scrollUseCase.execute(any(), org.mockito.ArgumentMatchers.eq(firstCursor), anyInt())).thenReturn(List.of());
+
+        var started = mockMvc.perform(get(PATH + "/export").with(exporter())).andExpect(request().asyncStarted()).andReturn();
+        mockMvc.perform(asyncDispatch(started)).andExpect(status().isOk());
+
+        verify(scrollUseCase, org.mockito.Mockito.times(2)).execute(any(), any(), anyInt());
+        verify(scrollUseCase).execute(any(), org.mockito.ArgumentMatchers.eq(firstCursor), org.mockito.ArgumentMatchers.eq(100));
+        verify(audit).succeeded(java.util.Map.of("rows", 100L));
     }
 
     @Test

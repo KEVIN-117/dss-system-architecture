@@ -105,6 +105,9 @@ export function DataTable<T>({
   search = {},
   quickFilters = [],
   pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
+  pageSizeMode = 'options',
+  maxPageSize,
+  pageSizeAdjusted,
   showColumnFilters = true,
   exportCsv,
   emptyMessage = 'No hay registros para mostrar',
@@ -480,6 +483,9 @@ export function DataTable<T>({
           total={filteredCount}
           unfilteredTotal={unfilteredCount}
           pageSizeOptions={sizes}
+          pageSizeMode={pageSizeMode}
+          maxPageSize={maxPageSize}
+          pageSizeAdjusted={pageSizeAdjusted}
           disabled={loading}
           onPageChange={(next) => update({ pageIndex: next }, false)}
           onPageSizeChange={(size) => update({ pageSize: size })}
