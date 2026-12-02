@@ -36,10 +36,15 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          cache-dependency-path: keycloak-webhook/pom.xml
+          cache-dependency-path: |
+            keycloak-webhook/pom.xml
+            keycloak-webhook/.mvn/wrapper/maven-wrapper.properties
 
+      # Pinned Maven Wrapper (same version as auth-service): the runner's system Maven changes with the image
+      # and its default plugin versions may not be resolvable (ubuntu-26.04 asked for maven-resources-plugin 3.4.0).
       - name: Test and package Keycloak provider
-        run: mvn --batch-mode --no-transfer-progress -f keycloak-webhook/pom.xml verify
+        working-directory: keycloak-webhook
+        run: bash ./mvnw --batch-mode --no-transfer-progress verify
 
       - name: Stage tested provider in image context
         run: cp keycloak-webhook/target/uatf-keycloak-webhook.jar infra/keycloak/providers/uatf-keycloak-webhook.jar
