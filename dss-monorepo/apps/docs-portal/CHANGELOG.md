@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.16.0...docs-portal-v1.17.0) (2026-12-02)
+
+
+### Features
+
+* **dw-control:** refresco automático de la caché OLAP tras cada publicación (LM-008) ([#599](https://github.com/KEVIN-117/dss-system-architecture/issues/599)) ([c3b6176](https://github.com/KEVIN-117/dss-system-architecture/commit/c3b617670b63a9800f8524baa9aaa1824ca50d4f))
+
 ## [1.16.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.15.0...docs-portal-v1.16.0) (2026-12-01)
 
 
