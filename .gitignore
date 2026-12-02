@@ -243,15 +243,18 @@ yarn-error.log*
 *.sublime-project
 
 # Herramientas de IA y asistentes
-.claude/worktrees/
-**/.claude/worktrees/
-.claude/settings.local.json
+# Claude Code: se versiona la configuración compartida del proyecto...
+/.claude/*
+!/.claude/agents/
+!/.claude/skills/
+!/.claude/hooks/
+!/.claude/commands/
+!/.claude/settings.json
+# ...y nunca lo local o propio de cada máquina
 **/.claude/settings.local.json
-# Preview servers: absolute, per-machine paths
-.claude/launch.json
+**/.claude/worktrees/
+# Preview servers: rutas absolutas, por máquina
 **/.claude/launch.json
-# Local Claude config at the repo root (agents, settings): not versioned
-/.claude/
 .gemini/
 **/.gemini/
 .cursor/
@@ -341,6 +344,13 @@ core.*
 
 .agents/
 **/.agents/
+# Skill de FastAPI de prediction-service: la usa el enlace prediction-service/.claude/skills/fastapi
+# (versión fijada en prediction-service/skills-lock.json). El resto de .agents/ sigue ignorado.
+!prediction-service/.agents/
+prediction-service/.agents/*
+!prediction-service/.agents/skills/
+prediction-service/.agents/skills/*
+!prediction-service/.agents/skills/fastapi/
 .impeccable/
 **/.impeccable/
 
@@ -355,4 +365,12 @@ scratch_chat_content.json
 # graphify: generated knowledge graph and caches.
 # Regenerate locally with `graphify update .`; it stores per-machine paths.
 # ------------------------------------------
-graphify-out/
+# graphify: solo se versiona el grafo actual (lista blanca). Todo lo demás es local:
+# cache/, manifest.json (basado en mtime), cost.json, .graphify_python y los archivos de
+# detección (rutas de cada máquina), memory/ (consultas) y las copias por fecha (AAAA-MM-DD/).
+graphify-out/*
+!graphify-out/graph.json
+!graphify-out/GRAPH_REPORT.md
+!graphify-out/graph.html
+!graphify-out/.graphify_labels.json
+!graphify-out/.graphify_root
