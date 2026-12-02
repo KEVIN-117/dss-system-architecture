@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/KEVIN-117/dss-system-architecture/compare/dw-control-service-v1.8.0...dw-control-service-v1.9.0) (2026-12-02)
+
+
+### Features
+
+* **dw-control:** refresco automático de la caché OLAP tras cada publicación (LM-008) ([#599](https://github.com/KEVIN-117/dss-system-architecture/issues/599)) ([c3b6176](https://github.com/KEVIN-117/dss-system-architecture/commit/c3b617670b63a9800f8524baa9aaa1824ca50d4f))
+
 ## [1.8.0](https://github.com/KEVIN-117/dss-system-architecture/compare/dw-control-service-v1.7.0...dw-control-service-v1.8.0) (2026-12-01)
 
 
