@@ -16,6 +16,7 @@ vi.mock('../data-access/iam-audit', async (importOriginal) => ({
   ...api,
 }));
 
+import * as navigation from 'next/navigation';
 import { AUDIT_ACTIONS, auditDiff, auditExportUrl, type AuditEntry } from '../data-access/iam-audit';
 import { AdminAuditPage } from './AdminAuditPage';
 
@@ -99,7 +100,54 @@ describe('auditExportUrl', () => {
   });
 });
 
+/** The in-memory router of the `next/navigation` mock above. */
+const router = navigation as unknown as {
+  useRouter: () => { replace: (url: string) => void };
+  currentQuery: () => string;
+};
+
 describe('AdminAuditPage', () => {
+  it('takes any page size the user types and keeps it in the URL', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    const size = screen.getByLabelText('Filas por página');
+    expect(size.tagName).toBe('INPUT');
+    fireEvent.change(size, { target: { value: '37' } });
+    fireEvent.keyDown(size, { key: 'Enter' });
+
+    await waitFor(() => expect(api.listAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ size: 37 }), expect.any(AbortSignal)));
+    expect(lastQuery().get('size')).toBe('37');
+    expect(router.currentQuery()).toContain('size=37');
+  });
+
+  it('adjusts an oversized size typed in the control and never sends it', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    const size = screen.getByLabelText('Filas por página');
+    fireEvent.change(size, { target: { value: '1000' } });
+    fireEvent.blur(size);
+
+    await waitFor(() => expect(lastQuery().get('size')).toBe('500'));
+    expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy();
+    for (const [query] of api.listAudit.mock.calls as [{ size: number }][]) {
+      expect(query.size).toBeLessThanOrEqual(500);
+    }
+  });
+
+  it('adjusts /audit?size=99999 to 500 with the notice and rewrites the URL', async () => {
+    router.useRouter().replace('/audit?size=99999');
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    await waitFor(() => expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy());
+    expect(api.listAudit).not.toHaveBeenCalledWith(expect.objectContaining({ size: 99999 }), expect.anything());
+    expect(lastQuery().get('size')).toBe('500');
+    expect(router.currentQuery()).toContain('size=500');
+  });
+
   it('lists entries with readable labels from the page the server returned', async () => {
     render(<AdminAuditPage />);
     const table = await screen.findByRole('table', { name: 'Registros de auditoría' });

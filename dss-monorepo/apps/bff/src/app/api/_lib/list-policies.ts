@@ -31,7 +31,7 @@ export const USERS_LIST_POLICY: BffListPolicy = {
 /** GET /api/admin/iam/audit (auth-service: sort allowlist occurredAt, actor, action, outcome; ties by id DESC). */
 export const AUDIT_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
-  maxSize: 100,
+  maxSize: 500,
   sortable: ['occurredAt', 'actor', 'action', 'outcome'],
   defaultSort: [{ field: 'occurredAt', direction: 'desc' }],
   search: { maxLength: 120 },

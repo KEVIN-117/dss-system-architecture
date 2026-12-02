@@ -135,6 +135,55 @@ class AdminExportIntegrationTest {
         assertThat(auditRows("AUDIT_EXPORTED", AuditOutcome.SUCCESS)).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("Audit export with an explicit sort and several target types returns the listed rows")
+    void auditExportWithSortAndTargetTypesMatchesTheList() throws Exception {
+        Instant base = Instant.parse("2026-11-10T00:00:00Z");
+        for (int i = 0; i < 4; i++) {
+            auditRepository.appendIndependently(entry("USER_CREATED", AuditTargetType.USER, "u-" + i, base.plusSeconds(i)));
+        }
+
+        AdminAuditPage listed = auditRepository.search(new ListAdminAuditQuery(null, null, null,
+                List.of(AuditTargetType.ROLE, AuditTargetType.USER), null, null, null, null,
+                List.of(new uatf.dss.authservice.application.port.in.SortOrder<>(
+                        uatf.dss.authservice.application.port.in.AdminAuditSortField.ACTION, true)), 0, 50));
+        String csv = export("/admin/iam/audit/export", "iam:audit:export", "targetType", "USER", "targetType", "ROLE",
+                "sort", "action,asc");
+
+        // Header + this export's own PENDING row + the four rows, ordered by action then id DESC.
+        List<String> lines = csv.substring(1).lines().toList();
+        List<String[]> rows = lines.subList(1, lines.size()).stream()
+                .filter(line -> !(line.contains(",AUDIT_EXPORTED,") && line.endsWith(",PENDING")))
+                .map(line -> line.split(","))
+                .toList();
+        assertThat(lines).hasSize(2 + listed.content().size());
+        assertThat(rows).hasSize(listed.content().size());
+        for (int i = 0; i < rows.size(); i++) {
+            AdminAuditEntry expected = listed.content().get(i);
+            String[] row = rows.get(i);
+            assertThat(row[0]).isEqualTo(expected.occurredAt().toString());
+            assertThat(row[1]).isEqualTo(expected.actor().username());
+            assertThat(row[2]).isEqualTo(expected.action());
+            assertThat(row[3]).isEqualTo(expected.targetType().name());
+            assertThat(row[4]).isEqualTo(expected.targetId());
+            assertThat(row[5]).isEqualTo(expected.outcome().name());
+        }
+    }
+
+    @Test
+    @DisplayName("Audit export over the cap answers 422 and records a FAILURE")
+    void auditExportOverTheCapIsRejected() throws Exception {
+        Instant base = Instant.parse("2026-11-10T00:00:00Z");
+        for (int i = 0; i < 6; i++) {
+            auditRepository.appendIndependently(entry("USER_CREATED", AuditTargetType.USER, "u-" + i, base.plusSeconds(i)));
+        }
+
+        mockMvc.perform(get("/admin/iam/audit/export").with(withPermission("iam:audit:export")))
+                .andExpect(status().isUnprocessableEntity());
+
+        assertThat(auditRows("AUDIT_EXPORTED", AuditOutcome.FAILURE)).isEqualTo(1);
+    }
+
     private static AdminAuditEntry entry(String action, AuditTargetType type, String targetId, Instant at) {
         return new AdminAuditEntry(UUID.randomUUID(), at, new AuditActor("kc-luis", "luis.sec", "198.51.100.4"), action,
                 type, targetId, null, Map.of(), AuditOutcome.SUCCESS, null, at);

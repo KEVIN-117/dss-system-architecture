@@ -99,7 +99,7 @@ Otros hallazgos fuera del CLAUDE.md:
 ## 5. APIs y artefactos propios de Boot 4 en uso
 
 - Starters modulares: `spring-boot-starter-webmvc` (no `-web`), `spring-boot-starter-restclient` y `spring-boot-starter-security-oauth2-*`, cada uno con su `*-test`.
-- Jackson 3: `tools.jackson.databind.json.JsonMapper` inyectado (`ApiProblemWriter`, `AdminAuditLogJdbcAdapter`) y `tools.jackson.databind.ObjectMapper` en el consumer de Rabbit.
+- Jackson 3: `tools.jackson.databind.json.JsonMapper` inyectado (`ApiProblemWriter`, `AdminAuditLogPersistenceAdapter`) y `tools.jackson.databind.ObjectMapper` en el consumer de Rabbit.
 - `@MockitoBean` (no `@MockBean`).
 - `JdkClientHttpRequestFactory` + `RestClient.Builder` autoconfigurado, usando `builder.clone()` por cliente.
 - Logging estructurado nativo (`logging.structured.format.console`).

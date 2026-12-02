@@ -13,6 +13,8 @@ export interface TableUrlStateOptions {
   prefix?: string;
   /** Values equal to these never reach the URL (e.g. the page's default sort). */
   defaults?: Partial<DataTableUrlState>;
+  /** For tables in `free` page-size mode: a bigger `size` in the URL is clamped and rewritten. Default: no clamping. */
+  maxPageSize?: number;
 }
 
 /**
@@ -27,8 +29,10 @@ export function useTableUrlState(options: TableUrlStateOptions = {}): {
   onStateChange: (state: DataTableState) => void;
   /** The same defaults, so the table knows which sort is "no sort". */
   defaultState: Partial<DataTableUrlState> | undefined;
+  /** Set when the URL's `size` was out of range and adjusted; the table shows a notice. */
+  pageSizeAdjusted: 'min' | 'max' | null;
 } {
-  const { prefix, defaults } = options;
+  const { prefix, defaults, maxPageSize } = options;
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? '';
@@ -43,6 +47,6 @@ export function useTableUrlState(options: TableUrlStateOptions = {}): {
     [router, pathname],
   );
 
-  const { state, onStateChange } = useDataTableUrlState({ read, write, prefix, defaults });
-  return { state, onStateChange, defaultState: defaults };
+  const { state, onStateChange, pageSizeAdjusted } = useDataTableUrlState({ read, write, prefix, defaults, maxPageSize });
+  return { state, onStateChange, defaultState: defaults, pageSizeAdjusted };
 }

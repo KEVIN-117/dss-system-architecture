@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   DataTable,
+  MAX_PAGE_SIZE,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -68,7 +69,7 @@ export function AdminAuditPage() {
   const canExport = useHasPermission('iam:audit:export');
   const [exportError, setExportError] = React.useState<string | null>(null);
 
-  const tableUrlState = useTableUrlState({ defaults: AUDIT_DEFAULTS });
+  const tableUrlState = useTableUrlState({ defaults: AUDIT_DEFAULTS, maxPageSize: MAX_PAGE_SIZE });
   const { rows, totalRows, loading, error, retry } = useServerTable<AuditEntry>({
     state: tableUrlState.state,
     fetcher: listAudit,
@@ -178,6 +179,7 @@ export function AdminAuditPage() {
       <DataTable<AuditEntry>
         {...tableUrlState}
         mode="server"
+        pageSizeMode="free"
         caption="Registros de auditoría"
         columns={columns}
         data={rows}

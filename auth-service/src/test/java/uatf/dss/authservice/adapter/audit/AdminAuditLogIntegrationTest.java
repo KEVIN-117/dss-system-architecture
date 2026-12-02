@@ -11,6 +11,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import uatf.dss.authservice.TestcontainersConfiguration;
+import uatf.dss.authservice.application.port.in.AdminAuditCursor;
 import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.AdminAuditSortField;
 import uatf.dss.authservice.application.port.in.SortOrder;
@@ -30,6 +31,9 @@ import uatf.dss.authservice.domain.model.audit.AuditPayloadSanitizer;
 import uatf.dss.authservice.domain.model.audit.AuditTargetType;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -292,5 +296,151 @@ class AdminAuditLogIntegrationTest {
         assertThat(row.actor()).isEqualTo(ANA);
         assertThat(row.before()).containsEntry("academicContexts", List.of());
         assertThat(row.after()).containsEntry("academicContexts", List.of());
+    }
+
+    private static final AuditActor SYSTEM_ROW = new AuditActor(null, null, null);
+
+    @Test
+    @DisplayName("Rows tied on occurred_at page in id DESC order: every row exactly once, none repeated")
+    void pagesTiedRowsWithoutDuplicates() {
+        Instant tie = Instant.parse("2026-11-10T00:00:00Z");
+        for (int i = 0; i < 7; i++) {
+            repository.appendIndependently(entry(ANA, "USER_CREATED", AuditTargetType.USER, "u-" + i, tie, AuditOutcome.SUCCESS, null));
+        }
+
+        List<AdminAuditEntry> all = new ArrayList<>();
+        for (int page = 0; page < 3; page++) {
+            AdminAuditPage result = repository.search(all(page, 3));
+            assertThat(result.totalElements()).isEqualTo(7);
+            assertThat(result.totalPages()).isEqualTo(3);
+            all.addAll(result.content());
+        }
+
+        assertThat(all).hasSize(7);
+        assertThat(all).extracting(e -> e.id().toString()).doesNotHaveDuplicates()
+                .isSortedAccordingTo(Comparator.reverseOrder());
+    }
+
+    @Test
+    @DisplayName("NULL actors go last in ASC and first in DESC, like PostgreSQL does by default")
+    void ordersNullActorsLikePostgreSql() {
+        Instant base = Instant.parse("2026-11-10T00:00:00Z");
+        repository.appendIndependently(entry(LUIS, "USER_CREATED", AuditTargetType.USER, "luis", base, AuditOutcome.SUCCESS, null));
+        repository.appendIndependently(entry(SYSTEM_ROW, "USER_CREATED", AuditTargetType.USER, "nadie", base.plusSeconds(1), AuditOutcome.SUCCESS, null));
+        repository.appendIndependently(entry(ANA, "USER_CREATED", AuditTargetType.USER, "ana", base.plusSeconds(2), AuditOutcome.SUCCESS, null));
+
+        assertThat(ordered(AdminAuditSortField.ACTOR, true)).extracting(AdminAuditEntry::targetId)
+                .containsExactly("ana", "luis", "nadie");
+        assertThat(ordered(AdminAuditSortField.ACTOR, false)).extracting(AdminAuditEntry::targetId)
+                .containsExactly("nadie", "luis", "ana");
+    }
+
+    @Test
+    @DisplayName("q treats ! literally and combines every filter at once")
+    void searchesBangLiterallyAndCombinesAllFilters() {
+        Instant base = Instant.parse("2026-11-10T00:00:00Z");
+        repository.appendIndependently(entry(ANA, "USER_CREATED", AuditTargetType.USER, "hola!mundo", base, AuditOutcome.SUCCESS, null));
+        repository.appendIndependently(entry(ANA, "USER_CREATED", AuditTargetType.USER, "holamundo", base.plusSeconds(60), AuditOutcome.SUCCESS, null));
+
+        assertThat(searchText("a!m")).extracting(AdminAuditEntry::targetId).containsExactly("hola!mundo");
+        assertThat(searchText("!")).extracting(AdminAuditEntry::targetId).containsExactly("hola!mundo");
+        assertThat(repository.search(new ListAdminAuditQuery("kc-ana", "USER_CREATED", "HOLA", List.of(AuditTargetType.USER),
+                "holamundo", AuditOutcome.SUCCESS, base, base.plusSeconds(3600), List.of(), 0, 10)).content())
+                .extracting(AdminAuditEntry::targetId).containsExactly("holamundo");
+    }
+
+    private void seedForScroll() {
+        Instant tie = Instant.parse("2026-11-10T00:00:00Z");
+        AuditActor[] actors = {ANA, LUIS, SYSTEM_ROW, ANA, SYSTEM_ROW, LUIS, ANA};
+        String[] actions = {"ROLE_CREATED", "USER_CREATED", "USER_CREATED", "CLIENT_CREATED", "ROLE_CREATED", "USER_UPDATED", "USER_CREATED"};
+        for (int i = 0; i < actors.length; i++) {
+            // Two timestamps shared by several rows, so every key ties.
+            Instant at = i % 2 == 0 ? tie : tie.plusSeconds(60);
+            // ANA has SUCCESS (0, 6) and FAILURE (3) rows, so actor and outcome filters both discriminate.
+            AuditOutcome outcome = i == 3 || i == 4 ? AuditOutcome.FAILURE : AuditOutcome.SUCCESS;
+            repository.appendIndependently(entry(actors[i], actions[i], AuditTargetType.USER, "seed-" + i, at, outcome, null));
+        }
+    }
+
+    private List<AdminAuditEntry> scrollAll(ListAdminAuditQuery filters, int batch, Runnable afterFirstBatch) {
+        List<AdminAuditEntry> rows = new ArrayList<>();
+        AdminAuditCursor cursor = null;
+        boolean first = true;
+        while (true) {
+            List<AdminAuditEntry> chunk = repository.scroll(filters, cursor, batch);
+            rows.addAll(chunk);
+            if (chunk.size() < batch) break;
+            cursor = AdminAuditCursor.after(chunk.getLast(), filters.effectiveSort());
+            if (first) {
+                afterFirstBatch.run();
+                first = false;
+            }
+        }
+        return rows;
+    }
+
+    private static List<ListAdminAuditQuery> sortVariants() {
+        List<List<SortOrder<AdminAuditSortField>>> sorts = List.of(
+                List.of(),
+                List.of(new SortOrder<>(AdminAuditSortField.ACTOR, true)),
+                List.of(new SortOrder<>(AdminAuditSortField.ACTOR, false)),
+                List.of(new SortOrder<>(AdminAuditSortField.ACTION, true), new SortOrder<>(AdminAuditSortField.ACTOR, false)),
+                List.of(new SortOrder<>(AdminAuditSortField.OUTCOME, false), new SortOrder<>(AdminAuditSortField.OCCURRED_AT, true),
+                        new SortOrder<>(AdminAuditSortField.ACTOR, true)));
+        return sorts.stream().map(sort -> new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null,
+                sort, 0, 1)).toList();
+    }
+
+    @Test
+    @DisplayName("scroll in batches of 2 yields exactly the listing order, for every sort, NULL actors included")
+    void scrollMatchesTheListingOrder() {
+        seedForScroll();
+        for (ListAdminAuditQuery filters : sortVariants()) {
+            List<AdminAuditEntry> listed = repository.search(new ListAdminAuditQuery(null, null, null, List.of(), null,
+                    null, null, null, filters.sort(), 0, 50)).content();
+
+            assertThat(scrollAll(filters, 2, () -> { })).as("sort %s", filters.sort())
+                    .extracting(AdminAuditEntry::id).containsExactlyElementsOf(listed.stream().map(AdminAuditEntry::id).toList());
+        }
+    }
+
+    @Test
+    @DisplayName("scroll respects the filters")
+    void scrollAppliesFilters() {
+        seedForScroll();
+        ListAdminAuditQuery filters = new ListAdminAuditQuery("ana.admin", null, null, List.of(), null, AuditOutcome.SUCCESS,
+                null, null, List.of(), 0, 1);
+
+        List<AdminAuditEntry> listed = repository.search(new ListAdminAuditQuery("ana.admin", null, null, List.of(), null,
+                AuditOutcome.SUCCESS, null, null, List.of(), 0, 50)).content();
+
+        assertThat(listed).extracting(AdminAuditEntry::targetId).containsExactlyInAnyOrder("seed-0", "seed-6");
+        assertThat(scrollAll(filters, 1, () -> { })).extracting(AdminAuditEntry::id)
+                .containsExactlyElementsOf(listed.stream().map(AdminAuditEntry::id).toList());
+    }
+
+    @Test
+    @DisplayName("Rows inserted between batches, newer or older than the cursor, never repeat or hide an original row")
+    void scrollIsStableWhileRowsAreInserted() {
+        for (ListAdminAuditQuery filters : sortVariants()) {
+            cleanUp();
+            seedForScroll();
+            Set<UUID> original = new HashSet<>(repository.search(new ListAdminAuditQuery(null, null, null, List.of(), null,
+                    null, null, null, List.of(), 0, 50)).content().stream().map(AdminAuditEntry::id).toList());
+
+            List<AdminAuditEntry> scanned = scrollAll(filters, 2, () -> {
+                Instant newest = Instant.parse("2026-12-01T00:00:00Z");
+                Instant oldest = Instant.parse("2026-01-01T00:00:00Z");
+                repository.appendIndependently(entry(ANA, "USER_CREATED", AuditTargetType.USER, "new-1", newest, AuditOutcome.SUCCESS, null));
+                repository.appendIndependently(entry(SYSTEM_ROW, "AAA_FIRST", AuditTargetType.USER, "new-2", newest, AuditOutcome.FAILURE, null));
+                repository.appendIndependently(entry(ANA, "ZZZ_LAST", AuditTargetType.USER, "old-1", oldest, AuditOutcome.PENDING, null));
+                repository.appendIndependently(entry(new AuditActor("kc-aaa", "aaa", null), "USER_CREATED", AuditTargetType.USER, "old-2", oldest, AuditOutcome.SUCCESS, null));
+                repository.appendIndependently(entry(SYSTEM_ROW, "USER_CREATED", AuditTargetType.USER, "old-3", oldest, AuditOutcome.SUCCESS, null));
+            });
+
+            List<UUID> ids = scanned.stream().map(AdminAuditEntry::id).toList();
+            assertThat(ids).as("sort %s: no repeated ids", filters.sort()).doesNotHaveDuplicates();
+            assertThat(ids).as("sort %s: every original row", filters.sort()).containsAll(original);
+        }
     }
 }

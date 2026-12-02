@@ -30,4 +30,9 @@ public record ListAdminAuditQuery(
         targetTypes = targetTypes == null ? List.of() : List.copyOf(targetTypes);
         sort = sort == null ? List.of() : List.copyOf(sort);
     }
+
+    /** The requested order, or occurrence time descending when none was requested. The id tie-break is implicit. */
+    public List<SortOrder<AdminAuditSortField>> effectiveSort() {
+        return sort.isEmpty() ? List.of(new SortOrder<>(AdminAuditSortField.OCCURRED_AT, false)) : sort;
+    }
 }

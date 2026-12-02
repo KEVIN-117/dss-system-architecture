@@ -1,8 +1,11 @@
 package uatf.dss.authservice.application.port.out;
 
+import uatf.dss.authservice.application.port.in.AdminAuditCursor;
 import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
+
+import java.util.List;
 
 /**
  * Stores the administrative audit log. The two write modes make the audit trail survive failures:
@@ -23,4 +26,10 @@ public interface AdminAuditLogRepository {
     void completeIndependently(AdminAuditEntry entry);
 
     AdminAuditPage search(ListAdminAuditQuery query);
+
+    /**
+     * Keyset scan: up to {@code limit} entries after {@code after} (the start when {@code null}), with the filters
+     * and order of {@code filters}; its page and size are ignored.
+     */
+    List<AdminAuditEntry> scroll(ListAdminAuditQuery filters, AdminAuditCursor after, int limit);
 }

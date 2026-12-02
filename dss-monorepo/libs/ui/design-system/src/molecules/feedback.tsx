@@ -10,8 +10,15 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Button } from '../atoms/button';
+import { Input } from '../atoms/input';
 import { Select } from '../atoms/select';
 import { Skeleton } from '../atoms/skeleton';
+import {
+  MAX_PAGE_SIZE,
+  clampPageSize,
+  pageSizeNotice,
+  type PageSizeAdjustment,
+} from '../organisms/data-table/state';
 
 /* -------------------------------------------------------------------------- */
 /* StatusBanner                                                               */
@@ -168,6 +175,15 @@ export interface PaginationBarProps extends React.HTMLAttributes<HTMLElement> {
   /** Shows the "Filas por página" select. Needs `onPageSizeChange`. */
   pageSizeOptions?: number[];
   onPageSizeChange?: (pageSize: number) => void;
+  /**
+   * `'options'` (default) draws the `pageSizeOptions` select. `'free'` draws a numeric input that takes any size
+   * from 1 to `maxPageSize`, confirmed with Enter or on blur; it only needs `onPageSizeChange`.
+   */
+  pageSizeMode?: 'options' | 'free';
+  /** Largest size the `'free'` input accepts. Default `MAX_PAGE_SIZE`. */
+  maxPageSize?: number;
+  /** An adjustment made outside the bar (e.g. a `size` in the URL), announced like the ones made by typing. */
+  pageSizeAdjusted?: PageSizeAdjustment | null;
   /** Rows before filtering; adds "(filtrado de N)" when larger than `total`. */
   unfilteredTotal?: number;
 }
@@ -187,6 +203,74 @@ export function getPageItems(page: number, pageCount: number): PaginationItem[] 
   return items;
 }
 
+interface PageSizeInputProps {
+  id: string;
+  value: number;
+  max: number;
+  disabled: boolean;
+  adjusted: PageSizeAdjustment | null;
+  onCommit: (pageSize: number) => void;
+}
+
+/** Free page size: commits on Enter or blur, clamps to `1..max` with a notice, restores the last value on junk. */
+function PageSizeInput({ id, value, max, disabled, adjusted, onCommit }: PageSizeInputProps) {
+  const [draft, setDraft] = React.useState(String(value));
+  const [notice, setNotice] = React.useState<PageSizeAdjustment | null | undefined>(undefined);
+  const committed = React.useRef(value);
+  const noticeId = React.useId();
+
+  React.useEffect(() => {
+    committed.current = value;
+    setDraft(String(value));
+  }, [value]);
+
+  const commit = () => {
+    const text = draft.trim();
+    if (!/^\d+$/.test(text)) {
+      setDraft(String(committed.current));
+      return;
+    }
+    // Already committed (e.g. blur right after Enter): keep the notice of that commit.
+    if (text === String(committed.current)) return;
+    const { value: next, adjusted: moved } = clampPageSize(Number(text), max);
+    setNotice(moved);
+    setDraft(String(next));
+    if (next !== committed.current) {
+      committed.current = next;
+      onCommit(next);
+    }
+  };
+
+  const shown = notice === undefined ? adjusted : notice;
+  return (
+    <>
+      <Input
+        id={id}
+        size="lg"
+        className="w-20 tabular-nums"
+        inputMode="numeric"
+        autoComplete="off"
+        value={draft}
+        disabled={disabled}
+        aria-describedby={shown ? noticeId : undefined}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+          }
+        }}
+      />
+      {shown ? (
+        <span id={noticeId} role="status" className="text-warning">
+          {pageSizeNotice(shown, max)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 export function PaginationBar({
   page,
   pageSize,
@@ -197,6 +281,9 @@ export function PaginationBar({
   numbered = false,
   pageSizeOptions,
   onPageSizeChange,
+  pageSizeMode = 'options',
+  maxPageSize = MAX_PAGE_SIZE,
+  pageSizeAdjusted = null,
   unfilteredTotal,
   className,
   ...props
@@ -208,6 +295,7 @@ export function PaginationBar({
   const pageCount = total == null ? 0 : Math.max(1, Math.ceil(total / pageSize));
   const sizeId = React.useId();
   const showNumbers = numbered && total != null;
+  const freeSize = pageSizeMode === 'free' && Boolean(onPageSizeChange);
   const showSize = pageSizeOptions && pageSizeOptions.length > 0 && onPageSizeChange;
   const filteredFrom =
     total != null && unfilteredTotal != null && unfilteredTotal > total
@@ -304,7 +392,19 @@ export function PaginationBar({
             </Button>
           </>
         )}
-        {showSize ? (
+        {freeSize && onPageSizeChange ? (
+          <div className="flex items-center gap-2">
+            <label htmlFor={sizeId}>Filas por página</label>
+            <PageSizeInput
+              id={sizeId}
+              value={pageSize}
+              max={maxPageSize}
+              disabled={disabled}
+              adjusted={pageSizeAdjusted}
+              onCommit={onPageSizeChange}
+            />
+          </div>
+        ) : showSize ? (
           <div className="flex items-center gap-2">
             <label htmlFor={sizeId}>Filas por página</label>
             <Select

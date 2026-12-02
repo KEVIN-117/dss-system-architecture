@@ -2,6 +2,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   parseDataTableUrlState,
+  parseDataTableUrlStateWithAdjustment,
   serializeDataTableUrlState,
   useDataTableUrlState,
   type DataTableUrlState,
@@ -73,9 +74,50 @@ describe('url state', () => {
   });
 });
 
+describe('url state: page size limits', () => {
+  it('keeps a size inside the range untouched', () => {
+    const parsed = parseDataTableUrlStateWithAdjustment(new URLSearchParams('size=37'));
+    expect(parsed.state.pageSize).toBe(37);
+    expect(parsed.pageSizeAdjusted).toBeNull();
+    expect(
+      parseDataTableUrlStateWithAdjustment(new URLSearchParams('size=500'), { maxPageSize: 500 }).pageSizeAdjusted,
+    ).toBeNull();
+  });
+
+  it('clamps a size above maxPageSize and reports it', () => {
+    const parsed = parseDataTableUrlStateWithAdjustment(new URLSearchParams('size=99999'), { maxPageSize: 500 });
+    expect(parsed.state.pageSize).toBe(500);
+    expect(parsed.pageSizeAdjusted).toBe('max');
+  });
+
+  it('does not clamp without maxPageSize', () => {
+    const parsed = parseDataTableUrlStateWithAdjustment(new URLSearchParams('size=99999'));
+    expect(parsed.state.pageSize).toBe(99999);
+    expect(parsed.pageSizeAdjusted).toBeNull();
+    expect(parseDataTableUrlState(new URLSearchParams('size=99999')).pageSize).toBe(99999);
+  });
+
+  it('ignores 0 and non numeric sizes, like before', () => {
+    for (const query of ['size=0', 'size=abc', 'size=-3']) {
+      const parsed = parseDataTableUrlStateWithAdjustment(new URLSearchParams(query));
+      expect(parsed.state.pageSize).toBe(20);
+      expect(parsed.pageSizeAdjusted).toBeNull();
+    }
+  });
+});
+
 describe('useDataTableUrlState', () => {
-  function Probe({ store, out }: { store: { search: string }; out: { current?: ReturnType<typeof useDataTableUrlState> } }) {
+  function Probe({
+    store,
+    out,
+    maxPageSize,
+  }: {
+    store: { search: string };
+    out: { current?: ReturnType<typeof useDataTableUrlState> };
+    maxPageSize?: number;
+  }) {
     out.current = useDataTableUrlState({
+      maxPageSize,
       read: () => new URLSearchParams(store.search),
       write: (p) => {
         store.search = p.toString();
@@ -97,5 +139,31 @@ describe('useDataTableUrlState', () => {
     rerender(<Probe store={store} out={out} />);
     expect(out.current?.state.globalFilter).toBe('hola');
     expect(out.current?.state.pageIndex).toBe(0);
+  });
+
+  it('leaves a big size alone when maxPageSize is not set', () => {
+    const store = { search: 'size=99999&sort=actor.desc' };
+    const out: { current?: ReturnType<typeof useDataTableUrlState> } = {};
+    render(<Probe store={store} out={out} />);
+
+    expect(out.current?.state.pageSize).toBe(99999);
+    expect(out.current?.pageSizeAdjusted).toBeNull();
+    expect(store.search).toBe('size=99999&sort=actor.desc');
+  });
+
+  it('rewrites a size above maxPageSize in the URL and keeps the notice until the next change', () => {
+    const store = { search: 'size=99999&sort=actor.desc' };
+    const out: { current?: ReturnType<typeof useDataTableUrlState> } = {};
+    const { rerender } = render(<Probe store={store} out={out} maxPageSize={500} />);
+
+    expect(out.current?.state.pageSize).toBe(500);
+    expect(store.search).toBe('size=500&sort=actor.desc');
+    rerender(<Probe store={store} out={out} maxPageSize={500} />);
+    expect(out.current?.state.pageSize).toBe(500);
+    expect(out.current?.pageSizeAdjusted).toBe('max');
+
+    act(() => out.current?.onStateChange({ ...(out.current?.state as DataTableState), columnVisibility: {}, pageIndex: 1 }));
+    rerender(<Probe store={store} out={out} maxPageSize={500} />);
+    expect(out.current?.pageSizeAdjusted).toBeNull();
   });
 });

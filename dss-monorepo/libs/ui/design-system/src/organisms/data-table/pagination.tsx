@@ -1,4 +1,5 @@
 import { PaginationBar } from '../../molecules/feedback';
+import type { PageSizeAdjustment } from './state';
 
 interface Props {
   pageIndex: number;
@@ -7,6 +8,9 @@ interface Props {
   /** Rows before filtering (client mode). */
   unfilteredTotal?: number;
   pageSizeOptions: number[];
+  pageSizeMode?: 'options' | 'free';
+  maxPageSize?: number;
+  pageSizeAdjusted?: PageSizeAdjustment | null;
   disabled?: boolean;
   onPageChange: (pageIndex: number) => void;
   onPageSizeChange: (pageSize: number) => void;
@@ -18,6 +22,9 @@ export function DataTablePagination({
   total,
   unfilteredTotal,
   pageSizeOptions,
+  pageSizeMode,
+  maxPageSize,
+  pageSizeAdjusted,
   disabled,
   onPageChange,
   onPageSizeChange,
@@ -31,6 +38,9 @@ export function DataTablePagination({
       total={total}
       unfilteredTotal={unfilteredTotal}
       pageSizeOptions={pageSizeOptions}
+      pageSizeMode={pageSizeMode}
+      maxPageSize={maxPageSize}
+      pageSizeAdjusted={pageSizeAdjusted}
       onPageSizeChange={onPageSizeChange}
       onPageChange={onPageChange}
       disabled={disabled}

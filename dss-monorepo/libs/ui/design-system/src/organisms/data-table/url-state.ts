@@ -5,6 +5,7 @@ import type {
   DataTableState,
 } from './types';
 import { isDateRange, isFilterValueActive } from './filters';
+import { clampPageSize, type PageSizeAdjustment } from './state';
 
 export type DataTableUrlState = Pick<
   DataTableState,
@@ -19,6 +20,11 @@ export interface DataTableUrlStateOptions {
   /** Prepended to every key, so several tables can share one URL. */
   prefix?: string;
   defaults?: Partial<DataTableUrlState>;
+  /**
+   * Largest `size` the table accepts (tables in `free` page-size mode). A bigger value in the URL is clamped
+   * and rewritten. Without it the URL's `size` is taken as is.
+   */
+  maxPageSize?: number;
 }
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -59,10 +65,27 @@ export function parseDataTableUrlState(
   params: URLSearchParams,
   options: { prefix?: string; defaults?: Partial<DataTableUrlState> } = {},
 ): DataTableUrlState {
+  return parseDataTableUrlStateWithAdjustment(params, options).state;
+}
+
+/**
+ * Same as {@link parseDataTableUrlState}, and also says whether `size` was above `maxPageSize` and had to be
+ * clamped to it (a number below 1 is always ignored). Without `maxPageSize` nothing is clamped. The table
+ * shows a notice for the adjustment.
+ */
+export function parseDataTableUrlStateWithAdjustment(
+  params: URLSearchParams,
+  options: { prefix?: string; defaults?: Partial<DataTableUrlState>; maxPageSize?: number } = {},
+): { state: DataTableUrlState; pageSizeAdjusted: PageSizeAdjustment | null } {
   const prefix = options.prefix ?? '';
   const base = resolveDefaults(options.defaults);
   const page = positiveInt(params.get(`${prefix}page`));
-  const size = positiveInt(params.get(`${prefix}size`));
+  const rawSize = positiveInt(params.get(`${prefix}size`));
+  const clamped =
+    rawSize != null && options.maxPageSize != null && rawSize > options.maxPageSize
+      ? clampPageSize(rawSize, options.maxPageSize)
+      : null;
+  const size = clamped?.value ?? rawSize;
   const sortRaw = params.get(`${prefix}sort`);
   const q = params.get(`${prefix}q`);
   const filterPrefix = `${prefix}f.`;
@@ -79,11 +102,14 @@ export function parseDataTableUrlState(
   });
   const hasFilters = columnFilters.length > 0;
   return {
-    pageIndex: page != null ? page - 1 : base.pageIndex,
-    pageSize: size ?? base.pageSize,
-    sorting: sortRaw != null ? parseSort(sortRaw) : base.sorting,
-    globalFilter: q ?? base.globalFilter,
-    columnFilters: hasFilters ? columnFilters : base.columnFilters,
+    state: {
+      pageIndex: page != null ? page - 1 : base.pageIndex,
+      pageSize: size ?? base.pageSize,
+      sorting: sortRaw != null ? parseSort(sortRaw) : base.sorting,
+      globalFilter: q ?? base.globalFilter,
+      columnFilters: hasFilters ? columnFilters : base.columnFilters,
+    },
+    pageSizeAdjusted: clamped?.adjusted ?? null,
   };
 }
 
@@ -150,20 +176,35 @@ export function serializeDataTableUrlState(
 export function useDataTableUrlState(options: DataTableUrlStateOptions): {
   state: DataTableUrlState;
   onStateChange: (state: DataTableState) => void;
+  /** Set when the URL carried a `size` above `maxPageSize` that was clamped; cleared on the next change. */
+  pageSizeAdjusted: PageSizeAdjustment | null;
 } {
-  const { read, write, prefix, defaults } = options;
+  const { read, write, prefix, defaults, maxPageSize } = options;
   const search = read().toString();
   const defaultsKey = JSON.stringify(defaults ?? null);
 
-  const state = React.useMemo(
-    () => parseDataTableUrlState(new URLSearchParams(search), { prefix, defaults }),
+  const parsed = React.useMemo(
+    () => parseDataTableUrlStateWithAdjustment(new URLSearchParams(search), { prefix, defaults, maxPageSize }),
     // `defaults` is compared by value through `defaultsKey`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [search, prefix, defaultsKey],
+    [search, prefix, defaultsKey, maxPageSize],
   );
+  const state = parsed.state;
+  const [pageSizeAdjusted, setPageSizeAdjusted] = React.useState<PageSizeAdjustment | null>(null);
+
+  // An out-of-range `size` in the URL is rewritten to the adjusted value; the notice outlives the rewrite.
+  const adjustedNow = parsed.pageSizeAdjusted;
+  React.useEffect(() => {
+    if (adjustedNow == null) return;
+    setPageSizeAdjusted(adjustedNow);
+    write(serializeDataTableUrlState(state, { prefix, defaults, base: new URLSearchParams(search) }));
+    // `state` and `defaults` follow `search`, `prefix` and `defaultsKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adjustedNow, search]);
 
   const onStateChange = React.useCallback(
     (next: DataTableState) => {
+      setPageSizeAdjusted(null);
       const current = read();
       const params = serializeDataTableUrlState(next, {
         prefix,
@@ -176,5 +217,5 @@ export function useDataTableUrlState(options: DataTableUrlStateOptions): {
     [read, write, prefix, defaultsKey],
   );
 
-  return { state, onStateChange };
+  return { state, onStateChange, pageSizeAdjusted };
 }

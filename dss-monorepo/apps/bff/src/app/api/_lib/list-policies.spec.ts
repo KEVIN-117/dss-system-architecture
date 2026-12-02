@@ -65,9 +65,9 @@ describe('list policies reproduce what each route accepted', () => {
     expect(accepts(IAM_CLIENTS_LIST_POLICY, 'search=x')).toBe(false);
   });
 
-  it('audit: filters, ISO date-times, size up to 100, no unknown parameters', () => {
-    expect(accepts(AUDIT_LIST_POLICY, 'targetType=USER&outcome=FAILURE&from=2026-11-01T00:00:00Z&page=0&size=100')).toBe(true);
-    expect(accepts(AUDIT_LIST_POLICY, 'size=101')).toBe(false);
+  it('audit: filters, ISO date-times, size up to 500, no unknown parameters', () => {
+    expect(accepts(AUDIT_LIST_POLICY, 'targetType=USER&outcome=FAILURE&from=2026-11-01T00:00:00Z&page=0&size=500')).toBe(true);
+    expect(accepts(AUDIT_LIST_POLICY, 'size=501')).toBe(false);
     expect(accepts(AUDIT_LIST_POLICY, 'targetType=GROUP')).toBe(false);
     expect(accepts(AUDIT_LIST_POLICY, 'from=yesterday')).toBe(false);
     expect(accepts(AUDIT_LIST_POLICY, 'from=2026-11-01')).toBe(false);

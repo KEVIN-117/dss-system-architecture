@@ -1,3 +1,4 @@
+import type * as React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PaginationBar, getPageItems } from './feedback';
@@ -47,5 +48,111 @@ describe('PaginationBar (numbered)', () => {
     expect(getPageItems(0, 3)).toEqual([0, 1, 2]);
     expect(getPageItems(5, 20)).toEqual([0, 'ellipsis-start', 4, 5, 6, 'ellipsis-end', 19]);
     expect(getPageItems(0, 20)).toEqual([0, 1, 'ellipsis-end', 19]);
+  });
+});
+
+describe('PaginationBar (free page size)', () => {
+  const setup = (props: Partial<React.ComponentProps<typeof PaginationBar>> = {}) => {
+    const onPageSizeChange = vi.fn();
+    render(
+      <PaginationBar
+        numbered
+        page={0}
+        pageSize={20}
+        total={900}
+        pageSizeMode="free"
+        onPageSizeChange={onPageSizeChange}
+        onPageChange={() => undefined}
+        {...props}
+      />,
+    );
+    const input = screen.getByLabelText('Filas por página') as HTMLInputElement;
+    return { input, onPageSizeChange };
+  };
+
+  it('draws a numeric input instead of the select and confirms any size with Enter', () => {
+    const { input, onPageSizeChange } = setup({ pageSizeOptions: [10, 20, 50] });
+    expect(input.tagName).toBe('INPUT');
+    expect(input.getAttribute('inputmode')).toBe('numeric');
+    expect(input.value).toBe('20');
+
+    fireEvent.change(input, { target: { value: '37' } });
+    expect(onPageSizeChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(onPageSizeChange).toHaveBeenCalledTimes(1);
+    expect(onPageSizeChange).toHaveBeenCalledWith(37);
+    expect(screen.queryByText(/Máximo|Mínimo/)).toBeNull();
+  });
+
+  it('confirms on blur, once even if Enter came first', () => {
+    const { input, onPageSizeChange } = setup();
+    fireEvent.change(input, { target: { value: '37' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.blur(input);
+    expect(onPageSizeChange).toHaveBeenCalledTimes(1);
+    expect(onPageSizeChange).toHaveBeenCalledWith(37);
+  });
+
+  it('adjusts 1000 to 500 and 0 to 1 and says so', () => {
+    const { input, onPageSizeChange } = setup();
+
+    fireEvent.change(input, { target: { value: '1000' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onPageSizeChange).toHaveBeenLastCalledWith(500);
+    expect(input.value).toBe('500');
+    expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onPageSizeChange).toHaveBeenLastCalledWith(1);
+    expect(input.value).toBe('1');
+    expect(screen.getByText('Mínimo 1 fila por página')).toBeTruthy();
+  });
+
+  it('keeps the notice when blur follows the Enter that adjusted the size', () => {
+    const { input, onPageSizeChange } = setup();
+    fireEvent.change(input, { target: { value: '1000' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.blur(input);
+    expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy();
+    expect(onPageSizeChange).toHaveBeenCalledTimes(1);
+    expect(onPageSizeChange).toHaveBeenCalledWith(500);
+  });
+
+  it('uses maxPageSize in the limit and in the notice', () => {
+    const { input, onPageSizeChange } = setup({ maxPageSize: 200 });
+    fireEvent.change(input, { target: { value: '300' } });
+    fireEvent.blur(input);
+    expect(onPageSizeChange).toHaveBeenCalledWith(200);
+    expect(screen.getByText('Máximo 200 filas por página')).toBeTruthy();
+  });
+
+  it('restores the previous value without calling back on empty or non numeric text', () => {
+    const { input, onPageSizeChange } = setup();
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    expect(input.value).toBe('20');
+    fireEvent.change(input, { target: { value: 'abc' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('20');
+    expect(onPageSizeChange).not.toHaveBeenCalled();
+  });
+
+  it('shows an adjustment made outside the bar, such as one in the URL', () => {
+    setup({ pageSize: 500, pageSizeAdjusted: 'max' });
+    expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy();
+  });
+
+  it('keeps the select by default (no visual or behaviour change)', () => {
+    const onPageSizeChange = vi.fn();
+    render(
+      <PaginationBar page={0} pageSize={20} total={100} pageSizeOptions={[10, 20, 50]}
+        onPageSizeChange={onPageSizeChange} onPageChange={() => undefined} />,
+    );
+    const select = screen.getByLabelText('Filas por página');
+    expect(select.tagName).toBe('SELECT');
+    fireEvent.change(select, { target: { value: '50' } });
+    expect(onPageSizeChange).toHaveBeenCalledWith(50);
   });
 });

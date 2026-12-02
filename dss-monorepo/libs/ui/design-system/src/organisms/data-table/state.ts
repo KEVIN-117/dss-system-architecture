@@ -3,6 +3,29 @@ import type { DataTableState } from './types';
 
 export const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50];
 
+/**
+ * Largest page size a table may ask for. Must match the backends that serve
+ * free page sizes (auth-service `app.audit.max-page-size` and the BFF list policy).
+ */
+export const MAX_PAGE_SIZE = 500;
+
+export type PageSizeAdjustment = 'min' | 'max';
+
+/** Keeps `n` inside `1..max` and says which bound moved it, if any. */
+export function clampPageSize(
+  n: number,
+  max: number = MAX_PAGE_SIZE,
+): { value: number; adjusted: PageSizeAdjustment | null } {
+  if (n < 1) return { value: 1, adjusted: 'min' };
+  if (n > max) return { value: max, adjusted: 'max' };
+  return { value: n, adjusted: null };
+}
+
+/** Short notice shown when a page size had to be adjusted. */
+export function pageSizeNotice(adjusted: PageSizeAdjustment, max: number = MAX_PAGE_SIZE): string {
+  return adjusted === 'max' ? `Máximo ${max} filas por página` : 'Mínimo 1 fila por página';
+}
+
 export function baseState(pageSizeOptions: number[]): DataTableState {
   return {
     pageIndex: 0,
