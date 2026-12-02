@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.25.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.24.1...admin-portal-v1.25.0) (2026-12-02)
+
+
+### Features
+
+* **dw-control:** refresco automático de la caché OLAP tras cada publicación (LM-008) ([#599](https://github.com/KEVIN-117/dss-system-architecture/issues/599)) ([c3b6176](https://github.com/KEVIN-117/dss-system-architecture/commit/c3b617670b63a9800f8524baa9aaa1824ca50d4f))
+
+
+### Bug Fixes
+
+* creted custom UUID generator, fix this bug for http crypto.randomUUID is not a function ([#595](https://github.com/KEVIN-117/dss-system-architecture/issues/595)) ([29fbeb1](https://github.com/KEVIN-117/dss-system-architecture/commit/29fbeb10cef169c1dcbcb0392b5d6eab1a19cace))
+
 ## [1.24.1](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.24.0...admin-portal-v1.24.1) (2026-12-01)
 
 
