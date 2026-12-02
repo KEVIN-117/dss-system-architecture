@@ -45,6 +45,8 @@ public class IamClientAdministrationService implements IamClientAdministrationUs
     public static final String BFF_CLIENT = "dss-bff";
     public static final Set<String> SYSTEM_CLIENTS = Set.of(
             BFF_CLIENT, "uatf-auth-service", "olap-service", "dw-control-service", "dss-permissions",
+            // LM-008: dw-control-service refreshes olap-service's cache with it, using a secret from its config.
+            "dw-control-olap-refresh",
             "account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console");
     private static final Logger log = LoggerFactory.getLogger(IamClientAdministrationService.class);
     /** Clients requested from Keycloak per call while collecting the list. */

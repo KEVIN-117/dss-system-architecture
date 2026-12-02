@@ -270,9 +270,12 @@ class IamClientControllerIntegrationTest {
                 .andExpect(jsonPath("$.size").value(50))
                 .andExpect(jsonPath("$.totalElements").isNumber())
                 .andExpect(jsonPath("$.totalPages").isNumber());
+        // The search matches any part of the clientId: olap-service and the LM-008 refresh client (iam-023).
         mockMvc.perform(get(CLIENTS).param("search", "olap").with(admin()))
-                .andExpect(jsonPath("$.content[*].clientId").value(org.hamcrest.Matchers.contains("olap-service")))
-                .andExpect(jsonPath("$.totalElements").value(1));
+                .andExpect(jsonPath("$.content[*].clientId").value(
+                        org.hamcrest.Matchers.containsInAnyOrder("olap-service", "dw-control-olap-refresh")))
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[?(@.clientId == 'dw-control-olap-refresh')].system").value(hasItem(true)));
         mockMvc.perform(get(CLIENTS + "/no-existe").with(admin())).andExpect(status().isNotFound());
     }
 
