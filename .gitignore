@@ -344,6 +344,13 @@ core.*
 
 .agents/
 **/.agents/
+# Skill de FastAPI de prediction-service: la usa el enlace prediction-service/.claude/skills/fastapi
+# (versión fijada en prediction-service/skills-lock.json). El resto de .agents/ sigue ignorado.
+!prediction-service/.agents/
+prediction-service/.agents/*
+!prediction-service/.agents/skills/
+prediction-service/.agents/skills/*
+!prediction-service/.agents/skills/fastapi/
 .impeccable/
 **/.impeccable/
 
