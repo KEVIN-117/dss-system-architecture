@@ -358,4 +358,10 @@ scratch_chat_content.json
 # graphify: generated knowledge graph and caches.
 # Regenerate locally with `graphify update .`; it stores per-machine paths.
 # ------------------------------------------
-graphify-out/
+# graphify: el grafo se versiona; los archivos locales, no
+# manifest.json: basado en mtime, se rompe después de un git clone
+graphify-out/manifest.json
+# cost.json: solo local
+graphify-out/cost.json
+# cache/: pesa y se regenera
+graphify-out/cache/
