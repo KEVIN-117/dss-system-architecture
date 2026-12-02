@@ -243,15 +243,18 @@ yarn-error.log*
 *.sublime-project
 
 # Herramientas de IA y asistentes
-.claude/worktrees/
-**/.claude/worktrees/
-.claude/settings.local.json
+# Claude Code: se versiona la configuración compartida del proyecto...
+/.claude/*
+!/.claude/agents/
+!/.claude/skills/
+!/.claude/hooks/
+!/.claude/commands/
+!/.claude/settings.json
+# ...y nunca lo local o propio de cada máquina
 **/.claude/settings.local.json
-# Preview servers: absolute, per-machine paths
-.claude/launch.json
+**/.claude/worktrees/
+# Preview servers: rutas absolutas, por máquina
 **/.claude/launch.json
-# Local Claude config at the repo root (agents, settings): not versioned
-/.claude/
 .gemini/
 **/.gemini/
 .cursor/
