@@ -151,7 +151,23 @@ class AdminExportIntegrationTest {
                 "sort", "action,asc");
 
         // Header + this export's own PENDING row + the four rows, ordered by action then id DESC.
-        assertThat(csv.substring(1).lines().toList()).hasSize(2 + listed.content().size());
+        List<String> lines = csv.substring(1).lines().toList();
+        List<String[]> rows = lines.subList(1, lines.size()).stream()
+                .filter(line -> !(line.contains(",AUDIT_EXPORTED,") && line.endsWith(",PENDING")))
+                .map(line -> line.split(","))
+                .toList();
+        assertThat(lines).hasSize(2 + listed.content().size());
+        assertThat(rows).hasSize(listed.content().size());
+        for (int i = 0; i < rows.size(); i++) {
+            AdminAuditEntry expected = listed.content().get(i);
+            String[] row = rows.get(i);
+            assertThat(row[0]).isEqualTo(expected.occurredAt().toString());
+            assertThat(row[1]).isEqualTo(expected.actor().username());
+            assertThat(row[2]).isEqualTo(expected.action());
+            assertThat(row[3]).isEqualTo(expected.targetType().name());
+            assertThat(row[4]).isEqualTo(expected.targetId());
+            assertThat(row[5]).isEqualTo(expected.outcome().name());
+        }
     }
 
     @Test

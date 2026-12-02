@@ -169,7 +169,7 @@ describe('/api/admin/iam/** (IAM-015)', () => {
     const badSort = await invoke(audit, { query: '?sort=ipAddress,asc' });
     expect(badSort.status).toBe(400);
     expect(await badSort.json()).toMatchObject({ error: expect.stringMatching(/^Parámetros de consulta no válidos/), code: 'INVALID_QUERY', details: expect.any(Array) });
-    expect((await invoke(audit, { query: '?size=101' })).status).toBe(400);
+    expect((await invoke(audit, { query: '?size=501' })).status).toBe(400);
     expect((await invoke(audit, { query: '?targetType=GROUP' })).status).toBe(400);
     expect((await invoke(audit, { query: '?from=yesterday' })).status).toBe(400);
     expect((await invoke(audit, { query: '?page=0&page=1' })).status).toBe(400);

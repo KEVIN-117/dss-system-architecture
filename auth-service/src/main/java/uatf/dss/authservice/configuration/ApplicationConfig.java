@@ -87,8 +87,9 @@ public class ApplicationConfig {
     }
 
     @Bean
-    public ListAdminAuditService listAdminAuditService(AdminAuditLogRepository auditLogRepository) {
-        return new ListAdminAuditService(auditLogRepository);
+    public ListAdminAuditService listAdminAuditService(AdminAuditLogRepository auditLogRepository,
+                                                       AuditProperties auditProperties) {
+        return new ListAdminAuditService(auditLogRepository, auditProperties.maxPageSize());
     }
 
     @Bean

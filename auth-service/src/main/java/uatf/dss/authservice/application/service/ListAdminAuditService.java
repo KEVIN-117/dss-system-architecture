@@ -14,13 +14,28 @@ import java.util.List;
 public class ListAdminAuditService implements ListAdminAuditUseCase, ScrollAdminAuditUseCase {
 
     private final AdminAuditLogRepository repository;
+    private final int maxPageSize;
 
-    public ListAdminAuditService(AdminAuditLogRepository repository) {
+    /**
+     * @param maxPageSize largest page size the listing accepts; must match {@code MAX_PAGE_SIZE} of the
+     *                    design-system and {@code AUDIT_LIST_POLICY.maxSize} of the BFF
+     */
+    public ListAdminAuditService(AdminAuditLogRepository repository, int maxPageSize) {
+        if (maxPageSize < 1) {
+            throw new IllegalArgumentException("maxPageSize must be at least 1");
+        }
         this.repository = repository;
+        this.maxPageSize = maxPageSize;
     }
 
     @Override
     public AdminAuditPage execute(ListAdminAuditQuery query) {
+        if (query.size() > maxPageSize) {
+            throw new ValidationException("El tamaño de página debe estar entre 1 y " + maxPageSize + ".");
+        }
+        if ((long) query.page() * query.size() > Integer.MAX_VALUE) {
+            throw new ValidationException("La página solicitada está fuera de rango.");
+        }
         validateRange(query);
         return repository.search(query);
     }

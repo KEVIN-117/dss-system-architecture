@@ -1,11 +1,9 @@
 package uatf.dss.authservice.adapter.in.web;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
-import uatf.dss.authservice.configuration.AuditProperties;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uatf.dss.authservice.application.service.AdminAuditRecorder;
 import uatf.dss.authservice.application.port.in.AdminAuditCursor;
@@ -44,7 +42,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = AdminAuditController.class)
-@EnableConfigurationProperties(AuditProperties.class)
 @TestPropertySource(properties = "app.export.max-rows=3")
 class AdminAuditControllerTest extends BaseWebMvcTest {
 
@@ -138,16 +135,22 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
     }
 
     @Test
-    void rejectsSizesOutOfRangeWithAClearSpanishProblemDetail() throws Exception {
-        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "501"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("El tamaño de página debe estar entre 1 y 500."));
+    void rejectsSizesBelowOneWithAClearSpanishProblemDetail() throws Exception {
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "0"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("El tamaño de página debe estar entre 1 y 500."));
+                .andExpect(jsonPath("$.detail").value("El tamaño de página debe ser mayor o igual que 1."));
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "-5"))
                 .andExpect(status().isBadRequest());
         verify(useCase, never()).execute(any());
+    }
+
+    @Test
+    void mapsTheUseCaseSizeLimitToA400ProblemDetail() throws Exception {
+        when(useCase.execute(any())).thenThrow(new ValidationException("El tamaño de página debe estar entre 1 y 500."));
+
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "501"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("El tamaño de página debe estar entre 1 y 500."));
     }
 
     @Test

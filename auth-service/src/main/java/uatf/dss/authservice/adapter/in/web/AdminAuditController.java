@@ -28,7 +28,6 @@ import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.in.ListAdminAuditUseCase;
 import uatf.dss.authservice.application.port.in.ScrollAdminAuditUseCase;
 import uatf.dss.authservice.application.service.AdminAuditRecorder;
-import uatf.dss.authservice.configuration.AuditProperties;
 import uatf.dss.authservice.domain.exception.validation.ExportLimitExceededException;
 import uatf.dss.authservice.domain.exception.validation.ValidationException;
 import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
@@ -56,18 +55,15 @@ public class AdminAuditController {
     private final ScrollAdminAuditUseCase scrollAudit;
     private final AdminAuditRecorder auditRecorder;
     private final int exportMaxRows;
-    private final int maxPageSize;
     private final Clock clock = Clock.systemUTC();
 
     public AdminAuditController(ListAdminAuditUseCase listAudit, ScrollAdminAuditUseCase scrollAudit,
                                 AdminAuditRecorder auditRecorder,
-                                @Value("${app.export.max-rows:10000}") int exportMaxRows,
-                                AuditProperties auditProperties) {
+                                @Value("${app.export.max-rows:10000}") int exportMaxRows) {
         this.listAudit = listAudit;
         this.scrollAudit = scrollAudit;
         this.auditRecorder = auditRecorder;
         this.exportMaxRows = exportMaxRows;
-        this.maxPageSize = auditProperties.maxPageSize();
     }
 
     @GetMapping
@@ -100,8 +96,9 @@ public class AdminAuditController {
         if (page < 0) {
             throw new ValidationException("La página debe ser mayor o igual que 0.");
         }
-        if (size < 1 || size > maxPageSize) {
-            throw new ValidationException("El tamaño de página debe estar entre 1 y " + maxPageSize + ".");
+        if (size < 1) {
+            // The upper bound is configuration (app.audit.max-page-size) and is enforced by the use case.
+            throw new ValidationException("El tamaño de página debe ser mayor o igual que 1.");
         }
         var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AdminAuditSortField.class);
         AdminAuditPage result = listAudit.execute(new ListAdminAuditQuery(

@@ -110,6 +110,16 @@ describe('PaginationBar (free page size)', () => {
     expect(screen.getByText('Mínimo 1 fila por página')).toBeTruthy();
   });
 
+  it('keeps the notice when blur follows the Enter that adjusted the size', () => {
+    const { input, onPageSizeChange } = setup();
+    fireEvent.change(input, { target: { value: '1000' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.blur(input);
+    expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy();
+    expect(onPageSizeChange).toHaveBeenCalledTimes(1);
+    expect(onPageSizeChange).toHaveBeenCalledWith(500);
+  });
+
   it('uses maxPageSize in the limit and in the notice', () => {
     const { input, onPageSizeChange } = setup({ maxPageSize: 200 });
     fireEvent.change(input, { target: { value: '300' } });

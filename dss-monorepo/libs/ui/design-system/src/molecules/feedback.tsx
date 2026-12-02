@@ -230,6 +230,8 @@ function PageSizeInput({ id, value, max, disabled, adjusted, onCommit }: PageSiz
       setDraft(String(committed.current));
       return;
     }
+    // Already committed (e.g. blur right after Enter): keep the notice of that commit.
+    if (text === String(committed.current)) return;
     const { value: next, adjusted: moved } = clampPageSize(Number(text), max);
     setNotice(moved);
     setDraft(String(next));
