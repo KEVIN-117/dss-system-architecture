@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.1](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.15.0...rector-dashboard-v1.15.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* creted custom UUID generator, fix this bug for http crypto.randomUUID is not a function ([#595](https://github.com/KEVIN-117/dss-system-architecture/issues/595)) ([29fbeb1](https://github.com/KEVIN-117/dss-system-architecture/commit/29fbeb10cef169c1dcbcb0392b5d6eab1a19cace))
+
 ## [1.15.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.14.0...rector-dashboard-v1.15.0) (2026-12-01)
 
 
