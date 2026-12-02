@@ -10,6 +10,7 @@ import java.time.Instant;
  * @param monitoringEnabled whether this instance runs the launch monitor
  * @param schedulerEnabled whether this instance fires schedules
  * @param operatingWindow human description of the DSA operating hours
+ * @param olapCacheRefresh OLAP cache refresh status (LM-008)
  */
 public record LoadManagerHealth(
         boolean hopOnline,
@@ -17,4 +18,5 @@ public record LoadManagerHealth(
         boolean monitoringEnabled,
         boolean schedulerEnabled,
         String operatingWindow,
-        Instant checkedAt) {}
+        Instant checkedAt,
+        OlapCacheRefreshHealth olapCacheRefresh) {}

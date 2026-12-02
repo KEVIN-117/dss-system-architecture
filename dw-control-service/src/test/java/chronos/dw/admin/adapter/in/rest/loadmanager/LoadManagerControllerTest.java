@@ -29,6 +29,7 @@ import chronos.dw.admin.domain.model.EtlSchedule;
 import chronos.dw.admin.domain.model.EtlScheduleDefinition;
 import chronos.dw.admin.domain.model.LaunchEtlCommand;
 import chronos.dw.admin.domain.model.LoadManagerHealth;
+import chronos.dw.admin.domain.model.OlapCacheRefreshHealth;
 import chronos.dw.admin.domain.model.ScheduleOccurrence;
 import chronos.dw.admin.domain.model.SortOrder;
 import java.time.Clock;
@@ -259,7 +260,10 @@ class LoadManagerControllerTest {
         mockMvc.perform(get("/api/v1/etl/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.hopOnline").value(true))
-                .andExpect(jsonPath("$.schedulerEnabled").value(true));
+                .andExpect(jsonPath("$.schedulerEnabled").value(true))
+                .andExpect(jsonPath("$.olapCacheRefresh.enabled").value(true))
+                .andExpect(jsonPath("$.olapCacheRefresh.connection").value("uatf-dw"))
+                .andExpect(jsonPath("$.olapCacheRefresh.lastError").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test
@@ -363,7 +367,14 @@ class LoadManagerControllerTest {
 
         @Override
         public LoadManagerHealth health() {
-            return new LoadManagerHealth(true, "Online", true, true, "lunes a viernes", NOW);
+            return new LoadManagerHealth(
+                    true,
+                    "Online",
+                    true,
+                    true,
+                    "lunes a viernes",
+                    NOW,
+                    new OlapCacheRefreshHealth(true, "uatf-dw", NOW, NOW, NOW, null));
         }
     }
 

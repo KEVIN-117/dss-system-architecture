@@ -118,6 +118,14 @@ services:
       DW_CONTROL_HOP_SERVER_URL: http://hop-server:8080
       HOP_SERVER_USER: ${HOP_SERVER_USER:-dw-control}
       HOP_SERVER_PASS: ${HOP_SERVER_PASS:-}
+      # LM-008: refresh olap-service's connection after each DW publication. Off by default: enable it after
+      # copying the dw-control-olap-refresh client secret from Keycloak, or the service fails fast at startup.
+      DW_CONTROL_OLAP_REFRESH_ENABLED: ${DW_CONTROL_OLAP_REFRESH_ENABLED:-false}
+      DW_CONTROL_OLAP_REFRESH_BASE_URL: http://olap-service:8080
+      # Must be on the same host as olap-service's KEYCLOAK_ISSUER_URI, or olap-service rejects the token (iss).
+      DW_CONTROL_OLAP_REFRESH_TOKEN_URI: ${DW_CONTROL_OLAP_REFRESH_TOKEN_URI:-${AUTH_KEYCLOAK_ISSUER_URI:-http://localhost:8080/realms/uatf-dss-realm}/protocol/openid-connect/token}
+      DW_CONTROL_OLAP_REFRESH_CLIENT_ID: ${DW_CONTROL_OLAP_REFRESH_CLIENT_ID:-dw-control-olap-refresh}
+      DW_CONTROL_OLAP_REFRESH_CLIENT_SECRET: ${DW_CONTROL_OLAP_REFRESH_CLIENT_SECRET:-}
     ports:
       - "127.0.0.1:${DW_CONTROL_PORT:-8090}:8090"
     networks:

@@ -81,3 +81,20 @@ app:
       lease-seconds: 300
       min-interval: 1h
       validation-occurrences: 20
+  # OLAP cache refresh after each DW publication (LM-008). Off by default; when on, base-url, token-uri,
+  # client-id and client-secret are required. The secret comes from the environment only.
+  olap:
+    refresh:
+      enabled: ${DW_CONTROL_OLAP_REFRESH_ENABLED:false}
+      base-url: ${DW_CONTROL_OLAP_REFRESH_BASE_URL:}
+      connection: ${DW_CONTROL_OLAP_REFRESH_CONNECTION:uatf-dw}
+      # Route placeholder of /rest/saiku/{username}/discover/...; olap-service does not compare it with the token.
+      username: ${DW_CONTROL_OLAP_REFRESH_USERNAME:service-account-dw-control-olap-refresh}
+      interval-ms: ${DW_CONTROL_OLAP_REFRESH_INTERVAL_MS:60000}
+      lease-seconds: ${DW_CONTROL_OLAP_REFRESH_LEASE_SECONDS:120}
+      connect-timeout: ${DW_CONTROL_OLAP_REFRESH_CONNECT_TIMEOUT:5s}
+      # Reloading a Mondrian connection is slow.
+      read-timeout: ${DW_CONTROL_OLAP_REFRESH_READ_TIMEOUT:60s}
+      token-uri: ${DW_CONTROL_OLAP_REFRESH_TOKEN_URI:}
+      client-id: ${DW_CONTROL_OLAP_REFRESH_CLIENT_ID:dw-control-olap-refresh}
+      client-secret: ${DW_CONTROL_OLAP_REFRESH_CLIENT_SECRET:}

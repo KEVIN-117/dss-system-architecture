@@ -24,6 +24,16 @@ export interface LoadManagerHealth {
   schedulerEnabled: boolean;
   operatingWindow: string;
   checkedAt: string;
+  /** LM-008: automatic olap-service cache refresh after each DW publication. */
+  olapCacheRefresh?: OlapCacheRefreshHealth;
+}
+export interface OlapCacheRefreshHealth {
+  enabled: boolean;
+  connection: string | null;
+  refreshedWatermark: string | null;
+  lastSuccessAt: string | null;
+  lastAttemptAt: string | null;
+  lastError: string | null;
 }
 export interface EtlProcess {
   code: string;
