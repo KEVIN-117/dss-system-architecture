@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.26.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.25.0...admin-portal-v1.26.0) (2026-12-02)
+
+
+### Features
+
+* **auth-service:** paginar la auditoría con Spring Data y tamaño de página libre (IAM-028) ([#610](https://github.com/KEVIN-117/dss-system-architecture/issues/610)) ([db8cf87](https://github.com/KEVIN-117/dss-system-architecture/commit/db8cf87589d4b863470d2fd8051865ef87e9ad16))
+
 ## [1.25.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.24.1...admin-portal-v1.25.0) (2026-12-02)
 
 
