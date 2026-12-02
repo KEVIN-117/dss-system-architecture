@@ -16,7 +16,7 @@ import org.springframework.web.client.RestClient;
 
 /** Wiring of the Load Manager: Hop Server HTTP client and clock. */
 @Configuration
-@EnableConfigurationProperties(EtlProperties.class)
+@EnableConfigurationProperties({EtlProperties.class, OlapRefreshProperties.class})
 public class LoadManagerConfiguration {
 
     private static final Logger LOG = LoggerFactory.getLogger(LoadManagerConfiguration.class);

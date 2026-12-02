@@ -30,7 +30,7 @@ flowchart LR
 ## 1. Keycloak
 
 - Versión **26.7.4**, realm **`uatf-dss-realm`**. Export: `infra/keycloak/realm/uatf-dss-realm-realm.json`.
-- `--import-realm` no sobrescribe un realm existente. Los cambios de modelo se llevan a un entorno ya importado con los scripts idempotentes de `infra/keycloak/migrations/` (`iam-002-permission-catalog.sh`, `iam-019-retire-legacy-roles.sh`, `iam-020-portal-permissions.sh`, `iam-021-export-permissions.sh`, `iam-022-export-permission-roles.sh`). La imagen `dss-keycloak` los aplica al arrancar, una vez por versión de cada script, y lo registra en atributos `dssMigration.*` del realm; ver «Migraciones automáticas» en `docs/envs/keycloak.md`.
+- `--import-realm` no sobrescribe un realm existente. Los cambios de modelo se llevan a un entorno ya importado con los scripts idempotentes de `infra/keycloak/migrations/` (`iam-002-permission-catalog.sh`, `iam-019-retire-legacy-roles.sh`, `iam-020-portal-permissions.sh`, `iam-021-export-permissions.sh`, `iam-022-export-permission-roles.sh`, `iam-023-olap-refresh-client.sh`). La imagen `dss-keycloak` los aplica al arrancar, una vez por versión de cada script, y lo registra en atributos `dssMigration.*` del realm; ver «Migraciones automáticas» en `docs/envs/keycloak.md`.
 - `keycloak-webhook/src/test/java/uatf/keycloak/RealmPermissionCatalogTest.java` verifica el modelo del export y que los scripts coincidan con él.
 
 ### 1.1 Catálogo de permisos (`dss-permissions`, bearer-only)

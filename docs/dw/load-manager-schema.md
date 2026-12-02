@@ -30,6 +30,7 @@ Estado: implementado en LM-002 (#350), migraciones `0062`–`0065`. dw-control-s
   - disparos: `enabled`, `next_fire_at`, `last_fired_at`, `last_launch_id`;
   - control: lease `claim_token`/`claimed_until`, `row_version` y borrado lógico `deleted_at`.
 - **`etl_schedule_event`**: `CREATED`, `UPDATED`, `ENABLED`, `DISABLED`, `DELETED`, `FIRED`, `SKIPPED`. Los disparos referencian su lanzamiento.
+- **`olap_cache_refresh_state`** / **`olap_cache_refresh_attempt`** (`0080`, LM-008): marca de publicación ya refrescada en la caché OLAP por conexión, con lease (`claim_token`/`claimed_until`), e historial de intentos (`EXITOSO`/`FALLIDO`).
 
 ## Ciclo de vida de un lanzamiento
 
@@ -61,6 +62,7 @@ Si la instancia muere, el lease vence y otra instancia reclama la programación.
 | `record_skipped_etl_launch(launch_id, schedule_id, actor, reason)` | Disparo omitido |
 | `create_etl_schedule`, `update_etl_schedule`, `set_etl_schedule_enabled`, `delete_etl_schedule` | Administración con `row_version` |
 | `claim_due_etl_schedules`, `complete_etl_schedule_fire` | Disparo concurrente seguro |
+| `claim_olap_cache_refresh(connection_name, lease_seconds)`, `complete_olap_cache_refresh(connection_name, claim_token, watermark, succeeded, http_status, error)` | Refresco de la caché OLAP tras cada publicación (`0080`) |
 
 `dw_control_reader` tiene `SELECT` en las cinco tablas. Ningún rol del servicio tiene DML directo, y ni `dw_control_reader` ni `dw_hop_runtime` pueden ejecutar los comandos. La migración `0065` lo verifica al aplicarse.
 

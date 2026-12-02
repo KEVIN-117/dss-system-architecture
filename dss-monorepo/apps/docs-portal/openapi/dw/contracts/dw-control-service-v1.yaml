@@ -863,6 +863,17 @@ components:
         schedulerEnabled: { type: boolean }
         operatingWindow: { type: string, description: Horario operativo de la DSA en texto. }
         checkedAt: { type: string, format: date-time }
+        olapCacheRefresh:
+          type: object
+          description: Refresco automático de la caché de olap-service tras cada publicación (LM-008). Salvo enabled, los campos son null si está desactivado o nunca corrió.
+          required: [enabled]
+          properties:
+            enabled: { type: boolean }
+            connection: { type: [string, 'null'] }
+            refreshedWatermark: { type: [string, 'null'], format: date-time, description: Última publicación (max ended_at) refrescada con éxito. }
+            lastSuccessAt: { type: [string, 'null'], format: date-time }
+            lastAttemptAt: { type: [string, 'null'], format: date-time }
+            lastError: { type: [string, 'null'], description: Error saneado del último intento fallido. }
     EtlProcess:
       type: object
       required: [code, displayName, workflowFile, parameterNames, schedulable, enabled]

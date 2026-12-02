@@ -134,6 +134,48 @@ its audited command functions, never direct DML.
 The root `docker-compose.yml` passes `HOP_SERVER_USER` and `HOP_SERVER_PASS` from the ignored root `.env` to
 both `hop-server` and this service.
 
+### OLAP cache refresh (LM-008)
+
+olap-service keeps a Mondrian cache that never expires, so new DW publications stay invisible until its
+connection is reloaded. When enabled, `OlapCacheRefreshJob` checks every `DW_CONTROL_OLAP_REFRESH_INTERVAL_MS`
+for a publication newer than the last refreshed one (`max(ended_at)` of the `EXITOSA` executions, which also covers
+manual launches, schedules, `PUBLISH_STAGED` and `hop-run` outside this service) and calls olap-service once per
+round, however many loads were published. The refreshed watermark advances only on success, so failures (olap-service
+down, Keycloak down) retry on the next round and never affect the ETL. Several instances are safe: each refresh is
+claimed with a lease in `etl_control` (migration `0080`). Progress and the last error are in
+`etl_control.olap_cache_refresh_state` and in `GET /api/v1/etl/health` (`olapCacheRefresh`).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DW_CONTROL_OLAP_REFRESH_ENABLED` | `false` | Turns the job on. When off, none of the variables below is required. |
+| `DW_CONTROL_OLAP_REFRESH_BASE_URL` | none (required) | olap-service root, for example `http://olap-service:8080`. It must be reachable on the private network: run both on the same Docker network (`dss-net` locally, `dokploy-network` in UATF). |
+| `DW_CONTROL_OLAP_REFRESH_TOKEN_URI` | none (required) | Keycloak token endpoint **on the same host as olap-service's `KEYCLOAK_ISSUER_URI`**, i.e. `<issuer>/protocol/openid-connect/token` (see the issuer note below). |
+| `DW_CONTROL_OLAP_REFRESH_CLIENT_ID` | `dw-control-olap-refresh` | Confidential client with a service account that only holds `olap:user` (audience `olap-service`). |
+| `DW_CONTROL_OLAP_REFRESH_CLIENT_SECRET` | none (required) | Secret of that client. Environment only; never logged. |
+| `DW_CONTROL_OLAP_REFRESH_CONNECTION` | `uatf-dw` | Saiku connection to refresh. |
+| `DW_CONTROL_OLAP_REFRESH_USERNAME` | `service-account-dw-control-olap-refresh` | `{username}` path segment of the endpoint. olap-service does not compare it with the token principal; it only shows in access logs. |
+| `DW_CONTROL_OLAP_REFRESH_INTERVAL_MS` | `60000` | Delay between checks (minimum `1000`). A new publication is visible in OLAP within about one interval plus the reload time; `60000` is recommended. |
+| `DW_CONTROL_OLAP_REFRESH_LEASE_SECONDS` | `120` | Lease of a claimed refresh (`30`-`3600`); keep it above the read timeout. |
+| `DW_CONTROL_OLAP_REFRESH_CONNECT_TIMEOUT` / `_READ_TIMEOUT` | `5s` / `60s` | HTTP timeouts. The read timeout is generous because reloading a Mondrian connection is slow. |
+
+The call is `GET {base-url}/rest/saiku/{username}/discover/{connection}/refresh` with
+`Authorization: Bearer <token>`. The token comes from the OAuth2 client-credentials grant and is cached until 30 s
+before it expires. That endpoint swallows its own errors and answers `200 []` when the connection does not exist or
+the reload failed, so the job treats any non-2xx **and** an empty JSON array as a failure (recorded with the HTTP
+status and a sanitized error; the watermark stays put and the next round retries).
+
+**Issuer.** Keycloak has no fixed hostname (`KC_HOSTNAME` is unset), so it puts in `iss` the host the token was
+requested from. olap-service only accepts tokens whose `iss` equals its `KEYCLOAK_ISSUER_URI` (in UATF, the public
+`http://<public-host>:8080/realms/uatf-dss-realm`). Requesting the token on `http://keycloak:8080/...` therefore
+yields `iss=http://keycloak:8080/...` and every refresh fails with `401`. Point the token URI at the issuer host
+(UATF: `http://<public-host>:8080/realms/uatf-dss-realm/protocol/openid-connect/token`, which the containers already
+reach, as the BFF does). Setting `KC_HOSTNAME` on Keycloak would remove this coupling for every service.
+
+To get the client secret, create the client with the Keycloak migration of LM-008 (`infra/keycloak/migrations`), then
+open the Keycloak admin console, `Clients` > `dw-control-olap-refresh` > `Credentials` and copy the secret into the
+ignored root `.env` as `DW_CONTROL_OLAP_REFRESH_CLIENT_SECRET` (or the UATF env file). With the job enabled and the
+secret empty the service fails fast at startup with a message naming the missing property.
+
 ## UATF / Dokploy Compose
 
 Use [`dw-control-service/compose.uatf.yml`](../../dw-control-service/compose.uatf.yml) for a
