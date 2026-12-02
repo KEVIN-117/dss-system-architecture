@@ -344,6 +344,13 @@ core.*
 
 .agents/
 **/.agents/
+# Skill de FastAPI de prediction-service: la usa el enlace prediction-service/.claude/skills/fastapi
+# (versión fijada en prediction-service/skills-lock.json). El resto de .agents/ sigue ignorado.
+!prediction-service/.agents/
+prediction-service/.agents/*
+!prediction-service/.agents/skills/
+prediction-service/.agents/skills/*
+!prediction-service/.agents/skills/fastapi/
 .impeccable/
 **/.impeccable/
 
@@ -358,4 +365,10 @@ scratch_chat_content.json
 # graphify: generated knowledge graph and caches.
 # Regenerate locally with `graphify update .`; it stores per-machine paths.
 # ------------------------------------------
-graphify-out/
+# graphify: el grafo se versiona; los archivos locales, no
+# manifest.json: basado en mtime, se rompe después de un git clone
+graphify-out/manifest.json
+# cost.json: solo local
+graphify-out/cost.json
+# cache/: pesa y se regenera
+graphify-out/cache/
