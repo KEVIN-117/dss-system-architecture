@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.26.0...admin-portal-v1.27.0) (2026-12-03)
+
+
+### Features
+
+* **dw-control-service:** paginar con Pageable/Page y tamaño de página libre (LM-009) ([#615](https://github.com/KEVIN-117/dss-system-architecture/issues/615)) ([eaa0b1e](https://github.com/KEVIN-117/dss-system-architecture/commit/eaa0b1e3712bca77c3d1c67a5c576c2650acc63c))
+
 ## [1.26.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.25.0...admin-portal-v1.26.0) (2026-12-02)
 
 
