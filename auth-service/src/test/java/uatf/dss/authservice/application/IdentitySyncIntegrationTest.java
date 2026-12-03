@@ -172,7 +172,9 @@ class IdentitySyncIntegrationTest {
         assertThat(row.get("deleted_at")).isNotNull();
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_academic_contexts WHERE user_id = ?",
                 Integer.class, before.id())).isZero();
-        assertThat(localUsers.searchDirectory(null, null, null, null, null, List.of(),
+        assertThat(localUsers.searchDirectory(null, null, null, null, null,
+                List.of(new uatf.dss.authservice.application.port.in.SortOrder<>(
+                        uatf.dss.authservice.application.port.in.AdminUserSortField.USERNAME, true)),
                 org.springframework.data.domain.PageRequest.of(0, 50)).getContent())
                 .extracting(User::id).doesNotContain(before.id());
 

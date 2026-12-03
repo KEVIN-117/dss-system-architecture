@@ -39,7 +39,8 @@ class AdminUserDirectoryServiceTest {
         User user = user(id);
         var academicContext = new UserAcademicContext(UUID.randomUUID(), id, 4, "INF");
         var pageable = PageRequest.of(2, 10);
-        when(users.searchDirectory("ana", true, "DECANO", 4, "INF", List.of(), pageable))
+        when(users.searchDirectory("ana", true, "DECANO", 4, "INF",
+                List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)), pageable))
                 .thenReturn(new PageImpl<>(List.of(user), pageable, 21));
         when(users.findRoleNamesByUserIds(List.of(id))).thenReturn(java.util.Map.of(id, List.of("DECANO", "ANALYST")));
         when(contexts.findAllByUserIds(List.of(id))).thenReturn(java.util.Map.of(id, List.of(academicContext)));

@@ -145,6 +145,32 @@ describe('AdminUsersPage', () => {
     expect(params.has('q')).toBe(false);
   });
 
+  it('loads /users?size=37 asking for 37 rows and keeps that size', async () => {
+    router.useRouter().replace('/users?size=37');
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+
+    expect(lastQuery().get('size')).toBe('37');
+    expect((screen.getByLabelText('Filas por página') as HTMLInputElement).value).toBe('37');
+    expect(router.currentQuery()).toContain('size=37');
+    expect(screen.queryByText(/Máximo|Mínimo/)).toBeNull();
+  });
+
+  it('adjusts a 0 typed in the page size to 1 with a notice and never asks for size=0', async () => {
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+
+    const size = screen.getByLabelText('Filas por página');
+    fireEvent.change(size, { target: { value: '0' } });
+    fireEvent.blur(size);
+
+    await waitFor(() => expect(lastQuery().get('size')).toBe('1'));
+    expect(screen.getByText('Mínimo 1 fila por página')).toBeTruthy();
+    for (const [query] of auth.queryAdminUsers.mock.calls as [{ size: number }][]) {
+      expect(query.size).toBeGreaterThanOrEqual(1);
+    }
+  });
+
   it('searches on the server and filters by role, going back to the first page', async () => {
     auth.queryAdminUsers.mockResolvedValue(pageResult([director], { totalElements: 45, totalPages: 3 }));
     render(<AdminUsersPage />);

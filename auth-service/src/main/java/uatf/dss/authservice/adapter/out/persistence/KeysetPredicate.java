@@ -5,6 +5,8 @@ import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -23,7 +25,7 @@ public final class KeysetPredicate {
      * One sort key: its column, direction, whether the column may hold NULL, and the value of the last delivered row.
      * The last key of a list must be unique (the row id), so that the order is total.
      */
-    public record Key(Path<?> path, boolean ascending, boolean nullable, Object value) {
+    public record Key(Path<?> path, boolean ascending, boolean nullable, @Nullable Object value) {
 
         Predicate isEqual(CriteriaBuilder cb) {
             return value == null ? cb.isNull(path) : cb.equal(path, value);

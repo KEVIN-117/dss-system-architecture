@@ -161,7 +161,8 @@ public class UserRepositoryAdapterIntegrationTest {
         userRepository.save(User.create(null, UUID.randomUUID(), "sort.beto", "alfa@uatf.edu.bo", "Beto", "Zurita", false));
         userRepository.save(User.create(null, UUID.randomUUID(), "sort.abel", "medio@uatf.edu.bo", "Abel", "Mamani", true));
 
-        assertEquals(List.of("sort.abel", "sort.beto", "sort.carla"), usernames(List.of()),
+        assertEquals(List.of("sort.abel", "sort.beto", "sort.carla"), usernames(new uatf.dss.authservice.application.port.in.ListAdminUsersQuery(null, null, null, null, null)
+                .effectiveSort()),
                 "default is username ascending");
         assertEquals(List.of("sort.carla", "sort.beto", "sort.abel"),
                 usernames(List.of(new SortOrder<>(AdminUserSortField.USERNAME, false))));
@@ -206,7 +207,8 @@ public class UserRepositoryAdapterIntegrationTest {
     }
 
     private List<String> search(String q) {
-        return userRepository.searchDirectory(q, null, null, null, null, List.of(), PageRequest.of(0, 50)).getContent()
+        return userRepository.searchDirectory(q, null, null, null, null,
+                List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)), PageRequest.of(0, 50)).getContent()
                 .stream().map(User::username).toList();
     }
 
@@ -261,10 +263,11 @@ public class UserRepositoryAdapterIntegrationTest {
         for (List<SortOrder<AdminUserSortField>> sort : sortVariants()) {
             jdbcTemplate.execute("TRUNCATE TABLE user_academic_contexts, user_roles, users CASCADE");
             seedForScroll();
-            Set<String> original = Set.copyOf(userRepository.searchDirectory("scr.", null, null, null, null, sort,
-                    PageRequest.of(0, 50)).getContent().stream().map(User::username).toList());
+            Set<java.util.UUID> original = Set.copyOf(userRepository.searchDirectory("scr.", null, null, null, null, sort,
+                    PageRequest.of(0, 50)).getContent().stream().map(User::id).toList());
+            java.util.UUID renamed = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = 'scr.a'", java.util.UUID.class);
 
-            List<String> scanned = scrollAll(null, sort, 2, () -> {
+            List<java.util.UUID> scanned = scrollAllUsers(null, sort, 2, () -> {
                 saveNamed("scr.new-before", null, "Aaaa");
                 saveNamed("scr.new-after", "Zzzz", "Zzzz");
                 saveNamed("scr.new-null", null, null);
@@ -273,10 +276,12 @@ public class UserRepositoryAdapterIntegrationTest {
                         + "WHERE username = 'scr.a'");
             });
 
-            assertEquals(scanned.size(), Set.copyOf(scanned).size(), "no repeats for " + sort + ": " + scanned);
-            for (String username : original) {
-                if (!username.equals("scr.a")) {
-                    assertTrue(scanned.contains(username), username + " is missing for " + sort + ": " + scanned);
+            // The renamed row moved its own sort key, so it may legitimately be seen twice; no other id may repeat.
+            List<java.util.UUID> others = scanned.stream().filter(id -> !id.equals(renamed)).toList();
+            assertEquals(others.size(), Set.copyOf(others).size(), "no repeated ids for " + sort + ": " + scanned);
+            for (java.util.UUID id : original) {
+                if (!id.equals(renamed)) {
+                    assertTrue(scanned.contains(id), id + " is missing for " + sort + ": " + scanned);
                 }
             }
         }
@@ -300,7 +305,7 @@ public class UserRepositoryAdapterIntegrationTest {
 
     private static List<List<SortOrder<AdminUserSortField>>> sortVariants() {
         return List.of(
-                List.of(),
+                List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)),
                 List.of(new SortOrder<>(AdminUserSortField.USERNAME, false)),
                 List.of(new SortOrder<>(AdminUserSortField.NAME, true)),
                 List.of(new SortOrder<>(AdminUserSortField.NAME, false)),
@@ -311,14 +316,20 @@ public class UserRepositoryAdapterIntegrationTest {
     }
 
     private List<String> scrollAll(String role, List<SortOrder<AdminUserSortField>> sort, int batch, Runnable afterFirstBatch) {
-        List<String> usernames = new java.util.ArrayList<>();
+        return scrollAllUsers(role, sort, batch, afterFirstBatch).stream()
+                .map(id -> jdbcTemplate.queryForObject("SELECT username FROM users WHERE id = ?", String.class, id)).toList();
+    }
+
+    private List<java.util.UUID> scrollAllUsers(String role, List<SortOrder<AdminUserSortField>> sort, int batch,
+                                                Runnable afterFirstBatch) {
+        List<java.util.UUID> usernames = new java.util.ArrayList<>();
         AdminUserCursor cursor = null;
         boolean first = true;
         List<SortOrder<AdminUserSortField>> effective = sort.isEmpty()
                 ? List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)) : sort;
         while (true) {
             List<User> chunk = userRepository.scrollDirectory("scr.", null, role, null, null, sort, cursor, batch);
-            chunk.forEach(user -> usernames.add(user.username()));
+            chunk.forEach(user -> usernames.add(user.id()));
             if (chunk.size() < batch) break;
             User last = chunk.getLast();
             cursor = AdminUserCursor.after(new AdminUserDirectoryEntry(last.id(), last.username(), last.email().email(),

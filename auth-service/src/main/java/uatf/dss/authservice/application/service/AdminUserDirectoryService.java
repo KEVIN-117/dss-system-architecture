@@ -34,14 +34,14 @@ public class AdminUserDirectoryService implements ListAdminUsersUseCase, ScrollA
     @Override
     public Page<AdminUserDirectoryEntry> execute(ListAdminUsersQuery query, Pageable pageable) {
         Page<User> users = userRepository.searchDirectory(
-                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.sort(), pageable);
+                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.effectiveSort(), pageable);
         return users.map(new EntryMapper(users.getContent())::toEntry);
     }
 
     @Override
     public List<AdminUserDirectoryEntry> execute(ListAdminUsersQuery query, AdminUserCursor after, int limit) {
         List<User> users = userRepository.scrollDirectory(
-                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.sort(), after, limit);
+                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.effectiveSort(), after, limit);
         var mapper = new EntryMapper(users);
         return users.stream().map(mapper::toEntry).toList();
     }

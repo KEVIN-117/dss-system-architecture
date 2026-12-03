@@ -155,7 +155,7 @@ public class UserRepositoryAdapter implements UserRepository {
     public Page<User> searchDirectory(String query, Boolean active, String role, Integer facultyId, String careerId,
                                       List<SortOrder<AdminUserSortField>> sort, Pageable pageable) {
         var specification = UserDirectorySpecifications.directory(query, active, role, facultyId, careerId,
-                effectiveSort(sort), null);
+                sort, null);
         // Only page and size are taken from the caller: the order is fixed by the specification.
         return springDataRepository.findAll(specification,
                 PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())).map(mapper::toDomain);
@@ -166,12 +166,8 @@ public class UserRepositoryAdapter implements UserRepository {
     public List<User> scrollDirectory(String query, Boolean active, String role, Integer facultyId, String careerId,
                                       List<SortOrder<AdminUserSortField>> sort, AdminUserCursor after, int limit) {
         var specification = UserDirectorySpecifications.directory(query, active, role, facultyId, careerId,
-                effectiveSort(sort), after);
+                sort, after);
         List<UserEntity> rows = springDataRepository.findBy(specification, fluent -> fluent.limit(limit).all());
         return rows.stream().map(mapper::toDomain).toList();
-    }
-
-    private static List<SortOrder<AdminUserSortField>> effectiveSort(List<SortOrder<AdminUserSortField>> sort) {
-        return sort == null || sort.isEmpty() ? List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)) : sort;
     }
 }

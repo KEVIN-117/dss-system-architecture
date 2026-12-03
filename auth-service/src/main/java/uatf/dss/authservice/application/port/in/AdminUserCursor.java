@@ -19,7 +19,11 @@ public record AdminUserCursor(List<Object> sortValues, UUID id) {
         sortValues = Collections.unmodifiableList(new ArrayList<>(sortValues));
     }
 
-    /** The cursor that continues right after {@code last} for the given effective sort. */
+    /**
+ * The cursor that continues right after {@code last} for the given effective sort. The EMAIL value comes from the
+ * normalized (lowercase) {@code Email} value object, so it assumes stored emails are lowercase: every write goes
+ * through the domain.
+ */
     public static AdminUserCursor after(AdminUserDirectoryEntry last, List<SortOrder<AdminUserSortField>> effectiveSort) {
         List<Object> values = new ArrayList<>();
         for (SortOrder<AdminUserSortField> order : effectiveSort) {
