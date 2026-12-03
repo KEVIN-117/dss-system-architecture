@@ -14,13 +14,13 @@ Usa gh para todo lo de GitHub (issues, ramas vinculadas, PR, CI, review) y git s
    Usa senior-developer para implementar la spec.
 4. Usa project-explorer para correr los tests de la spec, de a uno.
 5. Commit y push con git. Para el PR:
-   a. Lee `.github/pull_request_template.md` y complétalo en `/tmp/pr-$ARGUMENTS.md`.
-   - Conserva todas las secciones y su orden; si una no aplica, escribe "N/A".
-   - Usa solo evidencia real: los comandos y resultados que reportó project-explorer
-     y los criterios de aceptación de docs/specs/$ARGUMENTS.md. No inventes resultados.
-   - Incluye `Closes #<número>`.
-     b. `gh pr create --title "$ARGUMENTS: <título>" --body-file /tmp/pr-$ARGUMENTS.md`
-     c. Usa project-explorer para seguir la CI (`gh pr checks`, `gh run watch`).
+   1. Lee `.github/pull_request_template.md` y complétalo en `/tmp/pr-$ARGUMENTS.md`.
+      - Conserva todas las secciones y su orden; si una no aplica, escribe "N/A".
+      - Usa solo evidencia real: los comandos y resultados que reportó project-explorer
+        y los criterios de aceptación de docs/specs/$ARGUMENTS.md. No inventes resultados.
+      - Incluye `Closes #<número>`.
+   2. `gh pr create --title "$ARGUMENTS: <título>" --body-file /tmp/pr-$ARGUMENTS.md`
+   3. Usa project-explorer para seguir la CI (`gh pr checks`, `gh run watch`).
 6. Usa code-reviewer sobre el PR (`gh pr diff`). Si pide cambios, vuelve a 3 solo con esos
    hallazgos (máx. 2 vueltas; si no se resuelve, detente y repórtame).
 7. Dame el checklist de criterios de aceptación y el veredicto. NO hagas merge.
