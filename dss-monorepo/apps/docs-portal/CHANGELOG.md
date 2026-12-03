@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.19.0...docs-portal-v1.20.0) (2026-12-03)
+
+
+### Features
+
+* **auth-service:** paginación estándar con Pageable y export de usuarios por keyset (IAM-029) ([#620](https://github.com/KEVIN-117/dss-system-architecture/issues/620)) ([efd7775](https://github.com/KEVIN-117/dss-system-architecture/commit/efd777501c7e548d98c5abe255c3a4c5713e2b02))
+
 ## [1.19.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.18.0...docs-portal-v1.19.0) (2026-12-03)
 
 
