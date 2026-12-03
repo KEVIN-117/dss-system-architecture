@@ -8,11 +8,13 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -28,17 +30,21 @@ import uatf.dss.authservice.domain.exception.validation.ExportLimitExceededExcep
 import uatf.dss.authservice.domain.model.UserAcademicContext;
 import uatf.dss.authservice.domain.model.audit.AuditTargetType;
 import uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry;
-import uatf.dss.authservice.application.port.in.AdminUserDirectoryPage;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
 import uatf.dss.authservice.application.port.in.AdminUserSortField;
 import uatf.dss.authservice.application.port.in.GetAdminUserByIdUseCase;
 import uatf.dss.authservice.application.port.in.ListAdminUsersQuery;
 import uatf.dss.authservice.application.port.in.ListAdminUsersUseCase;
+import uatf.dss.authservice.application.port.in.PagedResult;
+import uatf.dss.authservice.application.port.in.ScrollAdminUsersUseCase;
 
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Validated
@@ -49,15 +55,18 @@ import java.util.UUID;
 public class AdminUserDirectoryController {
 
     private final ListAdminUsersUseCase listUsers;
+    private final ScrollAdminUsersUseCase scrollUsers;
     private final GetAdminUserByIdUseCase getUser;
     private final AdminAuditRecorder auditRecorder;
     private final int exportMaxRows;
     private final Clock clock = Clock.systemUTC();
 
-    public AdminUserDirectoryController(ListAdminUsersUseCase listUsers, GetAdminUserByIdUseCase getUser,
+    public AdminUserDirectoryController(ListAdminUsersUseCase listUsers, ScrollAdminUsersUseCase scrollUsers,
+                                        GetAdminUserByIdUseCase getUser,
                                         AdminAuditRecorder auditRecorder,
                                         @Value("${app.export.max-rows:10000}") int exportMaxRows) {
         this.listUsers = listUsers;
+        this.scrollUsers = scrollUsers;
         this.getUser = getUser;
         this.auditRecorder = auditRecorder;
         this.exportMaxRows = exportMaxRows;
@@ -67,23 +76,27 @@ public class AdminUserDirectoryController {
     @PreAuthorize("hasAuthority('iam:users:read')")
     @Parameter(name = "sort", in = ParameterIn.QUERY, array = @ArraySchema(schema = @Schema(type = "string")),
             description = "Orden `campo,asc|desc`; se puede repetir (máximo 3). Campos: username, name, email, active")
+    @Parameter(name = "page", in = ParameterIn.QUERY, description = "Página, desde 0",
+            schema = @Schema(type = "integer", minimum = "0", defaultValue = "0"))
+    @Parameter(name = "size", in = ParameterIn.QUERY,
+            description = "Filas por página, de 1 al máximo configurado (app.pagination.max-page-size, 500 por defecto)",
+            schema = @Schema(type = "integer", minimum = "1", maximum = "500", defaultValue = "20"))
     @Operation(summary = "Listar usuarios para administración", description = "Directorio paginado, filtrable y ordenable. Requiere el permiso iam:users:read. "
             + "Orden por defecto: username ascendente. Siempre se desempata por id.")
-    public ResponseEntity<AdminUserDirectoryPage> listUsers(
+    public ResponseEntity<PagedResult<AdminUserDirectoryEntry>> listUsers(
             @Parameter(description = "Búsqueda parcial por username, correo, nombre o apellido")
             @RequestParam(required = false) @Size(max = 120) String q,
             @RequestParam(required = false) Boolean active,
             @RequestParam(required = false) @Size(max = 50) String role,
             @RequestParam(required = false) @Min(0) Integer facultyId,
             @RequestParam(required = false) @Pattern(regexp = "[A-Za-z0-9]{3}") String careerId,
-            @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+            @Parameter(hidden = true) @PageableDefault(size = 20) Pageable pageable,
             HttpServletRequest request) {
         // Read raw: Spring would split "username,asc" into two list items.
         var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AdminUserSortField.class);
-        AdminUserDirectoryPage result = listUsers.execute(
-                new ListAdminUsersQuery(q, active, role, facultyId, careerId, sort, page, size));
-        return ResponseEntity.ok(result);
+        var result = listUsers.execute(new ListAdminUsersQuery(q, active, role, facultyId, careerId, sort),
+                PageableParams.unsorted(pageable));
+        return ResponseEntity.ok(PagedResults.from(result));
     }
 
     @GetMapping("/export")
@@ -118,8 +131,8 @@ public class AdminUserDirectoryController {
         var operation = new AdminAuditRecorder.Operation(actor, "USERS_EXPORTED", AuditTargetType.USER, null,
                 () -> Map.of("filters", filters));
 
-        long total = listUsers.execute(new ListAdminUsersQuery(q, active, role, facultyId, careerId, sort, 0, 1))
-                .totalElements();
+        var query = new ListAdminUsersQuery(q, active, role, facultyId, careerId, sort);
+        long total = listUsers.execute(query, PageRequest.of(0, 1)).getTotalElements();
         if (total > exportMaxRows) {
             // Recorded as a FAILURE and rethrown as 422 before any byte is streamed.
             auditRecorder.<Long>recordLocal(operation, () -> {
@@ -133,14 +146,18 @@ public class AdminUserDirectoryController {
             var csv = new CsvWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8)).writeBom();
             csv.writeRow(USER_COLUMNS);
             long written = 0;
-            for (int page = 0; ; page++) {
-                var batch = listUsers.execute(new ListAdminUsersQuery(
-                        q, active, role, facultyId, careerId, sort, page, CsvExports.BATCH_SIZE));
-                for (AdminUserDirectoryEntry user : batch.content()) {
+            AdminUserCursor cursor = null;
+            // A user edited between two batches can move past the cursor; the id set keeps it from being written twice.
+            Set<UUID> exported = new HashSet<>();
+            while (true) {
+                var batch = scrollUsers.execute(query, cursor, CsvExports.BATCH_SIZE);
+                for (AdminUserDirectoryEntry user : batch) {
+                    if (!exported.add(user.id())) continue;
                     csv.writeRow(userRow(user));
                     written++;
                 }
-                if (batch.content().size() < CsvExports.BATCH_SIZE) break;
+                if (batch.size() < CsvExports.BATCH_SIZE) break;
+                cursor = AdminUserCursor.after(batch.getLast(), query.effectiveSort());
             }
             csv.flush();
             return written;

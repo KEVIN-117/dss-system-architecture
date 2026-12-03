@@ -179,7 +179,7 @@ describe('/api/admin/iam/** (IAM-015)', () => {
     const clients = IAM_OPERATIONS.find((operation) => key(operation) === 'GET clients') as IamOperation;
     expect((await invoke(clients, { query: '?sort=secret,asc' })).status).toBe(400);
     expect((await invoke(clients, { query: '?sort=clientId,sideways' })).status).toBe(400);
-    expect((await invoke(clients, { query: '?size=201' })).status).toBe(400);
+    expect((await invoke(clients, { query: '?size=501' })).status).toBe(400);
     expect((await invoke(clients, { query: '?search=portal' })).status).toBe(400);
     expect((await invoke(clients, { query: `?q=${'a'.repeat(65)}` })).status).toBe(400);
     const badJson = await invoke(patchUser, { rawBody: '{not json' });
@@ -222,13 +222,13 @@ describe('/api/admin/iam/** (IAM-015)', () => {
     authenticateRequest.mockResolvedValue(signedIn(['iam:clients:read']));
     callAuthServiceIam.mockResolvedValueOnce({
       status: 200,
-      body: { content: [{ clientId: 'portal-becas' }], page: 0, size: 200, totalElements: 1, totalPages: 1 },
+      body: { content: [{ clientId: 'portal-becas' }], page: 0, size: 500, totalElements: 1, totalPages: 1 },
     });
-    const listed = await invoke(clients, { query: '?q=portal&size=200&sort=name,desc' });
+    const listed = await invoke(clients, { query: '?q=portal&size=500&sort=name,desc' });
     expect(listed.status).toBe(200);
-    expect(callAuthServiceIam.mock.calls[3][2].query.toString()).toBe('page=0&size=200&sort=name%2Cdesc&search=portal');
+    expect(callAuthServiceIam.mock.calls[3][2].query.toString()).toBe('page=0&size=500&sort=name%2Cdesc&search=portal');
     expect(await listed.json()).toEqual({
-      items: [{ clientId: 'portal-becas' }], page: 0, size: 200, totalElements: 1, totalPages: 1,
+      items: [{ clientId: 'portal-becas' }], page: 0, size: 500, totalElements: 1, totalPages: 1,
       sort: [{ field: 'name', direction: 'desc' }],
     });
     authenticateRequest.mockResolvedValue(signedIn(['iam:roles:write', 'iam:clients:write', 'iam:audit:read', 'iam:users:credentials']));

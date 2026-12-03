@@ -4,13 +4,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
-import uatf.dss.authservice.application.port.in.AdminAuditPage;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.out.AdminAuditLogRepository;
 import uatf.dss.authservice.application.service.ListAdminAuditService;
 import uatf.dss.authservice.domain.exception.validation.ValidationException;
+import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
 
+import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,52 +29,41 @@ class ListAdminAuditServiceTest {
     @Mock
     private AdminAuditLogRepository repository;
 
-    private static ListAdminAuditQuery pageOf(int size) {
-        return new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null, List.of(), 0, size);
+    private static ListAdminAuditQuery query(Instant from, Instant to) {
+        return new ListAdminAuditQuery(null, null, null, List.of(), null, null, from, to, List.of());
     }
 
     @Test
-    void acceptsPageSizesUpToTheConfiguredMaximum() {
-        var service = new ListAdminAuditService(repository, 500);
-        var page = new AdminAuditPage(List.of(), 0, 500, 0, 0);
-        when(repository.search(any())).thenReturn(page);
+    void returnsTheRepositoryPageUntouched() {
+        var service = new ListAdminAuditService(repository);
+        var pageable = PageRequest.of(2, 500);
+        Page<AdminAuditEntry> page = new PageImpl<>(List.of(), pageable, 0);
+        var query = query(null, null);
+        when(repository.search(query, pageable)).thenReturn(page);
 
-        assertThat(service.execute(pageOf(500))).isSameAs(page);
+        assertThat(service.execute(query, pageable)).isSameAs(page);
     }
 
     @Test
-    void rejectsPageSizesAboveTheConfiguredMaximumWithoutQuerying() {
-        var service = new ListAdminAuditService(repository, 500);
+    void rejectsAnEmptyOrInvertedDateRangeWithoutQuerying() {
+        var service = new ListAdminAuditService(repository);
+        Instant moment = Instant.parse("2026-11-01T00:00:00Z");
 
-        assertThatThrownBy(() -> service.execute(pageOf(501)))
+        assertThatThrownBy(() -> service.execute(query(moment, moment), PageRequest.of(0, 20)))
                 .isInstanceOf(ValidationException.class)
-                .hasMessage("El tamaño de página debe estar entre 1 y 500.");
-        verify(repository, never()).search(any());
+                .hasMessage("El inicio del rango de fechas debe ser anterior al final.");
+        assertThatThrownBy(() -> service.execute(query(moment.plusSeconds(1), moment), PageRequest.of(0, 20)))
+                .isInstanceOf(ValidationException.class);
+        verify(repository, never()).search(any(), any());
     }
 
     @Test
-    void rejectsPagesWhoseOffsetOverflowsAnIntWithoutQuerying() {
-        var service = new ListAdminAuditService(repository, 500);
-        var query = new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null, List.of(), 4_294_968, 500);
+    void scrollValidatesTheDateRangeToo() {
+        var service = new ListAdminAuditService(repository);
+        Instant moment = Instant.parse("2026-11-01T00:00:00Z");
 
-        assertThatThrownBy(() -> service.execute(query))
-                .isInstanceOf(ValidationException.class)
-                .hasMessage("La página solicitada está fuera de rango.");
-        verify(repository, never()).search(any());
-    }
-
-    @Test
-    void usesTheMaximumItIsConfiguredWith() {
-        var service = new ListAdminAuditService(repository, 50);
-
-        assertThatThrownBy(() -> service.execute(pageOf(51)))
-                .isInstanceOf(ValidationException.class)
-                .hasMessage("El tamaño de página debe estar entre 1 y 50.");
-    }
-
-    @Test
-    void refusesANonPositiveMaximum() {
-        assertThatThrownBy(() -> new ListAdminAuditService(repository, 0))
-                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.execute(query(moment, moment), null, 100))
+                .isInstanceOf(ValidationException.class);
+        verify(repository, never()).scroll(any(), any(), org.mockito.ArgumentMatchers.anyInt());
     }
 }

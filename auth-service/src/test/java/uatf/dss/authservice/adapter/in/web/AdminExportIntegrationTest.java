@@ -3,6 +3,8 @@ package uatf.dss.authservice.adapter.in.web;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -15,8 +17,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import uatf.dss.authservice.TestcontainersConfiguration;
-import uatf.dss.authservice.application.port.in.AdminAuditPage;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
+import uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry;
+import uatf.dss.authservice.application.port.in.AdminUserSortField;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
+import uatf.dss.authservice.application.port.in.ListAdminUsersQuery;
+import uatf.dss.authservice.application.port.in.ScrollAdminUsersUseCase;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.out.AdminAuditLogRepository;
 import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
 import uatf.dss.authservice.application.port.out.UserRepository;
@@ -53,6 +60,7 @@ class AdminExportIntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private AdminAuditLogRepository auditRepository;
     // The academic scope is read live from Keycloak; here it is stubbed (empty permissions).
+    @Autowired private ScrollAdminUsersUseCase scrollUsers;
     @MockitoBean private IdentityRoleMappingPort identityMappings;
 
     @BeforeEach
@@ -100,6 +108,68 @@ class AdminExportIntegrationTest {
     }
 
     @Test
+    @DisplayName("Users export lists the same rows in the same order as the list, also by name with null names")
+    void usersExportMatchesTheListOrderWithNullNames() throws Exception {
+        userRepository.save(User.create(null, UUID.randomUUID(), "ord.both", "both@uatf.edu.bo", null, null, true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "ord.nolast", "nolast@uatf.edu.bo", "Beto", null, true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "ord.nofirst", "nofirst@uatf.edu.bo", null, "Zurita", true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "ord.full", "full@uatf.edu.bo", "Carla", "Mamani", true));
+
+        record Case(String param, SortOrder<AdminUserSortField> order) { }
+        for (Case sort : List.of(new Case("name,asc", new SortOrder<>(AdminUserSortField.NAME, true)),
+                new Case("name,desc", new SortOrder<>(AdminUserSortField.NAME, false)),
+                new Case("active,desc", new SortOrder<>(AdminUserSortField.ACTIVE, false)))) {
+            List<String> listed = userRepository.searchDirectory("ord.", null, null, null, null, List.of(sort.order()),
+                            PageRequest.of(0, 50))
+                    .getContent().stream().map(User::username).toList();
+
+            String csv = export("/admin/users/export", "iam:users:export", "q", "ord.", "sort", sort.param());
+
+            List<String> lines = csv.substring(1).lines().toList();
+            assertThat(lines.subList(1, lines.size())).extracting(line -> line.split(",")[0])
+                    .as("sort %s", sort.param()).containsExactlyElementsOf(listed);
+        }
+    }
+
+    @Test
+    @DisplayName("A users keyset scan survives creations before and after the cursor and loses no unmodified user")
+    void usersScanIsStableWhileUsersChange() {
+        userRepository.save(User.create(null, UUID.randomUUID(), "scan.a", "a@uatf.edu.bo", null, null, true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "scan.b", "b@uatf.edu.bo", "Beto", null, true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "scan.c", "c@uatf.edu.bo", null, "Zurita", true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "scan.d", "d@uatf.edu.bo", "Carla", "Mamani", true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "scan.e", "e@uatf.edu.bo", null, null, true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "scan.f", "f@uatf.edu.bo", "Abel", "Mamani", true));
+        var sort = List.of(new SortOrder<>(AdminUserSortField.NAME, true));
+        var query = new ListAdminUsersQuery("scan.", null, null, null, null, sort);
+        List<String> original = scrollUsers.execute(query, null, 100).stream().map(AdminUserDirectoryEntry::username).toList();
+
+        List<String> scanned = new java.util.ArrayList<>();
+        AdminUserCursor cursor = null;
+        boolean first = true;
+        while (true) {
+            var batch = scrollUsers.execute(query, cursor, 2);
+            batch.forEach(entry -> scanned.add(entry.username()));
+            if (batch.size() < 2) break;
+            cursor = AdminUserCursor.after(batch.getLast(), query.effectiveSort());
+            if (first) {
+                first = false;
+                userRepository.save(User.create(null, UUID.randomUUID(), "scan.new-before", "nb@uatf.edu.bo", "A", "Aaaa", true));
+                userRepository.save(User.create(null, UUID.randomUUID(), "scan.new-after", "na@uatf.edu.bo", "Z", "Zzzz", true));
+                userRepository.save(User.create(null, UUID.randomUUID(), "scan.new-null", "nn@uatf.edu.bo", null, null, true));
+                // The first user already exported changes the value it is ordered by: it must not come back.
+                jdbcTemplate.update("UPDATE users SET last_name = 'Zzzz' WHERE username = ?", original.getFirst());
+            }
+        }
+
+        // The only id that may come twice is the one whose sort value changed (the export controller drops it).
+        List<String> repeated = scanned.stream().filter(name -> java.util.Collections.frequency(scanned, name) > 1)
+                .distinct().toList();
+        assertThat(repeated).isSubsetOf(original.getFirst());
+        assertThat(scanned).containsAll(original);
+    }
+
+    @Test
     @DisplayName("Users export over the cap answers 422 and records a FAILURE")
     void usersExportOverTheCapIsRejected() throws Exception {
         for (int i = 0; i < 6; i++) {
@@ -120,18 +190,18 @@ class AdminExportIntegrationTest {
         auditRepository.appendIndependently(entry("ROLE_CREATED", AuditTargetType.ROLE, "COORDINADOR", base.plusSeconds(60)));
         auditRepository.appendIndependently(entry("USER_UPDATED", AuditTargetType.USER, "u-2", base.plusSeconds(120)));
 
-        AdminAuditPage listed = auditRepository.search(new ListAdminAuditQuery(null, null, null,
-                List.of(AuditTargetType.USER), null, null, null, null, List.of(), 0, 50));
+        Page<AdminAuditEntry> listed = auditRepository.search(new ListAdminAuditQuery(null, null, null,
+                List.of(AuditTargetType.USER), null, null, null, null, List.of()), PageRequest.of(0, 50));
         String csv = export("/admin/iam/audit/export", "iam:audit:export", "targetType", "USER");
 
         assertThat(csv).startsWith("﻿Fecha,Actor,Acción,Tipo de objetivo,Objetivo,Resultado\r\n");
         List<String> lines = csv.substring(1).lines().toList();
         // The PENDING row of this export is committed before any data is read (fail-closed audit), so the export
         // lists itself first (newest, target type USER) followed by the rows of the filtered list.
-        assertThat(lines).hasSize(2 + listed.content().size());
+        assertThat(lines).hasSize(2 + listed.getContent().size());
         assertThat(lines.get(1)).contains(",AUDIT_EXPORTED,").endsWith(",PENDING");
         assertThat(lines.subList(2, lines.size())).extracting(line -> line.split(",")[2])
-                .containsExactlyElementsOf(listed.content().stream().map(AdminAuditEntry::action).toList());
+                .containsExactlyElementsOf(listed.getContent().stream().map(AdminAuditEntry::action).toList());
         assertThat(auditRows("AUDIT_EXPORTED", AuditOutcome.SUCCESS)).isEqualTo(1);
     }
 
@@ -143,10 +213,11 @@ class AdminExportIntegrationTest {
             auditRepository.appendIndependently(entry("USER_CREATED", AuditTargetType.USER, "u-" + i, base.plusSeconds(i)));
         }
 
-        AdminAuditPage listed = auditRepository.search(new ListAdminAuditQuery(null, null, null,
+        Page<AdminAuditEntry> listed = auditRepository.search(new ListAdminAuditQuery(null, null, null,
                 List.of(AuditTargetType.ROLE, AuditTargetType.USER), null, null, null, null,
                 List.of(new uatf.dss.authservice.application.port.in.SortOrder<>(
-                        uatf.dss.authservice.application.port.in.AdminAuditSortField.ACTION, true)), 0, 50));
+                        uatf.dss.authservice.application.port.in.AdminAuditSortField.ACTION, true))),
+                PageRequest.of(0, 50));
         String csv = export("/admin/iam/audit/export", "iam:audit:export", "targetType", "USER", "targetType", "ROLE",
                 "sort", "action,asc");
 
@@ -156,10 +227,10 @@ class AdminExportIntegrationTest {
                 .filter(line -> !(line.contains(",AUDIT_EXPORTED,") && line.endsWith(",PENDING")))
                 .map(line -> line.split(","))
                 .toList();
-        assertThat(lines).hasSize(2 + listed.content().size());
-        assertThat(rows).hasSize(listed.content().size());
+        assertThat(lines).hasSize(2 + listed.getContent().size());
+        assertThat(rows).hasSize(listed.getContent().size());
         for (int i = 0; i < rows.size(); i++) {
-            AdminAuditEntry expected = listed.content().get(i);
+            AdminAuditEntry expected = listed.getContent().get(i);
             String[] row = rows.get(i);
             assertThat(row[0]).isEqualTo(expected.occurredAt().toString());
             assertThat(row[1]).isEqualTo(expected.actor().username());

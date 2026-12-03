@@ -71,11 +71,11 @@ export const canRotateSecret = (item: IamClient) => !item.system && item.type ==
 
 /**
  * The BFF answers a `Page<IamClient>` (TBL-103.1). The page still filters client-side, so it asks for the
- * largest page (`size=200`, the BFF maximum) and returns the items, as before. `q` is the shared search
+ * largest page (`size=500`, the BFF and auth-service maximum since IAM-029) and returns the items, as before. `q` is the shared search
  * parameter; the BFF turns it into auth-service's `search`.
  */
 export async function listClients(search = '', signal?: AbortSignal): Promise<IamClient[]> {
-  const params = new URLSearchParams({ size: '200' });
+  const params = new URLSearchParams({ size: '500' });
   if (search.trim()) params.set('q', search.trim());
   const page = await iamRequest<Page<IamClient>>(
     'GET', `clients?${params}`, 'No se pudieron cargar las aplicaciones', undefined, signal,

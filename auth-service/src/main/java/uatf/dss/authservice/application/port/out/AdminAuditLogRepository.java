@@ -1,7 +1,8 @@
 package uatf.dss.authservice.application.port.out;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import uatf.dss.authservice.application.port.in.AdminAuditCursor;
-import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
 
@@ -25,11 +26,12 @@ public interface AdminAuditLogRepository {
     /** Overwrites outcome, after-state, failure reason and completion time of an existing entry. */
     void completeIndependently(AdminAuditEntry entry);
 
-    AdminAuditPage search(ListAdminAuditQuery query);
+    /** The order comes from {@code query}; the {@code Sort} of {@code pageable} is ignored. */
+    Page<AdminAuditEntry> search(ListAdminAuditQuery query, Pageable pageable);
 
     /**
      * Keyset scan: up to {@code limit} entries after {@code after} (the start when {@code null}), with the filters
-     * and order of {@code filters}; its page and size are ignored.
+     * and order of {@code filters}.
      */
     List<AdminAuditEntry> scroll(ListAdminAuditQuery filters, AdminAuditCursor after, int limit);
 }

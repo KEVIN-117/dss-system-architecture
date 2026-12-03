@@ -1,13 +1,15 @@
 package uatf.dss.authservice.adapter.in.web;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uatf.dss.authservice.application.service.AdminAuditRecorder;
 import uatf.dss.authservice.application.port.in.AdminAuditCursor;
-import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.AdminAuditSortField;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.in.ListAdminAuditUseCase;
@@ -70,7 +72,7 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
         mockMvc.perform(get(PATH).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_SUPERADMIN"),
                         new SimpleGrantedAuthority("iam:users:read"))))
                 .andExpect(status().isForbidden());
-        verify(useCase, never()).execute(any());
+        verify(useCase, never()).execute(any(), any(Pageable.class));
     }
 
     @Test
@@ -81,8 +83,8 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                 Map.of("academicContexts", List.of()), AuditOutcome.SUCCESS, null, Instant.parse("2026-11-20T10:00:00Z"));
         ListAdminAuditQuery expected = new ListAdminAuditQuery("ana.admin", "USER_ACADEMIC_CONTEXTS_REPLACED",
                 null, List.of(AuditTargetType.USER), "u-1", AuditOutcome.SUCCESS, Instant.parse("2026-11-01T00:00:00Z"),
-                Instant.parse("2026-12-01T00:00:00Z"), List.of(), 1, 10);
-        when(useCase.execute(expected)).thenReturn(new AdminAuditPage(List.of(entry), 1, 10, 11, 2));
+                Instant.parse("2026-12-01T00:00:00Z"), List.of());
+        when(useCase.execute(expected, PageRequest.of(1, 10))).thenReturn(new PageImpl<>(List.of(entry), PageRequest.of(1, 10), 11));
 
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead()))
                         .param("actor", "ana.admin")
@@ -101,16 +103,17 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                 .andExpect(jsonPath("$.content[0].actor.username").value("ana.admin"))
                 .andExpect(jsonPath("$.content[0].actor.ipAddress").value("203.0.113.9"))
                 .andExpect(jsonPath("$.content[0].outcome").value("SUCCESS"));
-        verify(useCase).execute(expected);
+        verify(useCase).execute(expected, PageRequest.of(1, 10));
     }
 
     @Test
     void appliesDefaultPagination() throws Exception {
-        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 20, 0, 0));
+        when(useCase.execute(any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead()))).andExpect(status().isOk());
 
-        verify(useCase).execute(new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of(), 0, 20));
+        verify(useCase).execute(new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of()),
+                PageRequest.of(0, 20));
     }
 
     @Test
@@ -119,46 +122,38 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("from", "ayer"))
                 .andExpect(status().isBadRequest());
-        verify(useCase, never()).execute(any());
+        verify(useCase, never()).execute(any(), any(Pageable.class));
     }
 
     @Test
     void acceptsAnySizeUpToTheConfiguredMaximum() throws Exception {
-        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 500, 0, 0));
+        when(useCase.execute(any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 500), 0));
 
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "500")).andExpect(status().isOk());
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "37")).andExpect(status().isOk());
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "1")).andExpect(status().isOk());
 
-        verify(useCase).execute(new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of(), 0, 500));
-        verify(useCase).execute(new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of(), 0, 37));
+        var query = new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of());
+        verify(useCase).execute(query, PageRequest.of(0, 500));
+        verify(useCase).execute(query, PageRequest.of(0, 37));
     }
 
     @Test
-    void rejectsSizesBelowOneWithAClearSpanishProblemDetail() throws Exception {
-        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "0"))
+    void rejectsInvalidPaginationWithAClearSpanishProblemDetailAndNeverCorrectsIt() throws Exception {
+        for (String size : new String[] {"501", "0", "-5", "abc"}) {
+            mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", size))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail").value("El tamaño de página debe estar entre 1 y 500."));
+        }
+        for (String page : new String[] {"-1", "abc"}) {
+            mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("page", page))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail").value("La página debe ser un número mayor o igual que 0."));
+        }
+        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("page", "4294968").param("size", "500"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("El tamaño de página debe ser mayor o igual que 1."));
-        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "-5"))
-                .andExpect(status().isBadRequest());
-        verify(useCase, never()).execute(any());
-    }
-
-    @Test
-    void mapsTheUseCaseSizeLimitToA400ProblemDetail() throws Exception {
-        when(useCase.execute(any())).thenThrow(new ValidationException("El tamaño de página debe estar entre 1 y 500."));
-
-        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("size", "501"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("El tamaño de página debe estar entre 1 y 500."));
-    }
-
-    @Test
-    void rejectsNegativePagesWithAClearSpanishProblemDetail() throws Exception {
-        mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("page", "-1"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("La página debe ser mayor o igual que 0."));
-        verify(useCase, never()).execute(any());
+                .andExpect(jsonPath("$.detail").value("La página solicitada está fuera de rango."));
+        verify(useCase, never()).execute(any(), any(Pageable.class));
     }
 
     @Test
@@ -169,12 +164,12 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("sort", "afterState,desc"))
                 .andExpect(status().isBadRequest());
-        verify(useCase, never()).execute(any());
+        verify(useCase, never()).execute(any(), any(Pageable.class));
     }
 
     @Test
     void serializesTheAdminAuditPageShapeWithAZeroBasedPage() throws Exception {
-        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 2, 20, 45, 3));
+        when(useCase.execute(any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(), PageRequest.of(2, 20), 45));
 
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("page", "2"))
                 .andExpect(status().isOk())
@@ -189,7 +184,7 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
 
     @Test
     void forwardsSearchMultipleTargetTypesAndEveryAllowedOrder() throws Exception {
-        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 20, 0, 0));
+        when(useCase.execute(any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead()))
                         .param("q", "ana_%")
@@ -202,11 +197,11 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
 
         verify(useCase).execute(new ListAdminAuditQuery(null, null, "ana_%", List.of(AuditTargetType.USER, AuditTargetType.CLIENT),
                 null, null, null, null,
-                List.of(new SortOrder<>(AdminAuditSortField.ACTOR, true), new SortOrder<>(AdminAuditSortField.OUTCOME, false)),
-                0, 20));
+                List.of(new SortOrder<>(AdminAuditSortField.ACTOR, true), new SortOrder<>(AdminAuditSortField.OUTCOME, false))),
+                PageRequest.of(0, 20));
         verify(useCase).execute(new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null,
-                List.of(new SortOrder<>(AdminAuditSortField.OCCURRED_AT, true), new SortOrder<>(AdminAuditSortField.ACTION, false)),
-                0, 20));
+                List.of(new SortOrder<>(AdminAuditSortField.OCCURRED_AT, true), new SortOrder<>(AdminAuditSortField.ACTION, false))),
+                PageRequest.of(0, 20));
     }
 
     @Test
@@ -219,12 +214,12 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead())).param("targetType", "USER").param("targetType", "PLANET"))
                 .andExpect(status().isBadRequest());
-        verify(useCase, never()).execute(any());
+        verify(useCase, never()).execute(any(), any(Pageable.class));
     }
 
     @Test
     void invalidDateRangeIsABadRequest() throws Exception {
-        when(useCase.execute(any())).thenThrow(new ValidationException("El inicio del rango de fechas debe ser anterior al final."));
+        when(useCase.execute(any(), any(Pageable.class))).thenThrow(new ValidationException("El inicio del rango de fechas debe ser anterior al final."));
 
         mockMvc.perform(get(PATH).with(jwt().authorities(auditRead()))
                         .param("from", "2026-12-01T00:00:00Z").param("to", "2026-11-01T00:00:00Z"))
@@ -240,7 +235,7 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
     void exportRequiresTheExportPermissionEvenWithReadPermission() throws Exception {
         mockMvc.perform(get(PATH + "/export").with(jwt().authorities(auditRead()))).andExpect(status().isForbidden());
         mockMvc.perform(get(PATH + "/export")).andExpect(status().isUnauthorized());
-        verify(useCase, never()).execute(any());
+        verify(useCase, never()).execute(any(), any(Pageable.class));
     }
 
     @Test
@@ -251,7 +246,7 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                 Instant.parse("2026-11-20T10:00:00Z"), new AuditActor("kc-1", "ana.admin", "203.0.113.9"),
                 "USER_CREATED", AuditTargetType.USER, "u-1", null, Map.of("password", "x"), AuditOutcome.SUCCESS, null,
                 Instant.parse("2026-11-20T10:00:00Z"));
-        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 1, 1, 1));
+        when(useCase.execute(any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 1), 1));
         when(scrollUseCase.execute(any(), any(), anyInt())).thenReturn(List.of(entry));
         var sort = List.of(new SortOrder<>(AdminAuditSortField.ACTOR, true));
 
@@ -272,8 +267,8 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
 
         Instant from = Instant.parse("2026-11-01T00:00:00Z");
         var filters = new ListAdminAuditQuery("ana.admin", null, "ana", List.of(AuditTargetType.USER), null,
-                AuditOutcome.SUCCESS, from, null, sort, 0, 1);
-        verify(useCase).execute(filters);
+                AuditOutcome.SUCCESS, from, null, sort);
+        verify(useCase).execute(filters, PageRequest.of(0, 1));
         // The export scans by keyset (no page/offset): first batch from the start, same filters and order.
         verify(scrollUseCase).execute(filters, null, 100);
         var operation = forClass(AdminAuditRecorder.Operation.class);
@@ -291,7 +286,7 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
     void exportContinuesFromTheLastRowOfEachFullBatchUntilAShortBatch() throws Exception {
         var audit = mock(AdminAuditRecorder.PendingAudit.class);
         when(auditRecorder.begin(any())).thenReturn(audit);
-        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 1, 1, 1));
+        when(useCase.execute(any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 1), 1));
         Instant base = Instant.parse("2026-11-20T10:00:00Z");
         List<AdminAuditEntry> full = new java.util.ArrayList<>();
         for (int i = 0; i < 100; i++) {
@@ -314,13 +309,13 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
     void exportOverTheCapIs422BeforeStreamingAndIsAudited() throws Exception {
         when(auditRecorder.recordLocal(any(), any(), any())).thenAnswer(invocation ->
                 ((java.util.function.Supplier<?>) invocation.getArgument(1)).get());
-        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 1, 4, 4));
+        when(useCase.execute(any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 1), 4));
 
         mockMvc.perform(get(PATH + "/export").with(exporter()))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.detail").value("La exportación supera el máximo de 3 filas; aplica más filtros."));
 
-        verify(useCase).execute(any());
+        verify(useCase).execute(any(), any(Pageable.class));
         verify(auditRecorder).recordLocal(any(), any(), any());
         verify(auditRecorder, never()).begin(any());
     }
@@ -328,7 +323,7 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
     @Test
     void exportIsRefusedWith503AndSendsNothingWhenTheAuditRowCannotBeWritten() throws Exception {
         when(auditRecorder.begin(any())).thenThrow(new IllegalStateException("db down"));
-        when(useCase.execute(any())).thenReturn(new AdminAuditPage(List.of(), 0, 1, 1, 1));
+        when(useCase.execute(any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 1), 1));
 
         mockMvc.perform(get("/admin/iam/audit/export").with(exporter()))
                 .andExpect(status().isServiceUnavailable())
@@ -336,14 +331,14 @@ class AdminAuditControllerTest extends BaseWebMvcTest {
                 .andExpect(jsonPath("$.detail").value("No se pudo registrar la auditoría de la exportación; inténtalo más tarde."));
 
         // Only the count probe ran: no batch was read and no CsvWriter body was ever built.
-        verify(useCase).execute(any());
+        verify(useCase).execute(any(), any(Pageable.class));
     }
 
     @Test
     void exportRejectsInvalidSortAndDateRange() throws Exception {
         mockMvc.perform(get(PATH + "/export").with(exporter()).param("sort", "beforeState,asc"))
                 .andExpect(status().isBadRequest());
-        when(useCase.execute(any())).thenThrow(new ValidationException("El inicio del rango de fechas debe ser anterior al final."));
+        when(useCase.execute(any(), any(Pageable.class))).thenThrow(new ValidationException("El inicio del rango de fechas debe ser anterior al final."));
         mockMvc.perform(get(PATH + "/export").with(exporter())
                         .param("from", "2026-12-01T00:00:00Z").param("to", "2026-11-01T00:00:00Z"))
                 .andExpect(status().isBadRequest());

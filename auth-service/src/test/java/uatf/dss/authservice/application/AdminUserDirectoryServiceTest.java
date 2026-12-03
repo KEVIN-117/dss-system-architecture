@@ -1,9 +1,13 @@
 package uatf.dss.authservice.application;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
+import uatf.dss.authservice.application.port.in.AdminUserSortField;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.in.ListAdminUsersQuery;
 import uatf.dss.authservice.application.port.out.AcademicContextRepository;
-import uatf.dss.authservice.application.port.out.UserDirectorySearchResult;
 import uatf.dss.authservice.application.port.out.UserRepository;
 import uatf.dss.authservice.application.service.AcademicScopeResolver;
 import uatf.dss.authservice.application.service.AdminUserDirectoryService;
@@ -34,21 +38,52 @@ class AdminUserDirectoryServiceTest {
         UUID id = UUID.randomUUID();
         User user = user(id);
         var academicContext = new UserAcademicContext(UUID.randomUUID(), id, 4, "INF");
-        when(users.searchDirectory("ana", true, "DECANO", 4, "INF", List.of(), 2, 10))
-                .thenReturn(new UserDirectorySearchResult(List.of(user), 25, 3));
+        var pageable = PageRequest.of(2, 10);
+        when(users.searchDirectory("ana", true, "DECANO", 4, "INF", List.of(), pageable))
+                .thenReturn(new PageImpl<>(List.of(user), pageable, 21));
         when(users.findRoleNamesByUserIds(List.of(id))).thenReturn(java.util.Map.of(id, List.of("DECANO", "ANALYST")));
         when(contexts.findAllByUserIds(List.of(id))).thenReturn(java.util.Map.of(id, List.of(academicContext)));
         when(scopeResolver.resolve(user.keycloakId().toString())).thenReturn(AcademicScope.FACULTY);
 
-        var result = service.execute(new ListAdminUsersQuery("ana", true, "DECANO", 4, "INF", 2, 10));
+        var result = service.execute(new ListAdminUsersQuery("ana", true, "DECANO", 4, "INF"), pageable);
 
-        assertEquals(2, result.page());
-        assertEquals(10, result.size());
-        assertEquals(25, result.totalElements());
-        assertEquals(3, result.totalPages());
-        assertEquals(List.of("ANALYST", "DECANO"), result.content().getFirst().roles());
-        assertEquals(List.of(academicContext), result.content().getFirst().academicContexts());
-        assertEquals(AcademicScope.FACULTY, result.content().getFirst().academicScope());
+        assertEquals(2, result.getNumber());
+        assertEquals(10, result.getSize());
+        assertEquals(21, result.getTotalElements());
+        assertEquals(3, result.getTotalPages());
+        assertEquals(List.of("ANALYST", "DECANO"), result.getContent().getFirst().roles());
+        assertEquals(List.of(academicContext), result.getContent().getFirst().academicContexts());
+        assertEquals(AcademicScope.FACULTY, result.getContent().getFirst().academicScope());
+    }
+
+    @Test
+    void scrollsUsersAfterACursorWithTheirRolesAndContexts() {
+        UUID id = UUID.randomUUID();
+        User user = user(id);
+        var sort = List.of(new SortOrder<>(AdminUserSortField.NAME, true));
+        var cursor = new AdminUserCursor(List.of("Zeta", "Zoe"), UUID.randomUUID());
+        when(users.scrollDirectory("ana", null, null, null, null, sort, cursor, 100)).thenReturn(List.of(user));
+        when(users.findRoleNamesByUserIds(List.of(id))).thenReturn(java.util.Map.of(id, List.of("DECANO")));
+        when(contexts.findAllByUserIds(List.of(id))).thenReturn(java.util.Map.of());
+        when(scopeResolver.resolve(user.keycloakId().toString())).thenReturn(AcademicScope.GLOBAL);
+
+        var batch = service.execute(new ListAdminUsersQuery("ana", null, null, null, null, sort), cursor, 100);
+
+        assertEquals(1, batch.size());
+        assertEquals(List.of("DECANO"), batch.getFirst().roles());
+        assertEquals(List.of(), batch.getFirst().academicContexts());
+    }
+
+    @Test
+    void theCursorOfANameSortHoldsLastNameThenFirstNameAndIsNullSafe() {
+        var entry = new uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry(UUID.randomUUID(), "ana",
+                "ana@uatf.edu.bo", null, "Flores", true, List.of(), AcademicScope.GLOBAL, List.of());
+
+        var cursor = AdminUserCursor.after(entry, List.of(new SortOrder<>(AdminUserSortField.NAME, false),
+                new SortOrder<>(AdminUserSortField.ACTIVE, true)));
+
+        assertEquals(java.util.Arrays.asList("Flores", null, true), cursor.sortValues());
+        assertEquals(entry.id(), cursor.id());
     }
 
     @Test

@@ -16,7 +16,14 @@ vi.mock('@dss-monorepo/rbac', () => ({ useHasPermission }));
 vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/permissions'));
 
 import { IamRequestError } from '../data-access/iam-users';
+import * as navigation from 'next/navigation';
 import { AdminPermissionsPage } from './AdminPermissionsPage';
+
+/** The in-memory router of the `next/navigation` mock above. */
+const router = navigation as unknown as {
+  useRouter: () => { replace: (url: string) => void };
+  currentQuery: () => string;
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -94,5 +101,30 @@ describe('AdminPermissionsPage', () => {
     await waitFor(() => expect(names()).toHaveLength(1));
     expect(names()[0]).toContain('dw:closure:manage');
     expect(screen.getByRole('table', { name: 'Permisos de iam:users' }).textContent).toContain('iam:users:read');
+  });
+
+  it('lets the user type any page size up to 500 in a free input per group, without a select, kept in the URL with its prefix', async () => {
+    render(<AdminPermissionsPage />);
+    await screen.findByRole('table', { name: 'Permisos de dw:closure' });
+
+    const [size] = screen.getAllByLabelText('Filas por página');
+    expect(size.tagName).toBe('INPUT');
+    expect(screen.queryByRole('combobox', { name: 'Filas por página' })).toBeNull();
+    fireEvent.change(size, { target: { value: '37' } });
+    fireEvent.keyDown(size, { key: 'Enter' });
+
+    await waitFor(() => expect(decodeURIComponent(router.currentQuery())).toContain('dw:closure.size=37'));
+  });
+
+  it('adjusts a size above 500 typed in one group with the notice', async () => {
+    render(<AdminPermissionsPage />);
+    await screen.findByRole('table', { name: 'Permisos de dw:closure' });
+
+    const [size] = screen.getAllByLabelText('Filas por página');
+    fireEvent.change(size, { target: { value: '1000' } });
+    fireEvent.blur(size);
+
+    await waitFor(() => expect(screen.getAllByText('Máximo 500 filas por página').length).toBeGreaterThan(0));
+    expect(decodeURIComponent(router.currentQuery())).toContain('dw:closure.size=500');
   });
 });

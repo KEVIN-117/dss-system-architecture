@@ -15,7 +15,7 @@ const SAFE_INTEGER = /^\d{1,15}$/;
 /** GET /api/admin/users (auth-service: sort allowlist username, name, email, active; ties by id). */
 export const USERS_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
-  maxSize: 100,
+  maxSize: 500,
   sortable: ['username', 'name', 'email', 'active'],
   defaultSort: [{ field: 'username', direction: 'asc' }],
   search: { maxLength: 120 },
@@ -51,7 +51,7 @@ export const AUDIT_LIST_POLICY: BffListPolicy = {
 /** GET /api/admin/iam/clients (auth-service: sort allowlist clientId, name, type, enabled; sorted and paged in memory). */
 export const IAM_CLIENTS_LIST_POLICY: BffListPolicy = {
   defaultSize: 50,
-  maxSize: 200,
+  maxSize: 500,
   sortable: ['clientId', 'name', 'type', 'enabled'],
   defaultSort: [{ field: 'clientId', direction: 'asc' }],
   search: { maxLength: 64 },

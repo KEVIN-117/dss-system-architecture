@@ -9,7 +9,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import uatf.dss.authservice.configuration.JwtConverter;
 import uatf.dss.authservice.configuration.SecurityConfig;
 
-@Import({SecurityConfig.class, JwtConverter.class})
+@Import({SecurityConfig.class, JwtConverter.class, WebPaginationConfiguration.class})
 @ActiveProfiles("test")
 public abstract class BaseWebMvcTest {
 

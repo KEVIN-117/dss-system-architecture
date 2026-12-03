@@ -75,7 +75,7 @@ describe('IAM operation table (IAM-015)', () => {
     expect(clients?.query).toBeUndefined();
     expect(IAM_CLIENTS_LIST_POLICY).toMatchObject({
       upstreamSort: 'forwarded',
-      maxSize: 200,
+      maxSize: 500,
       sortable: ['clientId', 'name', 'type', 'enabled'],
       defaultSort: [{ field: 'clientId', direction: 'asc' }],
       upstreamSearchParam: 'search',

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Badge, Button, DataTable, type DataTableState } from '@dss-monorepo/design-system';
+import { Badge, Button, DataTable, MAX_PAGE_SIZE, type DataTableState } from '@dss-monorepo/design-system';
 import { RefreshCw, UserPlus, UserRoundCog } from 'lucide-react';
 import { useHasPermission } from '@dss-monorepo/rbac';
 import {
@@ -82,7 +82,7 @@ export function AdminUsersPage() {
   const [academicCatalog, setAcademicCatalog] = React.useState<AcademicCatalog | null>(null);
 
   // TBL-104: sorting, filters, search and paging happen on the server; the table state lives in the URL.
-  const tableUrlState = useTableUrlState({ defaults: USERS_DEFAULTS });
+  const tableUrlState = useTableUrlState({ defaults: USERS_DEFAULTS, maxPageSize: MAX_PAGE_SIZE });
   const {
     rows: users,
     totalRows,
@@ -269,6 +269,7 @@ export function AdminUsersPage() {
       <DataTable<AdminUserDirectoryEntry>
         {...tableUrlState}
         mode="server"
+        pageSizeMode="free"
         caption="Directorio de usuarios"
         columns={columns}
         data={users}

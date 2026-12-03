@@ -3,11 +3,13 @@ package uatf.dss.authservice.adapter.out.persistence.user;
 import org.springframework.stereotype.Repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
 import uatf.dss.authservice.adapter.out.persistence.role.RoleEntity;
 import uatf.dss.authservice.adapter.out.persistence.role.SpringDataRoleRepository;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
+import uatf.dss.authservice.application.port.in.AdminUserSortField;
+import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.out.UserRepository;
 import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
 import uatf.dss.authservice.domain.model.User;
@@ -17,7 +19,6 @@ import java.util.UUID;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
-import jakarta.persistence.criteria.JoinType;
 import java.util.Collection;
 import java.util.Map;
 
@@ -150,67 +151,27 @@ public class UserRepositoryAdapter implements UserRepository {
     }
 
     @Override
-    public uatf.dss.authservice.application.port.out.UserDirectorySearchResult searchDirectory(
-            String query, Boolean active, String role, Integer facultyId, String careerId,
-            List<uatf.dss.authservice.application.port.in.SortOrder<uatf.dss.authservice.application.port.in.AdminUserSortField>> sort,
-            int page, int size) {
-        // Users deleted in Keycloak (IAM-010) are kept anonymized for audit references, never listed.
-        Specification<UserEntity> specification = (root, criteriaQuery, builder) -> builder.isNull(root.get("deletedAt"));
-        if (query != null && !query.isBlank()) {
-            String pattern = "%" + query.trim().toLowerCase(java.util.Locale.ROOT) + "%";
-            specification = specification.and((root, criteriaQuery, builder) -> builder.or(
-                    builder.like(builder.lower(root.<String>get("username")), pattern),
-                    builder.like(builder.lower(root.<String>get("email")), pattern),
-                    builder.like(builder.lower(root.<String>get("firstName")), pattern),
-                    builder.like(builder.lower(root.<String>get("lastName")), pattern)));
-        }
-        if (active != null) {
-            specification = specification.and((root, criteriaQuery, builder) -> builder.equal(root.get("active"), active));
-        }
-        if (role != null && !role.isBlank()) {
-            specification = specification.and((root, criteriaQuery, builder) -> {
-                var roles = root.join("roles", JoinType.INNER);
-                criteriaQuery.distinct(true);
-                return builder.equal(builder.upper(roles.<String>get("name")), role.trim().toUpperCase(java.util.Locale.ROOT));
-            });
-        }
-        if (facultyId != null || (careerId != null && !careerId.isBlank())) {
-            specification = specification.and((root, criteriaQuery, builder) -> {
-                var contexts = root.join("academicContexts", JoinType.INNER);
-                criteriaQuery.distinct(true);
-                var predicates = new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
-                if (facultyId != null) predicates.add(builder.equal(contexts.get("facultyId"), facultyId));
-                if (careerId != null && !careerId.isBlank()) {
-                    predicates.add(builder.equal(builder.trim(contexts.<String>get("careerId")), careerId.trim()));
-                }
-                return builder.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
-            });
-        }
-        Page<UserEntity> result = springDataRepository.findAll(specification,
-                PageRequest.of(page, size, directorySort(sort)));
-        return new uatf.dss.authservice.application.port.out.UserDirectorySearchResult(
-                result.getContent().stream().map(mapper::toDomain).toList(), result.getTotalElements(), result.getTotalPages());
+    @Transactional(readOnly = true)
+    public Page<User> searchDirectory(String query, Boolean active, String role, Integer facultyId, String careerId,
+                                      List<SortOrder<AdminUserSortField>> sort, Pageable pageable) {
+        var specification = UserDirectorySpecifications.directory(query, active, role, facultyId, careerId,
+                effectiveSort(sort), null);
+        // Only page and size are taken from the caller: the order is fixed by the specification.
+        return springDataRepository.findAll(specification,
+                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())).map(mapper::toDomain);
     }
 
-    /**
-     * Builds the directory order from the allowlist enum only (never from request text): username ascending by
-     * default, with {@code id} ascending as the last tie-breaker so pages are stable.
-     */
-    static Sort directorySort(List<uatf.dss.authservice.application.port.in.SortOrder<uatf.dss.authservice.application.port.in.AdminUserSortField>> sort) {
-        List<Sort.Order> orders = new java.util.ArrayList<>();
-        for (var order : sort == null ? List.<uatf.dss.authservice.application.port.in.SortOrder<uatf.dss.authservice.application.port.in.AdminUserSortField>>of() : sort) {
-            Sort.Direction direction = order.ascending() ? Sort.Direction.ASC : Sort.Direction.DESC;
-            for (String property : switch (order.field()) {
-                case USERNAME -> List.of("username");
-                case NAME -> List.of("lastName", "firstName");
-                case EMAIL -> List.of("email");
-                case ACTIVE -> List.of("active");
-            }) {
-                orders.add(new Sort.Order(direction, property));
-            }
-        }
-        if (orders.isEmpty()) orders.add(Sort.Order.asc("username"));
-        orders.add(Sort.Order.asc("id"));
-        return Sort.by(orders);
+    @Override
+    @Transactional(readOnly = true)
+    public List<User> scrollDirectory(String query, Boolean active, String role, Integer facultyId, String careerId,
+                                      List<SortOrder<AdminUserSortField>> sort, AdminUserCursor after, int limit) {
+        var specification = UserDirectorySpecifications.directory(query, active, role, facultyId, careerId,
+                effectiveSort(sort), after);
+        List<UserEntity> rows = springDataRepository.findBy(specification, fluent -> fluent.limit(limit).all());
+        return rows.stream().map(mapper::toDomain).toList();
+    }
+
+    private static List<SortOrder<AdminUserSortField>> effectiveSort(List<SortOrder<AdminUserSortField>> sort) {
+        return sort == null || sort.isEmpty() ? List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)) : sort;
     }
 }

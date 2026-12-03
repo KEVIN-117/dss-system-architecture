@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
   DataTable,
+  MAX_PAGE_SIZE,
   Input,
   Select,
 } from '@dss-monorepo/design-system';
@@ -68,7 +69,7 @@ export function AdminRolesPage() {
     return () => controller.abort();
   }, [load]);
 
-  const tableUrlState = useTableUrlState({ defaults: { sorting: ROLE_DEFAULT_SORT } });
+  const tableUrlState = useTableUrlState({ defaults: { sorting: ROLE_DEFAULT_SORT }, maxPageSize: MAX_PAGE_SIZE });
   const columns = React.useMemo<TableColumn<IamRole>[]>(() => {
     const base: TableColumn<IamRole>[] = [
       {
@@ -168,6 +169,7 @@ export function AdminRolesPage() {
       )}
       <DataTable<IamRole>
         {...tableUrlState}
+        pageSizeMode="free"
         caption="Roles del realm"
         columns={columns}
         data={roles}

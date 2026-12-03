@@ -16,14 +16,15 @@ const accepts = (policy: BffListPolicy, query: string) =>
   readListQuery(new Request(`http://bff/api/x?${query}`), policy).ok;
 
 describe('list policies reproduce what each route accepted', () => {
-  it('users: q up to 120, role up to 50, active, facultyId, careerId, size up to 100', () => {
+  it('users: q up to 120, role up to 50, active, facultyId, careerId, size up to 500', () => {
     expect(accepts(USERS_LIST_POLICY, `q=${'a'.repeat(120)}&role=DECANO&active=false&facultyId=4&careerId=INF&page=2&size=100`)).toBe(true);
+    expect(accepts(USERS_LIST_POLICY, 'size=500')).toBe(true);
     expect(accepts(USERS_LIST_POLICY, `q=${'a'.repeat(121)}`)).toBe(false);
     expect(accepts(USERS_LIST_POLICY, `role=${'a'.repeat(51)}`)).toBe(false);
     expect(accepts(USERS_LIST_POLICY, 'active=yes')).toBe(false);
     expect(accepts(USERS_LIST_POLICY, 'facultyId=-1')).toBe(false);
     expect(accepts(USERS_LIST_POLICY, 'careerId=INFO')).toBe(false);
-    expect(accepts(USERS_LIST_POLICY, 'size=101')).toBe(false);
+    expect(accepts(USERS_LIST_POLICY, 'size=501')).toBe(false);
     expect(accepts(USERS_LIST_POLICY, 'page=-1')).toBe(false);
   });
 
@@ -53,14 +54,15 @@ describe('list policies reproduce what each route accepted', () => {
     expect(accepts(AUDIT_LIST_POLICY, 'foo=1')).toBe(false);
   });
 
-  it('IAM clients: q up to 64, size up to 200, sort allowlist, no other parameters', () => {
+  it('IAM clients: q up to 64, size up to 500, sort allowlist, no other parameters', () => {
     expect(IAM_CLIENTS_LIST_POLICY.upstreamSort).toBe('forwarded');
     expect(accepts(IAM_CLIENTS_LIST_POLICY, `q=${'a'.repeat(64)}&page=1&size=200&sort=name,desc`)).toBe(true);
+    expect(accepts(IAM_CLIENTS_LIST_POLICY, 'size=500')).toBe(true);
     for (const field of ['clientId', 'name', 'type', 'enabled']) {
       expect(accepts(IAM_CLIENTS_LIST_POLICY, `sort=${field},asc`)).toBe(true);
     }
     expect(accepts(IAM_CLIENTS_LIST_POLICY, `q=${'a'.repeat(65)}`)).toBe(false);
-    expect(accepts(IAM_CLIENTS_LIST_POLICY, 'size=201')).toBe(false);
+    expect(accepts(IAM_CLIENTS_LIST_POLICY, 'size=501')).toBe(false);
     expect(accepts(IAM_CLIENTS_LIST_POLICY, 'sort=secret,asc')).toBe(false);
     expect(accepts(IAM_CLIENTS_LIST_POLICY, 'search=x')).toBe(false);
   });

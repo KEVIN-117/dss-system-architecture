@@ -1,5 +1,8 @@
 package uatf.dss.authservice.application.port.in;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
 import java.util.List;
 
 /**
@@ -15,8 +18,7 @@ public interface IamClientAdministrationUseCase {
      * Keycloak cannot count clients, so the matching ones are read (up to {@link #MAX_LISTED_CLIENTS}), ordered and
      * paged in memory. {@code sort} empty means {@code clientId} ascending; {@code clientId} always breaks ties.
      */
-    PagedResult<IamClientViews.Client> listClients(String search, int page, int size,
-                                                   List<SortOrder<IamClientSortField>> sort);
+    Page<IamClientViews.Client> listClients(String search, List<SortOrder<IamClientSortField>> sort, Pageable pageable);
 
     IamClientViews.Client getClient(String clientId);
 

@@ -1,6 +1,9 @@
 package uatf.dss.authservice.adapter.in.web;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
@@ -8,7 +11,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import uatf.dss.authservice.application.service.AdminAuditRecorder;
 import uatf.dss.authservice.domain.model.UserAcademicContext;
 import uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry;
-import uatf.dss.authservice.application.port.in.AdminUserDirectoryPage;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
+import uatf.dss.authservice.application.port.in.ScrollAdminUsersUseCase;
 import uatf.dss.authservice.application.port.in.AdminUserSortField;
 import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.in.GetAdminUserByIdUseCase;
@@ -23,6 +27,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -42,6 +47,9 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
 
     @MockitoBean
     private ListAdminUsersUseCase listUsers;
+
+    @MockitoBean
+    private ScrollAdminUsersUseCase scrollUsers;
 
     @MockitoBean
     private GetAdminUserByIdUseCase getUser;
@@ -71,8 +79,8 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
         UUID id = UUID.randomUUID();
         AdminUserDirectoryEntry entry = new AdminUserDirectoryEntry(id, "selene", "selene@uatf.edu.bo", "Selene", "Rojas", true,
                 List.of("SUPERADMIN"), AcademicScope.GLOBAL, List.of());
-        when(listUsers.execute(any(ListAdminUsersQuery.class)))
-                .thenReturn(new AdminUserDirectoryPage(List.of(entry), 1, 10, 21, 3));
+        when(listUsers.execute(any(ListAdminUsersQuery.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(entry), PageRequest.of(1, 10), 21));
 
         mockMvc.perform(get("/admin/users")
                         .param("q", "selene")
@@ -91,15 +99,19 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
                 .andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.size").value(10))
                 .andExpect(jsonPath("$.totalElements").value(21))
+                .andExpect(jsonPath("$.totalPages").value(3))
+                .andExpect(jsonPath("$.pageable").doesNotExist())
+                .andExpect(jsonPath("$.number").doesNotExist())
                 .andExpect(jsonPath("$.content[0].keycloakId").doesNotExist())
                 .andExpect(jsonPath("$.content[0].password").doesNotExist());
 
-        verify(listUsers).execute(new ListAdminUsersQuery("selene", true, "SUPERADMIN", 4, "INF", 1, 10));
+        verify(listUsers).execute(new ListAdminUsersQuery("selene", true, "SUPERADMIN", 4, "INF"), PageRequest.of(1, 10));
     }
 
     @Test
     void listForwardsEveryAllowedOrderRepeatedAndInTheCommaForm() throws Exception {
-        when(listUsers.execute(any(ListAdminUsersQuery.class))).thenReturn(new AdminUserDirectoryPage(List.of(), 0, 20, 0, 0));
+        when(listUsers.execute(any(ListAdminUsersQuery.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         mockMvc.perform(get("/admin/users").param("sort", "name,desc").param("sort", "email,asc").with(superadmin()))
                 .andExpect(status().isOk());
@@ -107,11 +119,12 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
         mockMvc.perform(get("/admin/users").param("sort", "active,desc").with(superadmin())).andExpect(status().isOk());
 
         verify(listUsers).execute(new ListAdminUsersQuery(null, null, null, null, null,
-                List.of(new SortOrder<>(AdminUserSortField.NAME, false), new SortOrder<>(AdminUserSortField.EMAIL, true)), 0, 20));
+                List.of(new SortOrder<>(AdminUserSortField.NAME, false), new SortOrder<>(AdminUserSortField.EMAIL, true))),
+                PageRequest.of(0, 20));
         verify(listUsers).execute(new ListAdminUsersQuery(null, null, null, null, null,
-                List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)), 0, 20));
+                List.of(new SortOrder<>(AdminUserSortField.USERNAME, true))), PageRequest.of(0, 20));
         verify(listUsers).execute(new ListAdminUsersQuery(null, null, null, null, null,
-                List.of(new SortOrder<>(AdminUserSortField.ACTIVE, false)), 0, 20));
+                List.of(new SortOrder<>(AdminUserSortField.ACTIVE, false))), PageRequest.of(0, 20));
     }
 
     @Test
@@ -124,16 +137,52 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/admin/users").param("sort", "username; DROP TABLE users").with(superadmin()))
                 .andExpect(status().isBadRequest());
-        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class));
+        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class), any(Pageable.class));
     }
 
     @Test
-    void listRejectsInvalidPaginationAndFilters() throws Exception {
-        mockMvc.perform(get("/admin/users").param("page", "-1").with(superadmin()))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/admin/users").param("size", "101").with(superadmin()))
-                .andExpect(status().isBadRequest());
+    void listAcceptsAnySizeUpToTheMaximumAndDefaultsToTwenty() throws Exception {
+        when(listUsers.execute(any(ListAdminUsersQuery.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 500), 0));
+
+        mockMvc.perform(get("/admin/users").param("size", "500").with(superadmin())).andExpect(status().isOk());
+        mockMvc.perform(get("/admin/users").param("size", "37").with(superadmin())).andExpect(status().isOk());
+        mockMvc.perform(get("/admin/users").with(superadmin())).andExpect(status().isOk());
+
+        var query = new ListAdminUsersQuery(null, null, null, null, null);
+        verify(listUsers).execute(query, PageRequest.of(0, 500));
+        verify(listUsers).execute(query, PageRequest.of(0, 37));
+        verify(listUsers).execute(query, PageRequest.of(0, 20));
+    }
+
+    @Test
+    void listRejectsInvalidPaginationWithAClearProblemDetailAndNeverCorrectsIt() throws Exception {
+        for (String size : new String[] {"501", "0", "-1", "abc"}) {
+            mockMvc.perform(get("/admin/users").param("size", size).with(superadmin()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail").value("El tamaño de página debe estar entre 1 y 500."));
+        }
+        for (String page : new String[] {"-1", "abc"}) {
+            mockMvc.perform(get("/admin/users").param("page", page).with(superadmin()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail").value("La página debe ser un número mayor o igual que 0."));
+        }
+        mockMvc.perform(get("/admin/users").param("page", "2147483647").param("size", "500").with(superadmin()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("La página solicitada está fuera de rango."));
+        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class), any(Pageable.class));
+    }
+
+    @Test
+    void listRejectsInvalidFilters() throws Exception {
         mockMvc.perform(get("/admin/users").param("careerId", "TOOLONG").with(superadmin()))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void listRejectsMoreThanThreeSorts() throws Exception {
+        mockMvc.perform(get("/admin/users").param("sort", "username").param("sort", "name")
+                        .param("sort", "email").param("sort", "active").with(superadmin()))
                 .andExpect(status().isBadRequest());
     }
 
@@ -146,7 +195,7 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
     void exportRequiresTheExportPermissionEvenWithReadPermission() throws Exception {
         mockMvc.perform(get("/admin/users/export").with(superadmin())).andExpect(status().isForbidden());
         mockMvc.perform(get("/admin/users/export")).andExpect(status().isUnauthorized());
-        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class));
+        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class), any(Pageable.class));
     }
 
     @Test
@@ -156,8 +205,9 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
         var entry = new AdminUserDirectoryEntry(UUID.randomUUID(), "selene", "selene@uatf.edu.bo", "Selene", "=Rojas", true,
                 List.of("DIRECTOR", "SUPERADMIN"), AcademicScope.CAREER,
                 List.of(new UserAcademicContext(UUID.randomUUID(), UUID.randomUUID(), 4, "INF")));
-        when(listUsers.execute(any(ListAdminUsersQuery.class)))
-                .thenReturn(new AdminUserDirectoryPage(List.of(entry), 0, 1, 1, 1));
+        when(listUsers.execute(any(ListAdminUsersQuery.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(entry), PageRequest.of(0, 1), 1));
+        when(scrollUsers.execute(any(ListAdminUsersQuery.class), any(), anyInt())).thenReturn(List.of(entry));
         var sort = List.of(new SortOrder<>(AdminUserSortField.NAME, false));
 
         var started = mockMvc.perform(get("/admin/users/export").param("q", "sel").param("active", "true")
@@ -175,9 +225,10 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
                         + "Contexto académico,Estado\r\n"
                         + "selene,Selene,'=Rojas,selene@uatf.edu.bo,DIRECTOR; SUPERADMIN,CAREER,Facultad 4 · Carrera INF,Activo\r\n"));
 
-        // Same filters and order as the list, no page/size from the caller: a count probe, then one batch.
-        verify(listUsers).execute(new ListAdminUsersQuery("sel", true, "DIRECTOR", 4, "INF", sort, 0, 1));
-        verify(listUsers).execute(new ListAdminUsersQuery("sel", true, "DIRECTOR", 4, "INF", sort, 0, 100));
+        // Same filters and order as the list, no page/size from the caller: a count probe, then a keyset batch.
+        var query = new ListAdminUsersQuery("sel", true, "DIRECTOR", 4, "INF", sort);
+        verify(listUsers).execute(query, PageRequest.of(0, 1));
+        verify(scrollUsers).execute(query, null, 100);
         var operation = forClass(AdminAuditRecorder.Operation.class);
         verify(auditRecorder).begin(operation.capture());
         verify(auditRecorder, never()).recordLocal(any(), any(), any());
@@ -194,14 +245,15 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
     void exportOverTheCapIs422BeforeStreamingAndIsAudited() throws Exception {
         when(auditRecorder.recordLocal(any(), any(), any())).thenAnswer(invocation ->
                 ((java.util.function.Supplier<?>) invocation.getArgument(1)).get());
-        when(listUsers.execute(any(ListAdminUsersQuery.class)))
-                .thenReturn(new AdminUserDirectoryPage(List.of(), 0, 1, 4, 4));
+        when(listUsers.execute(any(ListAdminUsersQuery.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 1), 4));
 
         mockMvc.perform(get("/admin/users/export").with(exporter()))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.detail").value("La exportación supera el máximo de 3 filas; aplica más filtros."));
 
-        verify(listUsers).execute(any(ListAdminUsersQuery.class));
+        verify(listUsers).execute(any(ListAdminUsersQuery.class), any(Pageable.class));
+        verify(scrollUsers, never()).execute(any(), any(), anyInt());
         verify(auditRecorder).recordLocal(any(), any(), any());
         verify(auditRecorder, never()).begin(any());
     }
@@ -209,7 +261,8 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
     @Test
     void exportIsRefusedWith503AndSendsNothingWhenTheAuditRowCannotBeWritten() throws Exception {
         when(auditRecorder.begin(any())).thenThrow(new IllegalStateException("db down"));
-        when(listUsers.execute(any(ListAdminUsersQuery.class))).thenReturn(new AdminUserDirectoryPage(List.of(), 0, 1, 1, 1));
+        when(listUsers.execute(any(ListAdminUsersQuery.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 1), 1));
 
         mockMvc.perform(get("/admin/users/export").with(exporter()))
                 .andExpect(status().isServiceUnavailable())
@@ -217,14 +270,65 @@ class AdminUserDirectoryControllerTest extends BaseWebMvcTest {
                 .andExpect(jsonPath("$.detail").value("No se pudo registrar la auditoría de la exportación; inténtalo más tarde."));
 
         // Only the count probe ran: no batch was read and no CsvWriter body was ever built.
-        verify(listUsers).execute(any(ListAdminUsersQuery.class));
+        verify(listUsers).execute(any(ListAdminUsersQuery.class), any(Pageable.class));
+        verify(scrollUsers, never()).execute(any(), any(), anyInt());
     }
 
     @Test
     void exportRejectsInvalidSort() throws Exception {
         mockMvc.perform(get("/admin/users/export").param("sort", "password,asc").with(exporter()))
                 .andExpect(status().isBadRequest());
-        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class));
+        verify(listUsers, never()).execute(any(ListAdminUsersQuery.class), any(Pageable.class));
+    }
+
+    @Test
+    void exportContinuesFromTheLastRowOfEachFullBatchUntilAShortBatch() throws Exception {
+        var audit = mock(AdminAuditRecorder.PendingAudit.class);
+        when(auditRecorder.begin(any())).thenReturn(audit);
+        when(listUsers.execute(any(ListAdminUsersQuery.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 1), 1));
+        List<AdminUserDirectoryEntry> full = new java.util.ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            full.add(new AdminUserDirectoryEntry(UUID.randomUUID(), "user-%03d".formatted(i), "u%d@uatf.edu.bo".formatted(i),
+                    "Ana", "Flores", true, List.of(), AcademicScope.GLOBAL, List.of()));
+        }
+        var firstCursor = AdminUserCursor.after(full.getLast(), List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)));
+        when(scrollUsers.execute(any(), org.mockito.ArgumentMatchers.isNull(), anyInt())).thenReturn(full);
+        when(scrollUsers.execute(any(), org.mockito.ArgumentMatchers.eq(firstCursor), anyInt())).thenReturn(List.of());
+
+        var started = mockMvc.perform(get("/admin/users/export").with(exporter())).andExpect(request().asyncStarted()).andReturn();
+        mockMvc.perform(asyncDispatch(started)).andExpect(status().isOk());
+
+        verify(scrollUsers, org.mockito.Mockito.times(2)).execute(any(), any(), anyInt());
+        verify(scrollUsers).execute(any(), org.mockito.ArgumentMatchers.eq(firstCursor), org.mockito.ArgumentMatchers.eq(100));
+        verify(audit).succeeded(java.util.Map.of("rows", 100L));
+    }
+
+    @Test
+    void exportNeverWritesTheSameUserTwiceWhenAnEditMovedItPastTheCursor() throws Exception {
+        var audit = mock(AdminAuditRecorder.PendingAudit.class);
+        when(auditRecorder.begin(any())).thenReturn(audit);
+        when(listUsers.execute(any(ListAdminUsersQuery.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 1), 1));
+        List<AdminUserDirectoryEntry> full = new java.util.ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            full.add(new AdminUserDirectoryEntry(UUID.randomUUID(), "user-%03d".formatted(i), "u%d@uatf.edu.bo".formatted(i),
+                    "Ana", "Flores", true, List.of(), AcademicScope.GLOBAL, List.of()));
+        }
+        // The first user was renamed after being exported, so the next batch returns it again, followed by a new one.
+        var second = List.of(full.getFirst(), new AdminUserDirectoryEntry(UUID.randomUUID(), "zz-new", "zz@uatf.edu.bo",
+                "Zoe", "Zeta", true, List.of(), AcademicScope.GLOBAL, List.of()));
+        var firstCursor = AdminUserCursor.after(full.getLast(), List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)));
+        when(scrollUsers.execute(any(), org.mockito.ArgumentMatchers.isNull(), anyInt())).thenReturn(full);
+        when(scrollUsers.execute(any(), org.mockito.ArgumentMatchers.eq(firstCursor), anyInt())).thenReturn(second);
+
+        var started = mockMvc.perform(get("/admin/users/export").with(exporter())).andExpect(request().asyncStarted()).andReturn();
+        var csv = mockMvc.perform(asyncDispatch(started)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+
+        assertThat(csv.lines().filter(line -> line.contains("user-000,")).count()).isEqualTo(1);
+        assertThat(csv).contains("zz-new,");
+        verify(audit).succeeded(java.util.Map.of("rows", 101L));
     }
 
     @Test

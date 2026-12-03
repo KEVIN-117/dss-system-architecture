@@ -3,6 +3,8 @@ package uatf.dss.authservice.adapter.audit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -12,7 +14,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import uatf.dss.authservice.TestcontainersConfiguration;
 import uatf.dss.authservice.application.port.in.AdminAuditCursor;
-import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.AdminAuditSortField;
 import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
@@ -79,8 +80,8 @@ class AdminAuditLogIntegrationTest {
                 outcome == AuditOutcome.PENDING ? null : at);
     }
 
-    private static ListAdminAuditQuery all(int page, int size) {
-        return new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of(), page, size);
+    private static ListAdminAuditQuery all() {
+        return new ListAdminAuditQuery(null, null, null, null, null, null, null, null, List.of());
     }
 
     private long count() {
@@ -109,7 +110,7 @@ class AdminAuditLogIntegrationTest {
 
         repository.appendIndependently(original);
 
-        AdminAuditEntry stored = repository.search(all(0, 10)).content().getFirst();
+        AdminAuditEntry stored = repository.search(all(), PageRequest.of(0, 10)).getContent().getFirst();
         assertThat(stored.id()).isEqualTo(original.id());
         assertThat(stored.actor()).isEqualTo(ANA);
         assertThat(stored.occurredAt()).isEqualTo(original.occurredAt());
@@ -129,12 +130,12 @@ class AdminAuditLogIntegrationTest {
         repository.appendIndependently(entry(LUIS, "ROLE_CREATED", AuditTargetType.ROLE, "COORDINADOR", base.plusSeconds(7200), AuditOutcome.SUCCESS, null));
         repository.appendIndependently(entry(LUIS, "USER_CREATED", AuditTargetType.USER, "u-2", base.plusSeconds(86400 * 30), AuditOutcome.SUCCESS, null));
 
-        AdminAuditPage firstPage = repository.search(all(0, 3));
-        assertThat(firstPage.totalElements()).isEqualTo(4);
-        assertThat(firstPage.totalPages()).isEqualTo(2);
-        assertThat(firstPage.content()).extracting(AdminAuditEntry::action)
+        Page<AdminAuditEntry> firstPage = repository.search(all(), PageRequest.of(0, 3));
+        assertThat(firstPage.getTotalElements()).isEqualTo(4);
+        assertThat(firstPage.getTotalPages()).isEqualTo(2);
+        assertThat(firstPage.getContent()).extracting(AdminAuditEntry::action)
                 .containsExactly("USER_CREATED", "ROLE_CREATED", "USER_DISABLED");
-        assertThat(repository.search(all(1, 3)).content()).extracting(AdminAuditEntry::targetId).containsExactly("u-1");
+        assertThat(repository.search(all(), PageRequest.of(1, 3)).getContent()).extracting(AdminAuditEntry::targetId).containsExactly("u-1");
 
         assertThat(search("ana.admin", null, null, null, null, null, null)).hasSize(2);
         assertThat(search("kc-luis", null, null, null, null, null, null)).hasSize(2);
@@ -171,11 +172,11 @@ class AdminAuditLogIntegrationTest {
         // Two entries share the actor "ana.admin": the tie falls back to id DESC.
         assertThat(ordered(AdminAuditSortField.ACTOR, true).subList(0, 2)).extracting(e -> e.id().toString())
                 .isSortedAccordingTo(java.util.Comparator.reverseOrder());
-        AdminAuditPage secondPage = repository.search(new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null,
-                List.of(new SortOrder<>(AdminAuditSortField.ACTION, true)), 1, 2));
-        assertThat(secondPage.totalElements()).isEqualTo(3);
-        assertThat(secondPage.totalPages()).isEqualTo(2);
-        assertThat(secondPage.content()).extracting(AdminAuditEntry::action).containsExactly("USER_CREATED");
+        Page<AdminAuditEntry> secondPage = repository.search(new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null,
+                List.of(new SortOrder<>(AdminAuditSortField.ACTION, true))), PageRequest.of(1, 2));
+        assertThat(secondPage.getTotalElements()).isEqualTo(3);
+        assertThat(secondPage.getTotalPages()).isEqualTo(2);
+        assertThat(secondPage.getContent()).extracting(AdminAuditEntry::action).containsExactly("USER_CREATED");
     }
 
     @Test
@@ -207,28 +208,28 @@ class AdminAuditLogIntegrationTest {
 
         List<AdminAuditEntry> found = repository.search(new ListAdminAuditQuery(null, null, null,
                 List.of(AuditTargetType.USER, AuditTargetType.CLIENT, AuditTargetType.USER), null, null, null, null,
-                List.of(), 0, 50)).content();
+                List.of()), PageRequest.of(0, 50)).getContent();
         assertThat(found).extracting(AdminAuditEntry::targetId).containsExactly("c-1", "u-1");
         assertThat(repository.search(new ListAdminAuditQuery(null, null, null, List.of(AuditTargetType.USER, AuditTargetType.CLIENT),
-                null, AuditOutcome.FAILURE, null, null, List.of(), 0, 50)).content())
+                null, AuditOutcome.FAILURE, null, null, List.of()), PageRequest.of(0, 50)).getContent())
                 .extracting(AdminAuditEntry::targetId).containsExactly("c-1");
     }
 
     private List<AdminAuditEntry> ordered(AdminAuditSortField field, boolean ascending) {
         return repository.search(new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null,
-                List.of(new SortOrder<>(field, ascending)), 0, 50)).content();
+                List.of(new SortOrder<>(field, ascending))), PageRequest.of(0, 50)).getContent();
     }
 
     private List<AdminAuditEntry> searchText(String q) {
         return repository.search(new ListAdminAuditQuery(null, null, q, List.of(), null, null, null, null,
-                List.of(), 0, 50)).content();
+                List.of()), PageRequest.of(0, 50)).getContent();
     }
 
     private List<AdminAuditEntry> search(String actor, String action, AuditTargetType type, String targetId,
                                          AuditOutcome outcome, Instant from, Instant to) {
         return repository.search(new ListAdminAuditQuery(actor, action, null, type == null ? List.of() : List.of(type), targetId, outcome, from, to,
-                List.of(), 0, 50))
-                .content();
+                List.of()), PageRequest.of(0, 50))
+                .getContent();
     }
 
     @Test
@@ -243,7 +244,7 @@ class AdminAuditLogIntegrationTest {
             throw new IllegalStateException("rollback");
         })).hasMessage("rollback");
 
-        assertThat(repository.search(all(0, 10)).content()).extracting(AdminAuditEntry::id)
+        assertThat(repository.search(all(), PageRequest.of(0, 10)).getContent()).extracting(AdminAuditEntry::id)
                 .containsExactly(independent.id());
     }
 
@@ -256,7 +257,7 @@ class AdminAuditLogIntegrationTest {
         repository.completeIndependently(pending.completed(AuditOutcome.SUCCESS, Map.of("name", "COORDINADOR"), null,
                 Instant.now()));
 
-        AdminAuditEntry stored = repository.search(all(0, 10)).content().getFirst();
+        AdminAuditEntry stored = repository.search(all(), PageRequest.of(0, 10)).getContent().getFirst();
         assertThat(count()).isEqualTo(1);
         assertThat(stored.outcome()).isEqualTo(AuditOutcome.SUCCESS);
         assertThat(stored.after()).containsEntry("name", "COORDINADOR");
@@ -271,7 +272,7 @@ class AdminAuditLogIntegrationTest {
         assertThatThrownBy(() -> setContexts.execute(new SetUserAcademicContextsCommand(ANA, unknownUser, List.of())))
                 .isInstanceOf(UserNotFoundException.class);
 
-        List<AdminAuditEntry> rows = repository.search(all(0, 10)).content();
+        List<AdminAuditEntry> rows = repository.search(all(), PageRequest.of(0, 10)).getContent();
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst().outcome()).isEqualTo(AuditOutcome.FAILURE);
         assertThat(rows.getFirst().action()).isEqualTo("USER_ACADEMIC_CONTEXTS_REPLACED");
@@ -291,7 +292,7 @@ class AdminAuditLogIntegrationTest {
 
         setContexts.execute(new SetUserAcademicContextsCommand(ANA, rector.id(), List.of()));
 
-        AdminAuditEntry row = repository.search(all(0, 10)).content().getFirst();
+        AdminAuditEntry row = repository.search(all(), PageRequest.of(0, 10)).getContent().getFirst();
         assertThat(row.outcome()).isEqualTo(AuditOutcome.SUCCESS);
         assertThat(row.actor()).isEqualTo(ANA);
         assertThat(row.before()).containsEntry("academicContexts", List.of());
@@ -310,10 +311,10 @@ class AdminAuditLogIntegrationTest {
 
         List<AdminAuditEntry> all = new ArrayList<>();
         for (int page = 0; page < 3; page++) {
-            AdminAuditPage result = repository.search(all(page, 3));
-            assertThat(result.totalElements()).isEqualTo(7);
-            assertThat(result.totalPages()).isEqualTo(3);
-            all.addAll(result.content());
+            Page<AdminAuditEntry> result = repository.search(all(), PageRequest.of(page, 3));
+            assertThat(result.getTotalElements()).isEqualTo(7);
+            assertThat(result.getTotalPages()).isEqualTo(3);
+            all.addAll(result.getContent());
         }
 
         assertThat(all).hasSize(7);
@@ -345,7 +346,7 @@ class AdminAuditLogIntegrationTest {
         assertThat(searchText("a!m")).extracting(AdminAuditEntry::targetId).containsExactly("hola!mundo");
         assertThat(searchText("!")).extracting(AdminAuditEntry::targetId).containsExactly("hola!mundo");
         assertThat(repository.search(new ListAdminAuditQuery("kc-ana", "USER_CREATED", "HOLA", List.of(AuditTargetType.USER),
-                "holamundo", AuditOutcome.SUCCESS, base, base.plusSeconds(3600), List.of(), 0, 10)).content())
+                "holamundo", AuditOutcome.SUCCESS, base, base.plusSeconds(3600), List.of()), PageRequest.of(0, 10)).getContent())
                 .extracting(AdminAuditEntry::targetId).containsExactly("holamundo");
     }
 
@@ -388,7 +389,7 @@ class AdminAuditLogIntegrationTest {
                 List.of(new SortOrder<>(AdminAuditSortField.OUTCOME, false), new SortOrder<>(AdminAuditSortField.OCCURRED_AT, true),
                         new SortOrder<>(AdminAuditSortField.ACTOR, true)));
         return sorts.stream().map(sort -> new ListAdminAuditQuery(null, null, null, List.of(), null, null, null, null,
-                sort, 0, 1)).toList();
+                sort)).toList();
     }
 
     @Test
@@ -397,7 +398,7 @@ class AdminAuditLogIntegrationTest {
         seedForScroll();
         for (ListAdminAuditQuery filters : sortVariants()) {
             List<AdminAuditEntry> listed = repository.search(new ListAdminAuditQuery(null, null, null, List.of(), null,
-                    null, null, null, filters.sort(), 0, 50)).content();
+                    null, null, null, filters.sort()), PageRequest.of(0, 50)).getContent();
 
             assertThat(scrollAll(filters, 2, () -> { })).as("sort %s", filters.sort())
                     .extracting(AdminAuditEntry::id).containsExactlyElementsOf(listed.stream().map(AdminAuditEntry::id).toList());
@@ -409,10 +410,10 @@ class AdminAuditLogIntegrationTest {
     void scrollAppliesFilters() {
         seedForScroll();
         ListAdminAuditQuery filters = new ListAdminAuditQuery("ana.admin", null, null, List.of(), null, AuditOutcome.SUCCESS,
-                null, null, List.of(), 0, 1);
+                null, null, List.of());
 
         List<AdminAuditEntry> listed = repository.search(new ListAdminAuditQuery("ana.admin", null, null, List.of(), null,
-                AuditOutcome.SUCCESS, null, null, List.of(), 0, 50)).content();
+                AuditOutcome.SUCCESS, null, null, List.of()), PageRequest.of(0, 50)).getContent();
 
         assertThat(listed).extracting(AdminAuditEntry::targetId).containsExactlyInAnyOrder("seed-0", "seed-6");
         assertThat(scrollAll(filters, 1, () -> { })).extracting(AdminAuditEntry::id)
@@ -426,7 +427,7 @@ class AdminAuditLogIntegrationTest {
             cleanUp();
             seedForScroll();
             Set<UUID> original = new HashSet<>(repository.search(new ListAdminAuditQuery(null, null, null, List.of(), null,
-                    null, null, null, List.of(), 0, 50)).content().stream().map(AdminAuditEntry::id).toList());
+                    null, null, null, List.of()), PageRequest.of(0, 50)).getContent().stream().map(AdminAuditEntry::id).toList());
 
             List<AdminAuditEntry> scanned = scrollAll(filters, 2, () -> {
                 Instant newest = Instant.parse("2026-12-01T00:00:00Z");
