@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
   DataTable,
+  MAX_PAGE_SIZE,
   Input,
   Loader,
 } from '@dss-monorepo/design-system';
@@ -164,7 +165,11 @@ function PermissionGroupTable({ resource, permissions, canWrite, onEdit, onDelet
   onEdit: (permission: IamPermission) => void;
   onDelete: (name: string) => void;
 }) {
-  const tableUrlState = useTableUrlState({ prefix: `${resource}.`, defaults: { sorting: PERMISSION_DEFAULT_SORT } });
+  const tableUrlState = useTableUrlState({
+    prefix: `${resource}.`,
+    defaults: { sorting: PERMISSION_DEFAULT_SORT },
+    maxPageSize: MAX_PAGE_SIZE,
+  });
   const columns = React.useMemo<TableColumn<IamPermission>[]>(() => {
     const base: TableColumn<IamPermission>[] = [
       {
@@ -221,6 +226,7 @@ function PermissionGroupTable({ resource, permissions, canWrite, onEdit, onDelet
   return (
     <DataTable<IamPermission>
       {...tableUrlState}
+      pageSizeMode="free"
       className="rounded-none border-0 shadow-none"
       caption={`Permisos de ${resource}`}
       columns={columns}

@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
   DataTable,
+  MAX_PAGE_SIZE,
   Input,
   Select,
   Textarea,
@@ -91,7 +92,7 @@ export function AdminClientsPage() {
     return () => controller.abort();
   }, [load]);
 
-  const tableUrlState = useTableUrlState({ defaults: { sorting: CLIENT_DEFAULT_SORT } });
+  const tableUrlState = useTableUrlState({ defaults: { sorting: CLIENT_DEFAULT_SORT }, maxPageSize: MAX_PAGE_SIZE });
   const columns = React.useMemo<TableColumn<IamClient>[]>(
     () => [
       {
@@ -226,6 +227,7 @@ export function AdminClientsPage() {
       )}
       <DataTable<IamClient>
         {...tableUrlState}
+        pageSizeMode="free"
         caption="Aplicaciones registradas"
         columns={columns}
         data={clients}

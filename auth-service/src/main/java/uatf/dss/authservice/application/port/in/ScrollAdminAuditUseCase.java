@@ -9,7 +9,7 @@ public interface ScrollAdminAuditUseCase {
 
     /**
      * Up to {@code limit} entries that follow {@code after} (the start when {@code null}) with the filters and order
-     * of {@code query}; its {@code page} and {@code size} are ignored.
+     * of {@code query}.
      */
     List<AdminAuditEntry> execute(ListAdminAuditQuery query, AdminAuditCursor after, int limit);
 }

@@ -71,10 +71,12 @@ paths:
           schema: { type: string, pattern: '^[A-Za-z0-9]{3}$' }
         - name: page
           in: query
+          description: Página, desde 0. Un valor negativo o no numérico, o una página cuyo desplazamiento no cabe en un entero, responde 400.
           schema: { type: integer, minimum: 0, default: 0 }
         - name: size
           in: query
-          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+          description: 'Filas por página, de 1 al máximo configurado (`app.pagination.max-page-size`, 500 por defecto). Un valor fuera de rango o no numérico responde 400; nunca se corrige.'
+          schema: { type: integer, minimum: 1, maximum: 500, default: 20 }
         - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Un campo o dirección no permitidos responden 400. Campos: username, name (apellido y nombre), email, active.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(username|name|email|active)(,(asc|desc))?$' } } }
       responses:
         '200':
@@ -223,8 +225,8 @@ paths:
         - { name: outcome, in: query, schema: { type: string, enum: [PENDING, SUCCESS, FAILURE] } }
         - { name: from, in: query, description: Desde (incluido), ISO-8601, schema: { type: string, format: date-time } }
         - { name: to, in: query, description: Hasta (excluido), ISO-8601, schema: { type: string, format: date-time } }
-        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
-        - { name: size, in: query, description: 'Filas por página, de 1 al máximo configurado (`app.audit.max-page-size`, 500 por defecto). Fuera de rango responde 400.', schema: { type: integer, minimum: 1, maximum: 500, default: 20 } }
+        - { name: page, in: query, description: Página, desde 0. Un valor negativo o no numérico, o una página cuyo desplazamiento no cabe en un entero, responde 400., schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, description: 'Filas por página, de 1 al máximo configurado (`app.pagination.max-page-size`, 500 por defecto). Un valor fuera de rango o no numérico responde 400; nunca se corrige.', schema: { type: integer, minimum: 1, maximum: 500, default: 20 } }
         - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Un campo o dirección no permitidos responden 400. Campos: occurredAt, actor, action, outcome.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(occurredAt|actor|action|outcome)(,(asc|desc))?$' } } }
       responses:
         '200':
@@ -799,8 +801,8 @@ paths:
         Orden por defecto: `clientId` ascendente; `clientId` siempre desempata.
       parameters:
         - { name: search, in: query, description: Filtra por clientId (contiene, sin distinguir mayúsculas), schema: { type: string, maxLength: 64 } }
-        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
-        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: page, in: query, description: Página, desde 0. Un valor negativo o no numérico, o una página cuyo desplazamiento no cabe en un entero, responde 400., schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, description: 'Filas por página, de 1 al máximo configurado (`app.pagination.max-page-size`, 500 por defecto). Un valor fuera de rango o no numérico responde 400; nunca se corrige.', schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
         - { name: sort, in: query, description: 'Orden `campo,asc|desc`; repetible (máximo 3). Un campo o dirección no permitidos responden 400. Campos: clientId, name, type, enabled.', style: form, explode: true, schema: { type: array, items: { type: string, pattern: '^(clientId|name|type|enabled)(,(asc|desc))?$' } } }
       responses:
         '200':

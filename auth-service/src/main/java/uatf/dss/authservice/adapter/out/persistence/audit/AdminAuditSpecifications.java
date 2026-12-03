@@ -7,6 +7,7 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 import org.springframework.data.jpa.domain.Specification;
+import uatf.dss.authservice.adapter.out.persistence.LikePatterns;
 import uatf.dss.authservice.application.port.in.AdminAuditCursor;
 import uatf.dss.authservice.application.port.in.AdminAuditSortField;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
@@ -58,12 +59,12 @@ final class AdminAuditSpecifications {
         }
         if (hasText(query.q())) {
             // Case-insensitive "contains"; the user's %, _ and ! are escaped with '!' and match literally.
-            var pattern = cb.lower(cb.literal(containsPattern(query.q())));
+            var pattern = cb.lower(cb.literal(LikePatterns.contains(query.q())));
             predicates.add(cb.or(
-                    cb.like(cb.lower(root.<String>get("actorUsername")), pattern, '!'),
-                    cb.like(cb.lower(root.<String>get("actorKeycloakId")), pattern, '!'),
-                    cb.like(cb.lower(root.<String>get("action")), pattern, '!'),
-                    cb.like(cb.lower(root.<String>get("targetId")), pattern, '!')));
+                    cb.like(cb.lower(root.<String>get("actorUsername")), pattern, LikePatterns.ESCAPE),
+                    cb.like(cb.lower(root.<String>get("actorKeycloakId")), pattern, LikePatterns.ESCAPE),
+                    cb.like(cb.lower(root.<String>get("action")), pattern, LikePatterns.ESCAPE),
+                    cb.like(cb.lower(root.<String>get("targetId")), pattern, LikePatterns.ESCAPE)));
         }
         if (!query.targetTypes().isEmpty()) {
             var types = new LinkedHashSet<String>();
@@ -109,11 +110,6 @@ final class AdminAuditSpecifications {
             case ACTION -> "action";
             case OUTCOME -> "outcome";
         };
-    }
-
-    private static String containsPattern(String text) {
-        String escaped = text.trim().replace("!", "!!").replace("%", "!%").replace("_", "!_");
-        return "%" + escaped + "%";
     }
 
     private static boolean hasText(String value) {

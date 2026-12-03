@@ -16,7 +16,14 @@ vi.mock('@dss-monorepo/rbac', () => ({ useHasPermission }));
 vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).navigationMock('/roles'));
 
 import { IamRequestError } from '../data-access/iam-users';
+import * as navigation from 'next/navigation';
 import { AdminRolesPage } from './AdminRolesPage';
+
+/** The in-memory router of the `next/navigation` mock above. */
+const router = navigation as unknown as {
+  useRouter: () => { replace: (url: string) => void };
+  currentQuery: () => string;
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -157,5 +164,27 @@ describe('AdminRolesPage', () => {
     fireEvent.change(screen.getByLabelText('Buscar en Roles del realm'), { target: { value: 'facultad' } });
     await waitFor(() => expect(bodyRows(screen.getByRole('table', { name: 'Roles del realm' }))).toHaveLength(1));
     expect(screen.getByRole('table', { name: 'Roles del realm' }).textContent).toContain('DECANO');
+  });
+
+  it('lets the user type any page size up to 500 in a free input, without a select, and keeps it in the URL', async () => {
+    render(<AdminRolesPage />);
+    await screen.findByRole('table', { name: 'Roles del realm' });
+
+    const size = screen.getByLabelText('Filas por página');
+    expect(size.tagName).toBe('INPUT');
+    expect(screen.queryByRole('combobox', { name: 'Filas por página' })).toBeNull();
+    fireEvent.change(size, { target: { value: '37' } });
+    fireEvent.keyDown(size, { key: 'Enter' });
+
+    await waitFor(() => expect(router.currentQuery()).toContain('size=37'));
+  });
+
+  it('adjusts a size above 500 with the notice', async () => {
+    router.useRouter().replace('/roles?size=99999');
+    render(<AdminRolesPage />);
+    await screen.findByRole('table', { name: 'Roles del realm' });
+
+    await waitFor(() => expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy());
+    expect(router.currentQuery()).toContain('size=500');
   });
 });

@@ -1,7 +1,6 @@
 package uatf.dss.authservice.configuration;
 
 import org.springframework.context.annotation.Bean;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import uatf.dss.authservice.application.port.in.GetAuthUserProfileUseCase;
 import uatf.dss.authservice.application.port.in.ListAcademicCatalogUseCase;
@@ -39,7 +38,6 @@ import uatf.dss.authservice.application.port.out.IdentityClientAdminPort;
 import uatf.dss.authservice.application.port.in.IamRoleAdministrationUseCase;
 
 @Configuration
-@EnableConfigurationProperties(AuditProperties.class)
 public class ApplicationConfig {
 
     @Bean
@@ -87,9 +85,8 @@ public class ApplicationConfig {
     }
 
     @Bean
-    public ListAdminAuditService listAdminAuditService(AdminAuditLogRepository auditLogRepository,
-                                                       AuditProperties auditProperties) {
-        return new ListAdminAuditService(auditLogRepository, auditProperties.maxPageSize());
+    public ListAdminAuditService listAdminAuditService(AdminAuditLogRepository auditLogRepository) {
+        return new ListAdminAuditService(auditLogRepository);
     }
 
     @Bean

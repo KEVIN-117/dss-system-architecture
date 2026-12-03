@@ -6,13 +6,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import uatf.dss.authservice.TestcontainersConfiguration;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
+import uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry;
 import uatf.dss.authservice.application.port.in.AdminUserSortField;
 import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.out.UserRepository;
 import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
+import uatf.dss.authservice.domain.model.AcademicScope;
 import uatf.dss.authservice.domain.model.User;
 
 import java.util.Optional;
@@ -142,12 +146,12 @@ public class UserRepositoryAdapterIntegrationTest {
         jdbcTemplate.update("INSERT INTO user_academic_contexts (user_id, faculty_id, career_id) VALUES (?, 4, 'INF'), (?, 5, 'MED')",
                 matching.id(), wrongContext.id());
 
-        var page = userRepository.searchDirectory("DIRECTORY", true, "directory_test_role", 4, "INF", List.of(), 0, 1);
+        var page = userRepository.searchDirectory("DIRECTORY", true, "directory_test_role", 4, "INF", List.of(), PageRequest.of(0, 1));
 
-        assertEquals(1, page.users().size());
-        assertEquals(matching.id(), page.users().getFirst().id());
-        assertEquals(1, page.totalElements());
-        assertEquals(1, page.totalPages());
+        assertEquals(1, page.getContent().size());
+        assertEquals(matching.id(), page.getContent().getFirst().id());
+        assertEquals(1, page.getTotalElements());
+        assertEquals(1, page.getTotalPages());
     }
 
     @Test
@@ -157,7 +161,8 @@ public class UserRepositoryAdapterIntegrationTest {
         userRepository.save(User.create(null, UUID.randomUUID(), "sort.beto", "alfa@uatf.edu.bo", "Beto", "Zurita", false));
         userRepository.save(User.create(null, UUID.randomUUID(), "sort.abel", "medio@uatf.edu.bo", "Abel", "Mamani", true));
 
-        assertEquals(List.of("sort.abel", "sort.beto", "sort.carla"), usernames(List.of()),
+        assertEquals(List.of("sort.abel", "sort.beto", "sort.carla"), usernames(new uatf.dss.authservice.application.port.in.ListAdminUsersQuery(null, null, null, null, null)
+                .effectiveSort()),
                 "default is username ascending");
         assertEquals(List.of("sort.carla", "sort.beto", "sort.abel"),
                 usernames(List.of(new SortOrder<>(AdminUserSortField.USERNAME, false))));
@@ -172,15 +177,169 @@ public class UserRepositoryAdapterIntegrationTest {
         assertEquals(byActive, usernames(List.of(new SortOrder<>(AdminUserSortField.ACTIVE, true))),
                 "ties fall back to id, so repeated reads agree");
         var secondPage = userRepository.searchDirectory("sort.", null, null, null, null,
-                List.of(new SortOrder<>(AdminUserSortField.NAME, true)), 1, 2);
-        assertEquals(3, secondPage.totalElements());
-        assertEquals(2, secondPage.totalPages());
-        assertEquals(List.of("sort.beto"), secondPage.users().stream().map(User::username).toList());
+                List.of(new SortOrder<>(AdminUserSortField.NAME, true)), PageRequest.of(1, 2));
+        assertEquals(3, secondPage.getTotalElements());
+        assertEquals(2, secondPage.getTotalPages());
+        assertEquals(List.of("sort.beto"), secondPage.getContent().stream().map(User::username).toList());
     }
 
     private List<String> usernames(List<SortOrder<AdminUserSortField>> sort) {
-        return userRepository.searchDirectory("sort.", null, null, null, null, sort, 0, 50).users().stream()
+        return userRepository.searchDirectory("sort.", null, null, null, null, sort, PageRequest.of(0, 50)).getContent().stream()
                 .map(User::username).toList();
+    }
+
+    @Test
+    @DisplayName("q treats %, _ and ! as literal text (IAM-029 C5)")
+    void searchTreatsLikeWildcardsAsLiteralText() {
+        userRepository.save(User.create(null, UUID.randomUUID(), "lit.a_b", "under@uatf.edu.bo", "Ana", "Uno", true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "lit.axb", "plain@uatf.edu.bo", "Ana", "Dos", true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "lit.pct", "pct@uatf.edu.bo", "100%", "Tres", true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "lit.pcx", "pcx@uatf.edu.bo", "100x", "Cuatro", true));
+        userRepository.save(User.create(null, UUID.randomUUID(), "lit.bang", "bang@uatf.edu.bo", "Hey!", "Cinco", true));
+
+        assertEquals(List.of("lit.a_b"), search("a_b"), "'_' must not match 'x'");
+        assertEquals(List.of("lit.pct"), search("100%"), "'%' must not match any suffix");
+        assertEquals(List.of("lit.bang"), search("y!"));
+        assertEquals(List.of("lit.pct"), search("%"));
+        assertEquals(List.of("lit.a_b"), search("_"));
+        assertEquals(List.of("lit.bang"), search("!"));
+        assertEquals(List.of("lit.axb"), search("LIT.AXB"), "still case-insensitive");
+    }
+
+    private List<String> search(String q) {
+        return userRepository.searchDirectory(q, null, null, null, null,
+                List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)), PageRequest.of(0, 50)).getContent()
+                .stream().map(User::username).toList();
+    }
+
+    @Test
+    @DisplayName("Name order keeps PostgreSQL nulls: ASC nulls last, DESC nulls first; id ASC breaks ties (IAM-029 C8)")
+    void ordersByNameWithExplicitNullPrecedence() {
+        saveNamed("nul.both", null, null);
+        saveNamed("nul.last", "Beto", null);
+        saveNamed("nul.first", null, "Zurita");
+        saveNamed("nul.full", "Carla", "Mamani");
+        saveNamed("nul.other", "Abel", "Mamani");
+
+        assertEquals(List.of("nul.other", "nul.full", "nul.first", "nul.last", "nul.both"),
+                nulUsernames(new SortOrder<>(AdminUserSortField.NAME, true)),
+                "(last, first) ascending: nulls last in each key");
+        assertEquals(List.of("nul.both", "nul.last", "nul.first", "nul.full", "nul.other"),
+                nulUsernames(new SortOrder<>(AdminUserSortField.NAME, false)),
+                "(last, first) descending: nulls first in each key");
+    }
+
+    private User saveNamed(String username, String firstName, String lastName) {
+        return userRepository.save(User.create(null, UUID.randomUUID(), username, username + "@uatf.edu.bo", firstName,
+                lastName, true));
+    }
+
+    private List<String> nulUsernames(SortOrder<AdminUserSortField> order) {
+        return userRepository.searchDirectory("nul.", null, null, null, null, List.of(order), PageRequest.of(0, 50))
+                .getContent().stream().map(User::username).toList();
+    }
+
+    @Test
+    @DisplayName("A keyset scan in batches of 2 yields exactly the listing order, for every sort, nulls and role filter included")
+    void scrollDirectoryMatchesTheListingOrder() {
+        seedForScroll();
+        jdbcTemplate.update("INSERT INTO roles (id, name, description) VALUES (901, 'SCROLL_TEST_ROLE', 'scroll test') ON CONFLICT (id) DO NOTHING");
+        jdbcTemplate.update("INSERT INTO user_roles (user_id, role_id) SELECT id, 901 FROM users WHERE username LIKE 'scr.%'");
+
+        for (String role : new String[] {null, "scroll_test_role"}) {
+            for (List<SortOrder<AdminUserSortField>> sort : sortVariants()) {
+                List<String> listed = userRepository.searchDirectory("scr.", null, role, null, null, sort, PageRequest.of(0, 50))
+                        .getContent().stream().map(User::username).toList();
+
+                assertEquals(10, listed.size());
+                assertEquals(listed, scrollAll(role, sort, 2, () -> { }), "sort " + sort + " role " + role);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Users created before and after the cursor, or whose sort value changes, never repeat or hide an original one (IAM-029 C7)")
+    void scrollDirectoryIsStableWhileUsersChange() {
+        for (List<SortOrder<AdminUserSortField>> sort : sortVariants()) {
+            jdbcTemplate.execute("TRUNCATE TABLE user_academic_contexts, user_roles, users CASCADE");
+            seedForScroll();
+            Set<java.util.UUID> original = Set.copyOf(userRepository.searchDirectory("scr.", null, null, null, null, sort,
+                    PageRequest.of(0, 50)).getContent().stream().map(User::id).toList());
+            java.util.UUID renamed = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = 'scr.a'", java.util.UUID.class);
+
+            List<java.util.UUID> scanned = scrollAllUsers(null, sort, 2, () -> {
+                saveNamed("scr.new-before", null, "Aaaa");
+                saveNamed("scr.new-after", "Zzzz", "Zzzz");
+                saveNamed("scr.new-null", null, null);
+                // An already exported user changes the value it is ordered by: it must not come back.
+                jdbcTemplate.update("UPDATE users SET username = 'scr.zz-renamed', last_name = 'Zzzz', is_active = NOT is_active "
+                        + "WHERE username = 'scr.a'");
+            });
+
+            // The renamed row moved its own sort key, so it may legitimately be seen twice; no other id may repeat.
+            List<java.util.UUID> others = scanned.stream().filter(id -> !id.equals(renamed)).toList();
+            assertEquals(others.size(), Set.copyOf(others).size(), "no repeated ids for " + sort + ": " + scanned);
+            for (java.util.UUID id : original) {
+                if (!id.equals(renamed)) {
+                    assertTrue(scanned.contains(id), id + " is missing for " + sort + ": " + scanned);
+                }
+            }
+        }
+    }
+
+    private void seedForScroll() {
+        // Repeated names and nulls in both keys, so every key ties somewhere and the id decides.
+        saveNamed("scr.a", "Ana", "Mamani");
+        saveNamed("scr.b", "Ana", "Mamani");
+        saveNamed("scr.c", null, "Mamani");
+        saveNamed("scr.d", "Ana", null);
+        saveNamed("scr.e", null, null);
+        saveNamed("scr.f", null, null);
+        saveNamed("scr.g", "Beto", "Zurita");
+        saveNamed("scr.h", "Abel", "Quispe");
+        saveNamed("scr.i", "Abel", null);
+        User inactive = saveNamed("scr.j", "Carla", "Quispe");
+        userRepository.save(new User(inactive.id(), inactive.keycloakId(), inactive.username(), inactive.email(),
+                inactive.firstName(), inactive.lastName(), false));
+    }
+
+    private static List<List<SortOrder<AdminUserSortField>>> sortVariants() {
+        return List.of(
+                List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)),
+                List.of(new SortOrder<>(AdminUserSortField.USERNAME, false)),
+                List.of(new SortOrder<>(AdminUserSortField.NAME, true)),
+                List.of(new SortOrder<>(AdminUserSortField.NAME, false)),
+                List.of(new SortOrder<>(AdminUserSortField.ACTIVE, true)),
+                List.of(new SortOrder<>(AdminUserSortField.ACTIVE, false)),
+                List.of(new SortOrder<>(AdminUserSortField.EMAIL, false)),
+                List.of(new SortOrder<>(AdminUserSortField.ACTIVE, false), new SortOrder<>(AdminUserSortField.NAME, true)));
+    }
+
+    private List<String> scrollAll(String role, List<SortOrder<AdminUserSortField>> sort, int batch, Runnable afterFirstBatch) {
+        return scrollAllUsers(role, sort, batch, afterFirstBatch).stream()
+                .map(id -> jdbcTemplate.queryForObject("SELECT username FROM users WHERE id = ?", String.class, id)).toList();
+    }
+
+    private List<java.util.UUID> scrollAllUsers(String role, List<SortOrder<AdminUserSortField>> sort, int batch,
+                                                Runnable afterFirstBatch) {
+        List<java.util.UUID> usernames = new java.util.ArrayList<>();
+        AdminUserCursor cursor = null;
+        boolean first = true;
+        List<SortOrder<AdminUserSortField>> effective = sort.isEmpty()
+                ? List.of(new SortOrder<>(AdminUserSortField.USERNAME, true)) : sort;
+        while (true) {
+            List<User> chunk = userRepository.scrollDirectory("scr.", null, role, null, null, sort, cursor, batch);
+            chunk.forEach(user -> usernames.add(user.id()));
+            if (chunk.size() < batch) break;
+            User last = chunk.getLast();
+            cursor = AdminUserCursor.after(new AdminUserDirectoryEntry(last.id(), last.username(), last.email().email(),
+                    last.firstName(), last.lastName(), last.isActive(), List.of(), AcademicScope.GLOBAL, List.of()), effective);
+            if (first) {
+                afterFirstBatch.run();
+                first = false;
+            }
+        }
+        return usernames;
     }
 
     @Test

@@ -17,6 +17,7 @@ vi.mock('next/navigation', async () => (await import('../lib/navigation-mock')).
 
 import { IamRequestError } from '../data-access/iam-users';
 import type { IamClient } from '../data-access/iam-clients';
+import * as navigation from 'next/navigation';
 import { AdminClientsPage } from './AdminClientsPage';
 
 const becas: IamClient = {
@@ -36,6 +37,12 @@ const olap: IamClient = { ...becas, clientId: 'olap-service', name: null, system
 const spa: IamClient = { ...becas, clientId: 'mi-spa', name: null, type: 'PUBLIC' };
 
 const writeText = vi.fn();
+
+/** The in-memory router of the `next/navigation` mock above. */
+const router = navigation as unknown as {
+  useRouter: () => { replace: (url: string) => void };
+  currentQuery: () => string;
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -195,5 +202,27 @@ describe('AdminClientsPage', () => {
     const secret = await screen.findByRole('dialog', { name: 'Secreto de portal-becas' });
     expect((within(secret).getByLabelText('Secreto') as HTMLInputElement).value).toBe('nuevo-secreto');
     expect(screen.getByText(/El anterior ya no es válido/)).toBeTruthy();
+  });
+
+  it('lets the user type any page size up to 500 in a free input, without a select, and keeps it in the URL', async () => {
+    render(<AdminClientsPage />);
+    await screen.findByRole('table', { name: 'Aplicaciones registradas' });
+
+    const size = screen.getByLabelText('Filas por página');
+    expect(size.tagName).toBe('INPUT');
+    expect(screen.queryByRole('combobox', { name: 'Filas por página' })).toBeNull();
+    fireEvent.change(size, { target: { value: '37' } });
+    fireEvent.keyDown(size, { key: 'Enter' });
+
+    await waitFor(() => expect(router.currentQuery()).toContain('size=37'));
+  });
+
+  it('adjusts a size above 500 with the notice', async () => {
+    router.useRouter().replace('/clients?size=99999');
+    render(<AdminClientsPage />);
+    await screen.findByRole('table', { name: 'Aplicaciones registradas' });
+
+    await waitFor(() => expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy());
+    expect(router.currentQuery()).toContain('size=500');
   });
 });

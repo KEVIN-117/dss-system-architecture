@@ -2,6 +2,7 @@ package uatf.dss.authservice.application;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -204,17 +205,17 @@ class IamClientAdministrationServiceTest {
         when(clients.listClients("dss", 0, 200)).thenReturn(List.of(client("dss-portal-extra", true, false),
                 client("dss-permissions", false, true)));
 
-        var result = service.listClients("dss", 0, 50, List.of());
+        var result = service.listClients("dss", List.of(), PageRequest.of(0, 50));
 
-        assertThat(result.content()).extracting(IamClientViews.Client::clientId,
+        assertThat(result.getContent()).extracting(IamClientViews.Client::clientId,
                         IamClientViews.Client::type, IamClientViews.Client::system)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("dss-permissions", IamClientViews.ClientKind.BEARER_ONLY, true),
                         org.assertj.core.groups.Tuple.tuple("dss-portal-extra", IamClientViews.ClientKind.PUBLIC, false));
-        assertThat(result.page()).isZero();
-        assertThat(result.size()).isEqualTo(50);
-        assertThat(result.totalElements()).isEqualTo(2);
-        assertThat(result.totalPages()).isEqualTo(1);
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(50);
+        assertThat(result.getTotalElements()).isEqualTo(2);
+        assertThat(result.getTotalPages()).isEqualTo(1);
     }
 
     @Test
@@ -223,25 +224,25 @@ class IamClientAdministrationServiceTest {
                 named("delta", "Beta", true), named("alfa", "Beta", false), named("charlie", null, true),
                 named("bravo", "alfa", true), named("echo", "Zulu", false)));
 
-        assertThat(ids(service.listClients(null, 0, 10, List.of()))).containsExactly("alfa", "bravo", "charlie", "delta", "echo");
-        assertThat(ids(service.listClients(null, 0, 10, List.of(new SortOrder<>(IamClientSortField.CLIENT_ID, false)))))
+        assertThat(ids(service.listClients(null, List.of(), PageRequest.of(0, 10)))).containsExactly("alfa", "bravo", "charlie", "delta", "echo");
+        assertThat(ids(service.listClients(null, List.of(new SortOrder<>(IamClientSortField.CLIENT_ID, false)), PageRequest.of(0, 10))))
                 .containsExactly("echo", "delta", "charlie", "bravo", "alfa");
-        assertThat(ids(service.listClients(null, 0, 10, List.of(new SortOrder<>(IamClientSortField.NAME, true)))))
+        assertThat(ids(service.listClients(null, List.of(new SortOrder<>(IamClientSortField.NAME, true)), PageRequest.of(0, 10))))
                 .as("names ignore case, clients without name last, ties by clientId")
                 .containsExactly("bravo", "alfa", "delta", "echo", "charlie");
-        assertThat(ids(service.listClients(null, 0, 10, List.of(new SortOrder<>(IamClientSortField.NAME, false)))))
+        assertThat(ids(service.listClients(null, List.of(new SortOrder<>(IamClientSortField.NAME, false)), PageRequest.of(0, 10))))
                 .as("descending keeps the unnamed ones last")
                 .containsExactly("echo", "alfa", "delta", "bravo", "charlie");
-        assertThat(ids(service.listClients(null, 0, 10, List.of(new SortOrder<>(IamClientSortField.ENABLED, true)))))
+        assertThat(ids(service.listClients(null, List.of(new SortOrder<>(IamClientSortField.ENABLED, true)), PageRequest.of(0, 10))))
                 .containsExactly("alfa", "echo", "bravo", "charlie", "delta");
-        assertThat(ids(service.listClients(null, 0, 10, List.of(new SortOrder<>(IamClientSortField.TYPE, true)))))
+        assertThat(ids(service.listClients(null, List.of(new SortOrder<>(IamClientSortField.TYPE, true)), PageRequest.of(0, 10))))
                 .containsExactly("alfa", "bravo", "charlie", "delta", "echo");
 
-        var secondPage = service.listClients(null, 1, 2, List.of());
-        assertThat(secondPage.content()).extracting(IamClientViews.Client::clientId).containsExactly("charlie", "delta");
-        assertThat(secondPage.totalElements()).isEqualTo(5);
-        assertThat(secondPage.totalPages()).isEqualTo(3);
-        assertThat(service.listClients(null, 9, 2, List.of()).content()).isEmpty();
+        var secondPage = service.listClients(null, List.of(), PageRequest.of(1, 2));
+        assertThat(secondPage.getContent()).extracting(IamClientViews.Client::clientId).containsExactly("charlie", "delta");
+        assertThat(secondPage.getTotalElements()).isEqualTo(5);
+        assertThat(secondPage.getTotalPages()).isEqualTo(3);
+        assertThat(service.listClients(null, List.of(), PageRequest.of(9, 2)).getContent()).isEmpty();
     }
 
     @Test
@@ -251,13 +252,25 @@ class IamClientAdministrationServiceTest {
         when(clients.listClients(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.eq(200)))
                 .thenReturn(full);
 
-        var result = service.listClients(null, 0, 200, List.of());
+        var result = service.listClients(null, List.of(), PageRequest.of(0, 200));
 
-        assertThat(result.totalElements()).isEqualTo(1000);
-        assertThat(result.totalPages()).isEqualTo(5);
+        assertThat(result.getTotalElements()).isEqualTo(1000);
+        assertThat(result.getTotalPages()).isEqualTo(5);
         verify(clients, org.mockito.Mockito.times(5)).listClients(any(), org.mockito.ArgumentMatchers.anyInt(),
                 org.mockito.ArgumentMatchers.eq(200));
         verify(clients, never()).listClients(any(), org.mockito.ArgumentMatchers.eq(1000), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
+    void aHugePageIsEmptyWithTheRealTotalsAndNeverOverflows() {
+        when(clients.listClients(null, 0, 200)).thenReturn(List.of(client("alfa", true, false), client("bravo", true, false)));
+
+        var result = service.listClients(null, List.of(), PageRequest.of(Integer.MAX_VALUE, 500));
+
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getTotalElements()).isEqualTo(2);
+        assertThat(result.getTotalPages()).isEqualTo(1);
+        assertThat(result.getNumber()).isEqualTo(Integer.MAX_VALUE);
     }
 
     private static IdentityClient named(String clientId, String name, boolean enabled) {
@@ -265,7 +278,7 @@ class IamClientAdministrationServiceTest {
                 List.of(), List.of(), List.of());
     }
 
-    private static List<String> ids(uatf.dss.authservice.application.port.in.PagedResult<IamClientViews.Client> page) {
-        return page.content().stream().map(IamClientViews.Client::clientId).toList();
+    private static List<String> ids(org.springframework.data.domain.Page<IamClientViews.Client> page) {
+        return page.getContent().stream().map(IamClientViews.Client::clientId).toList();
     }
 }

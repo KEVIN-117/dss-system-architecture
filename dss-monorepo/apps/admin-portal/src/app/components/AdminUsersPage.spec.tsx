@@ -33,6 +33,7 @@ vi.mock('../data-access/csv-export', async (importOriginal) => ({
   downloadCsvExport,
 }));
 
+import * as navigation from 'next/navigation';
 import { AdminUsersPage } from './AdminUsersPage';
 import type { AcademicCatalog, AdminUserDirectoryEntry } from '../data-access/auth-admin';
 
@@ -96,6 +97,12 @@ const lastQuery = () => {
   return serializeListQuery(query);
 };
 
+/** The in-memory router of the `next/navigation` mock above. */
+const router = navigation as unknown as {
+  useRouter: () => { replace: (url: string) => void };
+  currentQuery: () => string;
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   useHasPermission.mockReturnValue(true);
@@ -136,6 +143,32 @@ describe('AdminUsersPage', () => {
     expect(params.get('size')).toBe('20');
     expect(params.get('sort')).toBe('username,asc');
     expect(params.has('q')).toBe(false);
+  });
+
+  it('loads /users?size=37 asking for 37 rows and keeps that size', async () => {
+    router.useRouter().replace('/users?size=37');
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+
+    expect(lastQuery().get('size')).toBe('37');
+    expect((screen.getByLabelText('Filas por página') as HTMLInputElement).value).toBe('37');
+    expect(router.currentQuery()).toContain('size=37');
+    expect(screen.queryByText(/Máximo|Mínimo/)).toBeNull();
+  });
+
+  it('adjusts a 0 typed in the page size to 1 with a notice and never asks for size=0', async () => {
+    render(<AdminUsersPage />);
+    await screen.findByText('Ana García');
+
+    const size = screen.getByLabelText('Filas por página');
+    fireEvent.change(size, { target: { value: '0' } });
+    fireEvent.blur(size);
+
+    await waitFor(() => expect(lastQuery().get('size')).toBe('1'));
+    expect(screen.getByText('Mínimo 1 fila por página')).toBeTruthy();
+    for (const [query] of auth.queryAdminUsers.mock.calls as [{ size: number }][]) {
+      expect(query.size).toBeGreaterThanOrEqual(1);
+    }
   });
 
   it('searches on the server and filters by role, going back to the first page', async () => {
@@ -387,6 +420,48 @@ describe('AdminUsersPage', () => {
 
       const alert = await screen.findByRole('alert');
       expect(alert.textContent).toContain('La exportación supera el máximo de 10000 filas; aplica más filtros.');
+    });
+  });
+
+  describe('page size', () => {
+    it('takes any size between 1 and 500 typed by the user, asks the server for it and keeps it in the URL', async () => {
+      render(<AdminUsersPage />);
+      await screen.findByText('Ana García');
+
+      const size = screen.getByLabelText('Filas por página');
+      expect(size.tagName).toBe('INPUT');
+      fireEvent.change(size, { target: { value: '37' } });
+      fireEvent.keyDown(size, { key: 'Enter' });
+
+      await waitFor(() => expect(lastQuery().get('size')).toBe('37'));
+      expect(router.currentQuery()).toContain('size=37');
+    });
+
+    it('adjusts an oversized size typed in the control with the notice and never sends it', async () => {
+      render(<AdminUsersPage />);
+      await screen.findByText('Ana García');
+
+      const size = screen.getByLabelText('Filas por página');
+      fireEvent.change(size, { target: { value: '1000' } });
+      fireEvent.blur(size);
+
+      await waitFor(() => expect(lastQuery().get('size')).toBe('500'));
+      expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy();
+      for (const [query] of auth.queryAdminUsers.mock.calls as [{ size: number }][]) {
+        expect(query.size).toBeLessThanOrEqual(500);
+        expect(query.size).toBeGreaterThanOrEqual(1);
+      }
+    });
+
+    it('adjusts /users?size=99999 to 500 with the notice and rewrites the URL', async () => {
+      router.useRouter().replace('/users?size=99999');
+      render(<AdminUsersPage />);
+      await screen.findByText('Ana García');
+
+      await waitFor(() => expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy());
+      expect(auth.queryAdminUsers).not.toHaveBeenCalledWith(expect.objectContaining({ size: 99999 }), expect.anything());
+      expect(lastQuery().get('size')).toBe('500');
+      expect(router.currentQuery()).toContain('size=500');
     });
   });
 });

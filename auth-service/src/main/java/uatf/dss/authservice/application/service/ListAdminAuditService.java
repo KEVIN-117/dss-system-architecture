@@ -1,7 +1,8 @@
 package uatf.dss.authservice.application.service;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import uatf.dss.authservice.application.port.in.AdminAuditCursor;
-import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.in.ListAdminAuditUseCase;
 import uatf.dss.authservice.application.port.in.ScrollAdminAuditUseCase;
@@ -14,30 +15,15 @@ import java.util.List;
 public class ListAdminAuditService implements ListAdminAuditUseCase, ScrollAdminAuditUseCase {
 
     private final AdminAuditLogRepository repository;
-    private final int maxPageSize;
 
-    /**
-     * @param maxPageSize largest page size the listing accepts; must match {@code MAX_PAGE_SIZE} of the
-     *                    design-system and {@code AUDIT_LIST_POLICY.maxSize} of the BFF
-     */
-    public ListAdminAuditService(AdminAuditLogRepository repository, int maxPageSize) {
-        if (maxPageSize < 1) {
-            throw new IllegalArgumentException("maxPageSize must be at least 1");
-        }
+    public ListAdminAuditService(AdminAuditLogRepository repository) {
         this.repository = repository;
-        this.maxPageSize = maxPageSize;
     }
 
     @Override
-    public AdminAuditPage execute(ListAdminAuditQuery query) {
-        if (query.size() > maxPageSize) {
-            throw new ValidationException("El tamaño de página debe estar entre 1 y " + maxPageSize + ".");
-        }
-        if ((long) query.page() * query.size() > Integer.MAX_VALUE) {
-            throw new ValidationException("La página solicitada está fuera de rango.");
-        }
+    public Page<AdminAuditEntry> execute(ListAdminAuditQuery query, Pageable pageable) {
         validateRange(query);
-        return repository.search(query);
+        return repository.search(query, pageable);
     }
 
     @Override

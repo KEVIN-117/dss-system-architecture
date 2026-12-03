@@ -3,13 +3,13 @@ package uatf.dss.authservice.adapter.out.persistence.audit;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import uatf.dss.authservice.application.port.in.AdminAuditCursor;
-import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.out.AdminAuditLogRepository;
 import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
@@ -75,11 +75,10 @@ public class AdminAuditLogPersistenceAdapter implements AdminAuditLogRepository 
 
     @Override
     @Transactional(readOnly = true)
-    public AdminAuditPage search(ListAdminAuditQuery query) {
-        Page<AdminAuditLogEntity> result = springData.findAll(AdminAuditSpecifications.page(query),
-                PageRequest.of(query.page(), query.size()));
-        return new AdminAuditPage(result.getContent().stream().map(this::toEntry).toList(), query.page(), query.size(),
-                result.getTotalElements(), result.getTotalPages());
+    public Page<AdminAuditEntry> search(ListAdminAuditQuery query, Pageable pageable) {
+        // Only page and size are taken from the caller: the order is fixed by the specification.
+        return springData.findAll(AdminAuditSpecifications.page(query),
+                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())).map(this::toEntry);
     }
 
     @Override

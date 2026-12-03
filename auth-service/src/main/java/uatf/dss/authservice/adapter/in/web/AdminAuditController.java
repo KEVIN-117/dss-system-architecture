@@ -10,6 +10,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -22,14 +25,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import uatf.dss.authservice.application.port.in.AdminAuditCursor;
-import uatf.dss.authservice.application.port.in.AdminAuditPage;
 import uatf.dss.authservice.application.port.in.AdminAuditSortField;
 import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
 import uatf.dss.authservice.application.port.in.ListAdminAuditUseCase;
+import uatf.dss.authservice.application.port.in.PagedResult;
 import uatf.dss.authservice.application.port.in.ScrollAdminAuditUseCase;
 import uatf.dss.authservice.application.service.AdminAuditRecorder;
 import uatf.dss.authservice.domain.exception.validation.ExportLimitExceededException;
-import uatf.dss.authservice.domain.exception.validation.ValidationException;
 import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
 import uatf.dss.authservice.domain.model.audit.AuditOutcome;
 import uatf.dss.authservice.domain.model.audit.AuditTargetType;
@@ -70,10 +72,15 @@ public class AdminAuditController {
     @PreAuthorize("hasAuthority('iam:audit:read')")
     @Parameter(name = "sort", in = ParameterIn.QUERY, array = @ArraySchema(schema = @Schema(type = "string")),
             description = "Orden `campo,asc|desc`; se puede repetir (máximo 3). Campos: occurredAt, actor, action, outcome")
+    @Parameter(name = "page", in = ParameterIn.QUERY, description = "Página, desde 0",
+            schema = @Schema(type = "integer", minimum = "0", defaultValue = "0"))
+    @Parameter(name = "size", in = ParameterIn.QUERY,
+            description = "Filas por página, de 1 al máximo configurado (app.pagination.max-page-size, 500 por defecto)",
+            schema = @Schema(type = "integer", minimum = "1", maximum = "500", defaultValue = "20"))
     @Operation(summary = "Consultar la auditoría de operaciones administrativas",
             description = "Paginada y ordenable; por defecto de la más reciente a la más antigua (occurredAt desc). "
                     + "Siempre se desempata por id descendente. Requiere el permiso iam:audit:read.")
-    public ResponseEntity<AdminAuditPage> list(
+    public ResponseEntity<PagedResult<AdminAuditEntry>> list(
             @Parameter(description = "Keycloak id o username exacto de quien hizo la operación")
             @RequestParam(required = false) @Size(max = 255) String actor,
             @Parameter(description = "Acción exacta, por ejemplo USER_ACADEMIC_CONTEXTS_REPLACED")
@@ -88,22 +95,12 @@ public class AdminAuditController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @Parameter(description = "Hasta (excluido), ISO-8601")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
-            @Parameter(description = "Página, desde 0", schema = @Schema(minimum = "0"))
-            @RequestParam(defaultValue = "0") int page,
-            @Parameter(description = "Filas por página, de 1 al máximo configurado (app.audit.max-page-size, 500 por defecto)")
-            @RequestParam(defaultValue = "20") int size,
+            @Parameter(hidden = true) @PageableDefault(size = 20) Pageable pageable,
             HttpServletRequest request) {
-        if (page < 0) {
-            throw new ValidationException("La página debe ser mayor o igual que 0.");
-        }
-        if (size < 1) {
-            // The upper bound is configuration (app.audit.max-page-size) and is enforced by the use case.
-            throw new ValidationException("El tamaño de página debe ser mayor o igual que 1.");
-        }
         var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AdminAuditSortField.class);
-        AdminAuditPage result = listAudit.execute(new ListAdminAuditQuery(
-                actor, action, q, targetType, targetId, outcome, from, to, sort, page, size));
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+        var result = listAudit.execute(new ListAdminAuditQuery(
+                actor, action, q, targetType, targetId, outcome, from, to, sort), PageableParams.unsorted(pageable));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(PagedResults.from(result));
     }
 
     @GetMapping("/export")
@@ -149,8 +146,8 @@ public class AdminAuditController {
         var operation = new AdminAuditRecorder.Operation(auditActor, "AUDIT_EXPORTED", AuditTargetType.USER, null,
                 () -> Map.of("filters", filters));
 
-        var probe = new ListAdminAuditQuery(actor, action, q, targetType, targetId, outcome, from, to, sort, 0, 1);
-        long total = listAudit.execute(probe).totalElements();
+        var probe = new ListAdminAuditQuery(actor, action, q, targetType, targetId, outcome, from, to, sort);
+        long total = listAudit.execute(probe, PageRequest.of(0, 1)).getTotalElements();
         if (total > exportMaxRows) {
             // Recorded as a FAILURE and rethrown as 422 before any byte is streamed.
             auditRecorder.<Long>recordLocal(operation, () -> {

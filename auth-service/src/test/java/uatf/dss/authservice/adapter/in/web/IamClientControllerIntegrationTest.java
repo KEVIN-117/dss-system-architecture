@@ -292,6 +292,29 @@ class IamClientControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("size 500 is accepted, 501 is a 400 with its message, and a page past the end is empty with the real totals")
+    void acceptsTheMaximumSizeRejectsTheRestAndAnswersEmptyPagesPastTheEnd() throws Exception {
+        mockMvc.perform(get(CLIENTS).param("size", "500").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(500))
+                .andExpect(jsonPath("$.totalPages").value(1));
+        mockMvc.perform(get(CLIENTS).param("size", "501").with(admin()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("El tamaño de página debe estar entre 1 y 500."));
+        mockMvc.perform(get(CLIENTS).param("size", "0").with(admin())).andExpect(status().isBadRequest());
+        mockMvc.perform(get(CLIENTS).param("page", "-1").with(admin()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("La página debe ser un número mayor o igual que 0."));
+        mockMvc.perform(get(CLIENTS).param("page", "999").param("size", "50").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0))
+                .andExpect(jsonPath("$.page").value(999))
+                .andExpect(jsonPath("$.totalElements").value(org.hamcrest.Matchers.greaterThan(1)))
+                .andExpect(jsonPath("$.totalPages").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+        mockMvc.perform(get(CLIENTS)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     @DisplayName("Reads need iam:clients:read and writes iam:clients:write")
     void requiresPermissions() throws Exception {
         mockMvc.perform(get(CLIENTS).with(jwt().authorities(new SimpleGrantedAuthority("iam:roles:read"))))

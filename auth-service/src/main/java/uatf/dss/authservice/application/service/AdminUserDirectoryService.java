@@ -1,7 +1,10 @@
 package uatf.dss.authservice.application.service;
 
 import uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry;
-import uatf.dss.authservice.application.port.in.AdminUserDirectoryPage;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
+import uatf.dss.authservice.application.port.in.ScrollAdminUsersUseCase;
 import uatf.dss.authservice.application.port.in.GetAdminUserByIdUseCase;
 import uatf.dss.authservice.application.port.in.ListAdminUsersQuery;
 import uatf.dss.authservice.application.port.in.ListAdminUsersUseCase;
@@ -12,9 +15,10 @@ import uatf.dss.authservice.domain.model.User;
 import uatf.dss.authservice.domain.model.UserAcademicContext;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
-public class AdminUserDirectoryService implements ListAdminUsersUseCase, GetAdminUserByIdUseCase {
+public class AdminUserDirectoryService implements ListAdminUsersUseCase, ScrollAdminUsersUseCase, GetAdminUserByIdUseCase {
 
     private final UserRepository userRepository;
     private final AcademicContextRepository contextRepository;
@@ -28,22 +32,42 @@ public class AdminUserDirectoryService implements ListAdminUsersUseCase, GetAdmi
     }
 
     @Override
-    public AdminUserDirectoryPage execute(ListAdminUsersQuery query) {
-        var users = userRepository.searchDirectory(
-                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.sort(), query.page(), query.size());
-        List<UUID> ids = users.users().stream().map(User::id).toList();
-        var rolesByUser = userRepository.findRoleNamesByUserIds(ids);
-        var contextsByUser = contextRepository.findAllByUserIds(ids);
-        List<AdminUserDirectoryEntry> content = users.users().stream()
-                .map(user -> toEntry(user, rolesByUser.getOrDefault(user.id(), List.of()), contextsByUser.getOrDefault(user.id(), List.of())))
-                .toList();
-        return new AdminUserDirectoryPage(content, query.page(), query.size(), users.totalElements(), users.totalPages());
+    public Page<AdminUserDirectoryEntry> execute(ListAdminUsersQuery query, Pageable pageable) {
+        Page<User> users = userRepository.searchDirectory(
+                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.effectiveSort(), pageable);
+        return users.map(new EntryMapper(users.getContent())::toEntry);
+    }
+
+    @Override
+    public List<AdminUserDirectoryEntry> execute(ListAdminUsersQuery query, AdminUserCursor after, int limit) {
+        List<User> users = userRepository.scrollDirectory(
+                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.effectiveSort(), after, limit);
+        var mapper = new EntryMapper(users);
+        return users.stream().map(mapper::toEntry).toList();
     }
 
     @Override
     public AdminUserDirectoryEntry execute(UUID userId) {
         User user = userRepository.findById(userId).orElseThrow(UserNotFoundException::new);
         return toEntry(user, userRepository.findRoleNamesByUserId(userId), contextRepository.findAllByUserId(userId));
+    }
+
+    /** Loads the roles and academic contexts of a batch of users once, then maps each of them. */
+    private final class EntryMapper {
+
+        private final Map<UUID, List<String>> rolesByUser;
+        private final Map<UUID, List<UserAcademicContext>> contextsByUser;
+
+        EntryMapper(List<User> users) {
+            List<UUID> ids = users.stream().map(User::id).toList();
+            this.rolesByUser = userRepository.findRoleNamesByUserIds(ids);
+            this.contextsByUser = contextRepository.findAllByUserIds(ids);
+        }
+
+        AdminUserDirectoryEntry toEntry(User user) {
+            return AdminUserDirectoryService.this.toEntry(user, rolesByUser.getOrDefault(user.id(), List.of()),
+                    contextsByUser.getOrDefault(user.id(), List.of()));
+        }
     }
 
     private AdminUserDirectoryEntry toEntry(User user, List<String> roles, List<UserAcademicContext> academicContexts) {

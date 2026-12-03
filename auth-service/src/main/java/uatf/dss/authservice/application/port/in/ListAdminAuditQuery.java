@@ -10,7 +10,7 @@ import java.util.List;
  * Filters for the administrative audit log. Every filter is optional; {@code from} is inclusive and {@code to}
  * exclusive. {@code actor} matches the actor's Keycloak id or username exactly. {@code q} is a case-insensitive
  * "contains" over the actor (username or Keycloak id), the action code and the target id. {@code targetTypes}
- * matches any of the given types (empty: all). {@code sort} empty means the default order: occurrence time
+ * matches any of the given types (empty: all). Paging is not part of the query: it travels as a {@code Pageable}. {@code sort} empty means the default order: occurrence time
  * descending, then id descending.
  */
 public record ListAdminAuditQuery(
@@ -22,9 +22,7 @@ public record ListAdminAuditQuery(
         AuditOutcome outcome,
         Instant from,
         Instant to,
-        List<SortOrder<AdminAuditSortField>> sort,
-        int page,
-        int size) {
+        List<SortOrder<AdminAuditSortField>> sort) {
 
     public ListAdminAuditQuery {
         targetTypes = targetTypes == null ? List.of() : List.copyOf(targetTypes);

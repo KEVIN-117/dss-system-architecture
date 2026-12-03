@@ -69,9 +69,10 @@ app:
   export:
     # Maximum rows of a CSV export (users, audit); above it the export answers 422 instead of truncating. TBL-103.4.
     max-rows: ${APP_EXPORT_MAX_ROWS:10000}
-  audit:
-    # Maximum "size" of GET /admin/iam/audit. Keep it equal to MAX_PAGE_SIZE (design-system) and the BFF audit policy. IAM-028.
-    max-page-size: ${APP_AUDIT_MAX_PAGE_SIZE:500}
+  pagination:
+    # Maximum "size" of every paged listing (users, clients, audit); above it the answer is 400. Keep it equal to
+    # MAX_PAGE_SIZE (design-system) and the BFF list policies. Replaces app.audit.max-page-size. IAM-029.
+    max-page-size: ${APP_PAGINATION_MAX_PAGE_SIZE:500}
   iam:
     # Validity of the invitation / required-actions e-mail links sent from the admin portal. IAM-006.
     invitation-lifespan: ${IAM_INVITATION_LIFESPAN:72h}

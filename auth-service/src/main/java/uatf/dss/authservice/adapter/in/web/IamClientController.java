@@ -9,11 +9,11 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -79,17 +79,21 @@ public class IamClientController {
     @Parameter(name = "sort", in = ParameterIn.QUERY, array = @ArraySchema(schema = @Schema(type = "string")),
             description = "Orden `campo,asc|desc`; se puede repetir (máximo 3). Campos: clientId, name, type, enabled. "
                     + "Por defecto clientId ascendente; clientId siempre desempata.")
+    @Parameter(name = "page", in = ParameterIn.QUERY, description = "Página, desde 0",
+            schema = @Schema(type = "integer", minimum = "0", defaultValue = "0"))
+    @Parameter(name = "size", in = ParameterIn.QUERY,
+            description = "Filas por página, de 1 al máximo configurado (app.pagination.max-page-size, 500 por defecto)",
+            schema = @Schema(type = "integer", minimum = "1", maximum = "500", defaultValue = "50"))
     @Operation(summary = "Listar las aplicaciones registradas",
             description = "Respuesta paginada (content, page, size, totalElements, totalPages). search filtra por "
                     + "clientId (contiene, sin distinguir mayúsculas). Keycloak no cuenta clientes: se leen hasta "
                     + "1000 y se ordenan y paginan en memoria.")
     public ResponseEntity<PagedResult<IamClientViews.Client>> list(
             @RequestParam(required = false) @Size(max = 64) String search,
-            @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int size,
+            @Parameter(hidden = true) @PageableDefault(size = 50) Pageable pageable,
             HttpServletRequest request) {
         var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), IamClientSortField.class);
-        return ResponseEntity.ok(useCase.listClients(search, page, size, sort));
+        return ResponseEntity.ok(PagedResults.from(useCase.listClients(search, sort, PageableParams.unsorted(pageable))));
     }
 
     @GetMapping("/{clientId}")

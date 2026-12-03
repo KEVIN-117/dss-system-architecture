@@ -4,7 +4,6 @@ import uatf.dss.authservice.application.port.in.IamClientAdministrationUseCase;
 import uatf.dss.authservice.application.port.in.IamClientCommands;
 import uatf.dss.authservice.application.port.in.IamClientSortField;
 import uatf.dss.authservice.application.port.in.IamClientViews;
-import uatf.dss.authservice.application.port.in.PagedResult;
 import uatf.dss.authservice.application.port.in.SortOrder;
 import uatf.dss.authservice.application.port.out.IdentityClientAdminPort;
 import uatf.dss.authservice.domain.exception.conflict.IamRuleViolationException;
@@ -18,6 +17,9 @@ import uatf.dss.authservice.domain.validator.ClientUriPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -64,8 +66,8 @@ public class IamClientAdministrationService implements IamClientAdministrationUs
     }
 
     @Override
-    public PagedResult<IamClientViews.Client> listClients(String search, int page, int size,
-                                                          List<SortOrder<IamClientSortField>> sort) {
+    public Page<IamClientViews.Client> listClients(String search, List<SortOrder<IamClientSortField>> sort,
+                                                   Pageable pageable) {
         List<IdentityClient> found = new ArrayList<>();
         while (found.size() < MAX_LISTED_CLIENTS) {
             int batch = Math.min(FETCH_BATCH, MAX_LISTED_CLIENTS - found.size());
@@ -81,10 +83,9 @@ public class IamClientAdministrationService implements IamClientAdministrationUs
                 .map(IamClientAdministrationService::view)
                 .sorted(comparator(sort))
                 .toList();
-        int from = (int) Math.min((long) page * size, ordered.size());
-        int to = Math.min(from + size, ordered.size());
-        int totalPages = (int) Math.ceil((double) ordered.size() / size);
-        return new PagedResult<>(ordered.subList(from, to), page, size, ordered.size(), totalPages);
+        int from = (int) Math.min(pageable.getOffset(), ordered.size());
+        int to = (int) Math.min((long) from + pageable.getPageSize(), ordered.size());
+        return new PageImpl<>(ordered.subList(from, to), pageable, ordered.size());
     }
 
     /** Order from the allowlist enum, default {@code clientId} ascending; {@code clientId} breaks every tie. */

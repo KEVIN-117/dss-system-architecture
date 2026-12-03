@@ -5,7 +5,7 @@ export const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50];
 
 /**
  * Largest page size a table may ask for. Must match the backends that serve
- * free page sizes (auth-service `app.audit.max-page-size` and the BFF list policy).
+ * free page sizes (`app.pagination.max-page-size` of auth-service and dw-control-service, and the BFF list policies).
  */
 export const MAX_PAGE_SIZE = 500;
 

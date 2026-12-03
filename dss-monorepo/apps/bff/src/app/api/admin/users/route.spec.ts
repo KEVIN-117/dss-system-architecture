@@ -87,7 +87,7 @@ describe('admin user directory BFF route', () => {
     authenticateRequest.mockResolvedValue(superadmin);
     requirePermissions.mockReturnValue(null);
 
-    const response = await GET(new Request('http://bff/api/admin/users?page=-2&size=200'));
+    const response = await GET(new Request('http://bff/api/admin/users?page=-2&size=501'));
 
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: expect.stringMatching(/^Parámetros de consulta no válidos/), code: 'INVALID_QUERY', details: expect.any(Array) });

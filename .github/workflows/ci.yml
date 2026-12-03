@@ -140,11 +140,11 @@ jobs:
           key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright Chromium and system dependencies
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: bun run playwright install --with-deps chromium
       - name: Install Playwright system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: bun run playwright install-deps chromium
       # The inferred e2e target has no dependsOn, so running build and e2e in
       # one command starts the Playwright `next dev` server before the
