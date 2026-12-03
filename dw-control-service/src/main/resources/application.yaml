@@ -43,6 +43,9 @@ springdoc:
   packages-to-scan: chronos.dw.admin.adapter.in.rest
 
 app:
+  # Largest page size the listings accept (LM-009); a bigger size answers 400.
+  pagination:
+    max-page-size: ${APP_PAGINATION_MAX_PAGE_SIZE:500}
   security:
     jwt:
       issuer-uri: ${KEYCLOAK_ISSUER_URI}

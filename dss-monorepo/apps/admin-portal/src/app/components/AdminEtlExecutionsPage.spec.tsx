@@ -26,6 +26,7 @@ vi.mock('../data-access/dw-control', () => ({
   queryEtlExecutions,
 }));
 
+import * as navigation from 'next/navigation';
 import { AdminEtlExecutionsPage } from './AdminEtlExecutionsPage';
 
 const summary = {
@@ -204,5 +205,39 @@ describe('AdminEtlExecutionsPage', () => {
 
     expect(await screen.findByText('248c6e1c…')).toBeTruthy();
     expect(queryEtlExecutions).toHaveBeenCalledTimes(2);
+  });
+});
+/** The in-memory router of the `next/navigation` mock above. */
+const router = navigation as unknown as {
+  useRouter: () => { replace: (url: string) => void };
+  currentQuery: () => string;
+};
+
+describe('AdminEtlExecutionsPage free page size', () => {
+  it('takes any size typed and keeps it in the URL', async () => {
+    render(<AdminEtlExecutionsPage />);
+    await screen.findByText('rector-1');
+
+    const size = screen.getByLabelText('Filas por página');
+    expect(size.tagName).toBe('INPUT');
+    fireEvent.change(size, { target: { value: '37' } });
+    fireEvent.keyDown(size, { key: 'Enter' });
+
+    await waitFor(() => expect(lastQuery().get('size')).toBe('37'));
+    expect(router.currentQuery()).toContain('size=37');
+  });
+
+  it('adjusts ?size=99999 to 500 with the notice and never sends it', async () => {
+    router.useRouter().replace('/etl-executions?size=99999');
+    render(<AdminEtlExecutionsPage />);
+    await screen.findByText('rector-1');
+
+    await waitFor(() => expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy());
+    expect(lastQuery().get('size')).toBe('500');
+    expect(queryEtlExecutions).not.toHaveBeenCalledWith(
+      expect.objectContaining({ size: 99999 }),
+      expect.anything(),
+    );
+    expect(router.currentQuery()).toContain('size=500');
   });
 });

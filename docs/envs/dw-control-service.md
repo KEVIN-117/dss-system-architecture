@@ -17,6 +17,7 @@ service audience are validated from Keycloak's JWK Set.
 | `DW_CONTROL_PROFILE` | `dev` or `prod` | Selects environment-specific settings; defaults to `prod`. |
 | `DW_CONTROL_OPENAPI_ENABLED` | `true` in dev, `false` in prod | Controls OpenAPI JSON and Swagger UI exposure. |
 | `LOG_STRUCTURED_FORMAT` | `ecs` | Structured JSON format emitted to stdout. |
+| `APP_PAGINATION_MAX_PAGE_SIZE` | `500` | Largest `size` the listings accept (closures, closure events, ETL executions and launches, LM-009). A larger `size`, `size < 1`, `page < 0` or a non-numeric value answers `400 BAD_REQUEST`. Keep it equal to the BFF `maxSize` and the portal `MAX_PAGE_SIZE`. |
 
 The issuer and JWK Set URI may use different hostnames: the issuer must match the externally minted
 token, while the JWK endpoint must be reachable from the service runtime. The example values are

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   Button,
   DataTable,
+  MAX_PAGE_SIZE,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -140,7 +141,7 @@ export function AdminLoadManagerPage() {
   const hasActive = active.length > 0;
 
   // TBL-104: the recent launches are a server-side table; its state lives in the URL under `recent.`.
-  const tableUrlState = useTableUrlState({ prefix: 'recent.', defaults: LAUNCH_DEFAULTS });
+  const tableUrlState = useTableUrlState({ prefix: 'recent.', defaults: LAUNCH_DEFAULTS, maxPageSize: MAX_PAGE_SIZE });
   const launches = useServerTable<EtlLaunch>({
     state: tableUrlState.state,
     fetcher: queryEtlLaunches,
@@ -417,6 +418,7 @@ export function AdminLoadManagerPage() {
           <DataTable<EtlLaunch>
             {...tableUrlState}
             mode="server"
+            pageSizeMode="free"
             caption="Últimos lanzamientos"
             columns={launchColumns}
             data={launches.rows}

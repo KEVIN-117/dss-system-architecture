@@ -537,7 +537,7 @@ function StepsTable({ steps, now, windowStart, span }: {
       getRowId={getStepId}
       defaultState={{ sorting: STEP_DEFAULT_SORT }}
       search={{ placeholder: 'Buscar paso o fase' }}
-      pageSizeOptions={[10, 20, 50]}
+      pageSizeMode="free"
     />
   );
 }

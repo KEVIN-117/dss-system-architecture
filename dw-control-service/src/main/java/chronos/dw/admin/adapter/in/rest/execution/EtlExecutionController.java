@@ -1,5 +1,6 @@
 package chronos.dw.admin.adapter.in.rest.execution;
 
+import chronos.dw.admin.adapter.in.rest.PageableParams;
 import chronos.dw.admin.adapter.in.rest.SortParams;
 import chronos.dw.admin.application.port.in.GetEtlExecutionUseCase;
 import chronos.dw.admin.application.port.in.ListEtlExecutionsUseCase;
@@ -17,6 +18,8 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -28,8 +31,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/etl/executions")
 @Validated
 public class EtlExecutionController {
-
-    private static final int MAX_SIZE = 100;
 
     private final ListEtlExecutionsUseCase listExecutions;
     private final GetEtlExecutionUseCase getExecution;
@@ -51,6 +52,16 @@ public class EtlExecutionController {
             in = ParameterIn.QUERY,
             array = @ArraySchema(schema = @Schema(type = "string")),
             description = "Criterios de orden campo,asc|desc; repetible (máximo 3).")
+    @Parameter(
+            name = "page",
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = "integer", minimum = "0", defaultValue = "0"),
+            description = "Página, base 0.")
+    @Parameter(
+            name = "size",
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = "integer", minimum = "1", maximum = "500", defaultValue = "20"),
+            description = "Tamaño de página, de 1 a app.pagination.max-page-size (500 por defecto).")
     @GetMapping
     public EtlExecutionPageResponse list(
             @RequestParam(required = false) EtlExecutionStatus status,
@@ -58,12 +69,11 @@ public class EtlExecutionController {
             @RequestParam(required = false) @Min(2000) @Max(32767) Integer gestion,
             @RequestParam(required = false) @Min(1) @Max(32767) Integer periodo,
             @RequestParam(required = false) @Positive Long closureId,
-            @RequestParam(defaultValue = "0") @Min(0) Integer page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size,
+            @PageableDefault(size = 20) @Parameter(hidden = true) Pageable pageable,
             HttpServletRequest request) {
         var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), EtlExecutionSortField.class);
         var criteria = new EtlExecutionSearchCriteria(status, executionKind, gestion, periodo, closureId, sort);
-        return EtlExecutionPageResponse.from(listExecutions.list(criteria, page, size));
+        return EtlExecutionPageResponse.from(listExecutions.list(criteria, PageableParams.unsorted(pageable)));
     }
 
     @GetMapping("/{runId}")

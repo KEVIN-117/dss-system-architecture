@@ -1,6 +1,5 @@
 package chronos.dw.admin.application.service;
 
-import chronos.dw.admin.application.model.ExecutionPage;
 import chronos.dw.admin.application.port.in.GetEtlExecutionUseCase;
 import chronos.dw.admin.application.port.in.ListEtlExecutionsUseCase;
 import chronos.dw.admin.application.port.out.QueryEtlExecutionsPort;
@@ -15,6 +14,8 @@ import chronos.dw.admin.domain.model.SanitizedEtlExecutionError;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,8 +33,8 @@ public class QueryEtlExecutionsService implements ListEtlExecutionsUseCase, GetE
 
     @Override
     @Transactional(readOnly = true)
-    public ExecutionPage<EtlExecutionSummary> list(EtlExecutionSearchCriteria criteria, int page, int size) {
-        return queryExecutions.find(criteria, page, size);
+    public Page<EtlExecutionSummary> list(EtlExecutionSearchCriteria criteria, Pageable pageable) {
+        return queryExecutions.find(criteria, pageable);
     }
 
     @Override

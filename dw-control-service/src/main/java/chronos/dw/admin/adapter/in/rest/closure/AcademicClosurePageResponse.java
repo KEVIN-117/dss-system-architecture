@@ -1,8 +1,8 @@
 package chronos.dw.admin.adapter.in.rest.closure;
 
-import chronos.dw.admin.application.model.ClosurePage;
 import chronos.dw.admin.domain.model.AcademicPeriodClosure;
 import java.util.List;
+import org.springframework.data.domain.Page;
 
 /** REST representation of a page of academic period closures. */
 public record AcademicClosurePageResponse(
@@ -12,12 +12,14 @@ public record AcademicClosurePageResponse(
         items = List.copyOf(items);
     }
 
-    public static AcademicClosurePageResponse from(ClosurePage<AcademicPeriodClosure> closurePage) {
+    public static AcademicClosurePageResponse from(Page<AcademicPeriodClosure> closurePage) {
         return new AcademicClosurePageResponse(
-                closurePage.items().stream().map(AcademicClosureResponse::from).toList(),
-                closurePage.page(),
-                closurePage.size(),
-                closurePage.totalElements(),
-                closurePage.totalPages());
+                closurePage.getContent().stream()
+                        .map(AcademicClosureResponse::from)
+                        .toList(),
+                closurePage.getNumber(),
+                closurePage.getSize(),
+                closurePage.getTotalElements(),
+                closurePage.getTotalPages());
     }
 }

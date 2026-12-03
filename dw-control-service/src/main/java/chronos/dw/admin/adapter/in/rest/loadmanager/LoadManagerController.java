@@ -1,5 +1,6 @@
 package chronos.dw.admin.adapter.in.rest.loadmanager;
 
+import chronos.dw.admin.adapter.in.rest.PageableParams;
 import chronos.dw.admin.adapter.in.rest.SortParams;
 import chronos.dw.admin.application.port.in.LaunchEtlProcessUseCase;
 import chronos.dw.admin.application.port.in.QueryLoadManagerUseCase;
@@ -16,14 +17,14 @@ import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -45,8 +46,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/etl")
 @Validated
 public class LoadManagerController {
-
-    private static final int MAX_SIZE = 100;
 
     private final QueryLoadManagerUseCase queries;
     private final LaunchEtlProcessUseCase launcher;
@@ -91,6 +90,16 @@ public class LoadManagerController {
             in = ParameterIn.QUERY,
             array = @ArraySchema(schema = @Schema(type = "string")),
             description = "Criterios de orden campo,asc|desc; repetible (máximo 3).")
+    @Parameter(
+            name = "page",
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = "integer", minimum = "0", defaultValue = "0"),
+            description = "Página, base 0.")
+    @Parameter(
+            name = "size",
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = "integer", minimum = "1", maximum = "500", defaultValue = "20"),
+            description = "Tamaño de página, de 1 a app.pagination.max-page-size (500 por defecto).")
     @GetMapping("/launches")
     public EtlLaunchPageResponse launches(
             @RequestParam(required = false) @Pattern(regexp = "^[A-Z][A-Z0-9_]{1,31}$") String processCode,
@@ -99,8 +108,7 @@ public class LoadManagerController {
             @RequestParam(required = false) @Positive Long scheduleId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant requestedFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant requestedTo,
-            @RequestParam(defaultValue = "0") @Min(0) Integer page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size,
+            @PageableDefault(size = 20) @Parameter(hidden = true) Pageable pageable,
             HttpServletRequest request) {
         if (requestedFrom != null && requestedTo != null && !requestedFrom.isBefore(requestedTo)) {
             throw new IllegalArgumentException("requestedFrom debe ser anterior a requestedTo.");
@@ -108,7 +116,7 @@ public class LoadManagerController {
         var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), EtlLaunchSortField.class);
         var criteria =
                 new EtlLaunchSearchCriteria(processCode, status, trigger, scheduleId, requestedFrom, requestedTo, sort);
-        return EtlLaunchPageResponse.from(queries.launches(criteria, page, size));
+        return EtlLaunchPageResponse.from(queries.launches(criteria, PageableParams.unsorted(pageable)));
     }
 
     @GetMapping("/launches/{launchId}")

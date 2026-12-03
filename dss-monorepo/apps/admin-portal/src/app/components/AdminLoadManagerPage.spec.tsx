@@ -30,6 +30,7 @@ vi.mock('next/link', () => ({
   ),
 }));
 
+import * as navigation from 'next/navigation';
 import { AdminLoadManagerPage } from './AdminLoadManagerPage';
 
 const processes = [
@@ -402,5 +403,41 @@ describe('AdminLoadManagerPage', () => {
 
       await waitFor(() => expect(api.queryEtlLaunches).toHaveBeenCalledTimes(2));
     });
+  });
+});
+/** The in-memory router of the `next/navigation` mock above. */
+const router = navigation as unknown as {
+  useRouter: () => { replace: (url: string) => void };
+  currentQuery: () => string;
+};
+
+describe('AdminLoadManagerPage free page size of the recent launches', () => {
+  it('takes any size typed and keeps it in the URL with the recent. prefix', async () => {
+    capabilities(true);
+    render(<AdminLoadManagerPage />);
+    await screen.findByText('En línea');
+
+    const size = await screen.findByLabelText('Filas por página');
+    expect(size.tagName).toBe('INPUT');
+    fireEvent.change(size, { target: { value: '37' } });
+    fireEvent.keyDown(size, { key: 'Enter' });
+
+    await waitFor(() => expect(lastQuery().get('size')).toBe('37'));
+    expect(router.currentQuery()).toContain('recent.size=37');
+  });
+
+  it('adjusts ?recent.size=99999 to 500 with the notice and never sends it', async () => {
+    router.useRouter().replace('/etl?recent.size=99999');
+    capabilities(true);
+    render(<AdminLoadManagerPage />);
+    await screen.findByText('En línea');
+
+    await waitFor(() => expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy());
+    expect(lastQuery().get('size')).toBe('500');
+    expect(api.queryEtlLaunches).not.toHaveBeenCalledWith(
+      expect.objectContaining({ size: 99999 }),
+      expect.anything(),
+    );
+    expect(router.currentQuery()).toContain('recent.size=500');
   });
 });

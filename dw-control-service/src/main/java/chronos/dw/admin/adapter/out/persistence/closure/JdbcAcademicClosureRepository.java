@@ -1,7 +1,7 @@
 package chronos.dw.admin.adapter.out.persistence.closure;
 
 import chronos.dw.admin.adapter.out.persistence.SqlOrderBy;
-import chronos.dw.admin.application.model.ClosurePage;
+import chronos.dw.admin.adapter.out.persistence.SqlPagination;
 import chronos.dw.admin.application.port.out.FindPendingClosurePort;
 import chronos.dw.admin.application.port.out.LoadAcademicClosuresPort;
 import chronos.dw.admin.application.port.out.ManageAcademicClosuresPort;
@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,26 +52,17 @@ public class JdbcAcademicClosureRepository
 
     @Override
     @Transactional(readOnly = true)
-    public ClosurePage<AcademicPeriodClosure> load(AcademicClosureSearchCriteria criteria, int page, int size) {
+    public Page<AcademicPeriodClosure> load(AcademicClosureSearchCriteria criteria, Pageable pageable) {
         List<Object> parameters = new ArrayList<>();
         String whereClause = whereClause(criteria, parameters);
-
-        Long totalResult = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM etl_control.academic_period_closure" + whereClause,
-                Long.class,
-                parameters.toArray());
-        long totalElements = totalResult == null ? 0 : totalResult;
-
-        List<Object> pageParameters = new ArrayList<>(parameters);
-        pageParameters.add(size);
-        pageParameters.add((long) page * size);
-        List<AcademicPeriodClosure> items = jdbcTemplate.query(
-                SELECT_COLUMNS + whereClause + " ORDER BY " + closureOrderBy(criteria.sort()) + " LIMIT ? OFFSET ?",
+        return SqlPagination.page(
+                jdbcTemplate,
+                SELECT_COLUMNS + whereClause,
+                closureOrderBy(criteria.sort()),
+                parameters,
                 rowMapper,
-                pageParameters.toArray());
-
-        long totalPages = totalElements / size + (totalElements % size == 0 ? 0 : 1);
-        return new ClosurePage<>(items, page, size, totalElements, totalPages);
+                "SELECT count(*) FROM etl_control.academic_period_closure" + whereClause,
+                pageable);
     }
 
     @Override
@@ -128,23 +121,17 @@ public class JdbcAcademicClosureRepository
 
     @Override
     @Transactional(readOnly = true)
-    public ClosurePage<AcademicPeriodClosureEvent> loadEvents(
-            long closureId, List<SortOrder<AcademicClosureEventSortField>> sort, int page, int size) {
-        Long totalResult = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM etl_control.academic_period_closure_event WHERE closure_id = ?",
-                Long.class,
-                closureId);
-        long totalElements = totalResult == null ? 0 : totalResult;
-        List<AcademicPeriodClosureEvent> items = jdbcTemplate.query(
+    public Page<AcademicPeriodClosureEvent> loadEvents(
+            long closureId, List<SortOrder<AcademicClosureEventSortField>> sort, Pageable pageable) {
+        return SqlPagination.page(
+                jdbcTemplate,
                 "SELECT event_id, closure_id, from_status, to_status, actor_subject, reason, run_id, occurred_at"
-                        + " FROM etl_control.academic_period_closure_event WHERE closure_id = ?"
-                        + " ORDER BY " + eventOrderBy(sort) + " LIMIT ? OFFSET ?",
+                        + " FROM etl_control.academic_period_closure_event WHERE closure_id = ?",
+                eventOrderBy(sort),
+                List.of(closureId),
                 eventRowMapper,
-                closureId,
-                size,
-                (long) page * size);
-        long totalPages = totalElements / size + (totalElements % size == 0 ? 0 : 1);
-        return new ClosurePage<>(items, page, size, totalElements, totalPages);
+                "SELECT count(*) FROM etl_control.academic_period_closure_event WHERE closure_id = ?",
+                pageable);
     }
 
     private static final String DEFAULT_CLOSURE_ORDER = "gestion DESC, periodo DESC, closure_id DESC";

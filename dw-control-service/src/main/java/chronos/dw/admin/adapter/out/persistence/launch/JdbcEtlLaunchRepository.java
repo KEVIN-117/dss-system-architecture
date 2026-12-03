@@ -1,7 +1,7 @@
 package chronos.dw.admin.adapter.out.persistence.launch;
 
 import chronos.dw.admin.adapter.out.persistence.SqlOrderBy;
-import chronos.dw.admin.application.model.ExecutionPage;
+import chronos.dw.admin.adapter.out.persistence.SqlPagination;
 import chronos.dw.admin.application.port.out.EtlLaunchPort;
 import chronos.dw.admin.application.port.out.QueryEtlLaunchesPort;
 import chronos.dw.admin.domain.exception.EtlLaunchConflictException;
@@ -29,6 +29,8 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -142,23 +144,17 @@ public class JdbcEtlLaunchRepository implements EtlLaunchPort, QueryEtlLaunchesP
 
     @Override
     @Transactional(readOnly = true)
-    public ExecutionPage<EtlLaunch> find(EtlLaunchSearchCriteria criteria, int page, int size) {
+    public Page<EtlLaunch> find(EtlLaunchSearchCriteria criteria, Pageable pageable) {
         List<Object> parameters = new ArrayList<>();
         String where = whereClause(criteria, parameters);
-        Long total = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM etl_control.etl_launch" + where, Long.class, parameters.toArray());
-        long totalElements = total == null ? 0 : total;
-
-        List<Object> pageParameters = new ArrayList<>(parameters);
-        pageParameters.add(size);
-        pageParameters.add((long) page * size);
-        List<EtlLaunch> items = jdbcTemplate.query(
-                "SELECT " + COLUMNS + " FROM etl_control.etl_launch" + where + " ORDER BY " + orderBy(criteria.sort())
-                        + " LIMIT ? OFFSET ?",
+        return SqlPagination.page(
+                jdbcTemplate,
+                "SELECT " + COLUMNS + " FROM etl_control.etl_launch" + where,
+                orderBy(criteria.sort()),
+                parameters,
                 rowMapper,
-                pageParameters.toArray());
-        long totalPages = totalElements / size + (totalElements % size == 0 ? 0 : 1);
-        return new ExecutionPage<>(items, page, size, totalElements, totalPages);
+                "SELECT count(*) FROM etl_control.etl_launch" + where,
+                pageable);
     }
 
     /** WHERE of the history (list and count share it); values are only ever bound as parameters. */

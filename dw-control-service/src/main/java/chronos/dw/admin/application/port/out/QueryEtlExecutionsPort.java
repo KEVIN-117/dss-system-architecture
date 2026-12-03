@@ -1,6 +1,5 @@
 package chronos.dw.admin.application.port.out;
 
-import chronos.dw.admin.application.model.ExecutionPage;
 import chronos.dw.admin.domain.model.EtlExecutionError;
 import chronos.dw.admin.domain.model.EtlExecutionMetric;
 import chronos.dw.admin.domain.model.EtlExecutionSearchCriteria;
@@ -9,10 +8,12 @@ import chronos.dw.admin.domain.model.EtlExecutionSummary;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface QueryEtlExecutionsPort {
 
-    ExecutionPage<EtlExecutionSummary> find(EtlExecutionSearchCriteria criteria, int page, int size);
+    Page<EtlExecutionSummary> find(EtlExecutionSearchCriteria criteria, Pageable pageable);
 
     Optional<EtlExecutionSummary> findSummary(UUID runId);
 

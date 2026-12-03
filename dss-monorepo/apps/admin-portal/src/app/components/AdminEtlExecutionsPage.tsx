@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Button, DataTable } from '@dss-monorepo/design-system';
+import { Button, DataTable, MAX_PAGE_SIZE } from '@dss-monorepo/design-system';
 import {
   Activity,
   ChevronRight,
@@ -152,7 +152,7 @@ export function AdminEtlExecutionsPage() {
   const hasActive = (counts?.active ?? 0) > 0 || rowsActive;
 
   // TBL-104: sorting, filters and paging run on the server; the table state lives in the URL.
-  const tableUrlState = useTableUrlState({ defaults: EXECUTION_DEFAULTS });
+  const tableUrlState = useTableUrlState({ defaults: EXECUTION_DEFAULTS, maxPageSize: MAX_PAGE_SIZE });
   const executions = useServerTable<EtlExecutionSummary>({
     state: tableUrlState.state,
     fetcher: queryEtlExecutions,
@@ -459,6 +459,7 @@ export function AdminEtlExecutionsPage() {
       <DataTable<EtlExecutionSummary>
         {...tableUrlState}
         mode="server"
+        pageSizeMode="free"
         caption="Historial de ejecuciones ETL"
         columns={columns}
         data={items}

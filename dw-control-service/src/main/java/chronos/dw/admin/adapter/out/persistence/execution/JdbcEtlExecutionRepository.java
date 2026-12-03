@@ -1,7 +1,7 @@
 package chronos.dw.admin.adapter.out.persistence.execution;
 
 import chronos.dw.admin.adapter.out.persistence.SqlOrderBy;
-import chronos.dw.admin.application.model.ExecutionPage;
+import chronos.dw.admin.adapter.out.persistence.SqlPagination;
 import chronos.dw.admin.application.port.out.QueryEtlExecutionsPort;
 import chronos.dw.admin.domain.model.EtlExecutionError;
 import chronos.dw.admin.domain.model.EtlExecutionMetric;
@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,22 +43,17 @@ public class JdbcEtlExecutionRepository implements QueryEtlExecutionsPort {
 
     @Override
     @Transactional(readOnly = true)
-    public ExecutionPage<EtlExecutionSummary> find(EtlExecutionSearchCriteria criteria, int page, int size) {
+    public Page<EtlExecutionSummary> find(EtlExecutionSearchCriteria criteria, Pageable pageable) {
         List<Object> parameters = new ArrayList<>();
         String whereClause = whereClause(criteria, parameters);
-        Long totalResult = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM etl_control.etl_execution" + whereClause, Long.class, parameters.toArray());
-        long totalElements = totalResult == null ? 0 : totalResult;
-
-        List<Object> pageParameters = new ArrayList<>(parameters);
-        pageParameters.add(size);
-        pageParameters.add((long) page * size);
-        List<EtlExecutionSummary> items = jdbcTemplate.query(
-                SELECT_SUMMARY_COLUMNS + whereClause + " ORDER BY " + orderBy(criteria.sort()) + " LIMIT ? OFFSET ?",
+        return SqlPagination.page(
+                jdbcTemplate,
+                SELECT_SUMMARY_COLUMNS + whereClause,
+                orderBy(criteria.sort()),
+                parameters,
                 executionRowMapper,
-                pageParameters.toArray());
-        long totalPages = totalElements / size + (totalElements % size == 0 ? 0 : 1);
-        return new ExecutionPage<>(items, page, size, totalElements, totalPages);
+                "SELECT count(*) FROM etl_control.etl_execution" + whereClause,
+                pageable);
     }
 
     @Override

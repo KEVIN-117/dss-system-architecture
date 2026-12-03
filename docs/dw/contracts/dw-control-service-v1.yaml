@@ -654,7 +654,7 @@ components:
     Size:
       name: size
       in: query
-      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      schema: { type: integer, minimum: 1, maximum: 500, default: 20 }
     LaunchId:
       name: launchId
       in: path
@@ -783,7 +783,7 @@ components:
       required: [page, size, totalElements, totalPages]
       properties:
         page: { type: integer, minimum: 0 }
-        size: { type: integer, minimum: 1, maximum: 100 }
+        size: { type: integer, minimum: 1, maximum: 500 }
         totalElements: { type: integer, minimum: 0 }
         totalPages: { type: integer, minimum: 0 }
     ExecutionSummary:

@@ -169,7 +169,7 @@ describe('DW list routes answer Page<T>', () => {
   it.each([
     ['executions', () => listExecutions(new Request('http://bff/api/admin/dw/etl/executions?sort=requestedBy,asc'))],
     ['launches', () => listLaunches(new Request('http://bff/api/admin/dw/etl/launches?sort=hopExecutionId,asc'))],
-    ['closures', () => listClosures(new Request('http://bff/api/admin/dw/academic-closures?size=101'))],
+    ['closures', () => listClosures(new Request('http://bff/api/admin/dw/academic-closures?size=501'))],
     [
       'events',
       () =>

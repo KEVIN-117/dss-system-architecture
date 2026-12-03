@@ -8,8 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import chronos.dw.admin.adapter.in.rest.StrictPageableHandlerMethodArgumentResolver;
 import chronos.dw.admin.adapter.in.rest.error.ApiExceptionHandler;
-import chronos.dw.admin.application.model.ExecutionPage;
 import chronos.dw.admin.application.port.in.LaunchEtlProcessUseCase;
 import chronos.dw.admin.application.port.in.ManageEtlSchedulesUseCase;
 import chronos.dw.admin.application.port.in.QueryLoadManagerUseCase;
@@ -44,6 +44,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -61,6 +64,7 @@ class LoadManagerControllerTest {
     private final List<LaunchEtlCommand> launched = new ArrayList<>();
     private final List<String> stopped = new ArrayList<>();
     private final List<EtlLaunchSearchCriteria> launchCriteria = new ArrayList<>();
+    private final List<Pageable> launchPageables = new ArrayList<>();
     private RuntimeException launchFailure;
     private RuntimeException scheduleFailure;
     private EtlLaunch current = launch(EtlLaunchStatus.RUNNING, "línea 1\nlínea 2");
@@ -85,7 +89,9 @@ class LoadManagerControllerTest {
                         new LoadManagerController(new Queries(), launcher, stopper),
                         new EtlScheduleController(new Schedules(), policy, clock))
                 .setControllerAdvice(new ApiExceptionHandler())
-                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
+                .setCustomArgumentResolvers(
+                        new AuthenticationPrincipalArgumentResolver(),
+                        new StrictPageableHandlerMethodArgumentResolver(500))
                 .build();
         Jwt jwt = Jwt.withTokenValue("t")
                 .header("alg", "none")
@@ -151,6 +157,46 @@ class LoadManagerControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.running").value(true))
                 .andExpect(jsonPath("$.active[0].processCode").value("CATALOG_SYNC"));
+    }
+
+    @Test
+    void launchesKeepTheJsonShapeOfThePage() throws Exception {
+        mockMvc.perform(get("/api/v1/etl/launches").param("page", "1").param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(45))
+                .andExpect(jsonPath("$.totalPages").value(3))
+                .andExpect(jsonPath("$.content").doesNotExist());
+    }
+
+    @Test
+    void launchesDefaultToPageZeroSizeTwentyWithoutSpringSort() throws Exception {
+        mockMvc.perform(get("/api/v1/etl/launches").param("sort", "status,desc"))
+                .andExpect(status().isOk());
+
+        assertThat(launchPageables.get(0).getPageNumber()).isZero();
+        assertThat(launchPageables.get(0).getPageSize()).isEqualTo(20);
+        assertThat(launchPageables.get(0).getSort().isUnsorted()).isTrue();
+    }
+
+    @Test
+    void launchesAcceptTheMaximumSizeOf500() throws Exception {
+        mockMvc.perform(get("/api/v1/etl/launches").param("size", "500")).andExpect(status().isOk());
+
+        assertThat(launchPageables.get(0).getPageSize()).isEqualTo(500);
+    }
+
+    @Test
+    void launchesRejectInvalidPagingWithBadRequest() throws Exception {
+        for (String[] invalid :
+                new String[][] {{"size", "501"}, {"size", "0"}, {"page", "-1"}, {"page", "abc"}, {"size", "abc"}}) {
+            mockMvc.perform(get("/api/v1/etl/launches").param(invalid[0], invalid[1]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+        }
+        assertThat(launchPageables).isEmpty();
     }
 
     @Test
@@ -350,9 +396,10 @@ class LoadManagerControllerTest {
         }
 
         @Override
-        public ExecutionPage<EtlLaunch> launches(EtlLaunchSearchCriteria criteria, int page, int size) {
+        public Page<EtlLaunch> launches(EtlLaunchSearchCriteria criteria, Pageable pageable) {
             launchCriteria.add(criteria);
-            return new ExecutionPage<>(List.of(current), page, size, 1, 1);
+            launchPageables.add(pageable);
+            return new PageImpl<>(List.of(current), pageable, 45);
         }
 
         @Override
