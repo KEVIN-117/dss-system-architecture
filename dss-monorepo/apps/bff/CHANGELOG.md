@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.22.0...bff-v1.23.0) (2026-12-03)
+
+
+### Features
+
+* **dw-control-service:** paginar con Pageable/Page y tamaño de página libre (LM-009) ([#615](https://github.com/KEVIN-117/dss-system-architecture/issues/615)) ([eaa0b1e](https://github.com/KEVIN-117/dss-system-architecture/commit/eaa0b1e3712bca77c3d1c67a5c576c2650acc63c))
+
 ## [1.22.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.21.0...bff-v1.22.0) (2026-12-02)
 
 
