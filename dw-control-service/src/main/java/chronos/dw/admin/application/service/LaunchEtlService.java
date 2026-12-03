@@ -34,6 +34,7 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 /**
@@ -254,8 +255,10 @@ public class LaunchEtlService implements LaunchEtlProcessUseCase {
      */
     private Optional<EtlExecutionSummary> previousLoadOf(AcademicPeriodClosure closure) {
         List<EtlExecutionSummary> attempts = executions
-                .find(new EtlExecutionSearchCriteria(null, null, null, null, closure.id()), 0, CLOSURE_HISTORY_SIZE)
-                .items();
+                .find(
+                        new EtlExecutionSearchCriteria(null, null, null, null, closure.id()),
+                        PageRequest.of(0, CLOSURE_HISTORY_SIZE))
+                .getContent();
         if (attempts.stream().anyMatch(attempt -> !attempt.status().isTerminal())) {
             throw new InvalidEtlLaunchRequestException("El cierre de gestión " + closure.gestion() + " periodo "
                     + closure.periodo() + " ya tiene una carga en curso; espera a que termine");

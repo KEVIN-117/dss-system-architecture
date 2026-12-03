@@ -132,4 +132,13 @@ describe('AdminEtlExecutionDetailPage', () => {
     expect(await screen.findByText('Ejecución no encontrada.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
   });
+
+  it('lets the steps table take any page size instead of offering a select', async () => {
+    render(<AdminEtlExecutionDetailPage runId={runId} />);
+    const steps = await screen.findByRole('region', { name: 'Pasos y línea de tiempo' });
+
+    const size = within(steps).getByLabelText('Filas por página');
+    expect(size.tagName).toBe('INPUT');
+    expect(steps.querySelector('select')).toBeNull();
+  });
 });

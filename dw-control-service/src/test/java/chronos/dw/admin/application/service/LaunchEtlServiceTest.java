@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import chronos.dw.admin.application.model.ClosurePage;
-import chronos.dw.admin.application.model.ExecutionPage;
 import chronos.dw.admin.application.port.out.QueryAcademicClosurePort;
 import chronos.dw.admin.application.port.out.QueryEtlExecutionsPort;
 import chronos.dw.admin.domain.exception.AcademicClosureNotFoundException;
@@ -46,6 +44,9 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 
 class LaunchEtlServiceTest {
 
@@ -363,8 +364,8 @@ class LaunchEtlServiceTest {
             }
 
             @Override
-            public ClosurePage<AcademicPeriodClosureEvent> loadEvents(
-                    long closureId, List<SortOrder<AcademicClosureEventSortField>> sort, int page, int size) {
+            public Page<AcademicPeriodClosureEvent> loadEvents(
+                    long closureId, List<SortOrder<AcademicClosureEventSortField>> sort, Pageable pageable) {
                 throw new UnsupportedOperationException();
             }
         };
@@ -373,14 +374,14 @@ class LaunchEtlServiceTest {
     private QueryEtlExecutionsPort executionPort() {
         return new QueryEtlExecutionsPort() {
             @Override
-            public ExecutionPage<EtlExecutionSummary> find(EtlExecutionSearchCriteria criteria, int page, int size) {
+            public Page<EtlExecutionSummary> find(EtlExecutionSearchCriteria criteria, Pageable pageable) {
                 List<EtlExecutionSummary> items = executions.values().stream()
                         .filter(execution -> criteria.closureId() == null
                                 || criteria.closureId().equals(execution.closureId()))
                         .sorted(Comparator.comparing(EtlExecutionSummary::requestedAt)
                                 .reversed())
                         .toList();
-                return new ExecutionPage<>(items, page, size, items.size(), 1);
+                return new PageImpl<>(items, pageable, items.size());
             }
 
             @Override

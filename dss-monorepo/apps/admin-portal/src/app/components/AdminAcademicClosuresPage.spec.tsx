@@ -39,6 +39,7 @@ vi.mock('../data-access/dw-control', () => ({
   reopenAcademicPeriod,
 }));
 
+import * as navigation from 'next/navigation';
 import { AdminAcademicClosuresPage } from './AdminAcademicClosuresPage';
 import type {
   AcademicClosure,
@@ -460,5 +461,56 @@ describe('AdminAcademicClosuresPage', () => {
       ),
     ).toBeTruthy();
     expect(queryAcademicClosures).not.toHaveBeenCalled();
+  });
+});
+/** The in-memory router of the `next/navigation` mock above. */
+const router = navigation as unknown as {
+  useRouter: () => { replace: (url: string) => void };
+  currentQuery: () => string;
+};
+
+describe('AdminAcademicClosuresPage free page size', () => {
+  it('takes any size typed in the closures table and keeps it in the URL', async () => {
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+
+    const size = screen.getByLabelText('Filas por página');
+    expect(size.tagName).toBe('INPUT');
+    fireEvent.change(size, { target: { value: '37' } });
+    fireEvent.keyDown(size, { key: 'Enter' });
+
+    await waitFor(() => expect(closuresQuery().get('size')).toBe('37'));
+    expect(router.currentQuery()).toContain('size=37');
+  });
+
+  it('adjusts ?size=99999 to 500 with the notice and never sends it', async () => {
+    router.useRouter().replace('/academic-closures?size=99999');
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+
+    await waitFor(() => expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy());
+    expect(closuresQuery().get('size')).toBe('500');
+    expect(queryAcademicClosures).not.toHaveBeenCalledWith(
+      expect.objectContaining({ size: 99999 }),
+      expect.anything(),
+    );
+    expect(router.currentQuery()).toContain('size=500');
+  });
+
+  it('takes any size typed in the events table, with its own prefix', async () => {
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 2' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('table', { name: 'Eventos del cierre' });
+
+    const size = within(dialog).getByLabelText('Filas por página');
+    expect(size.tagName).toBe('INPUT');
+    fireEvent.change(size, { target: { value: '37' } });
+    fireEvent.keyDown(size, { key: 'Enter' });
+
+    await waitFor(() => expect(eventsQuery().get('size')).toBe('37'));
+    expect(router.currentQuery()).toContain('events.size=37');
+    expect(closuresQuery().get('size')).toBe('20');
   });
 });

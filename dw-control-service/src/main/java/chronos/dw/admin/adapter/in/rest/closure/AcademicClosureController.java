@@ -1,5 +1,6 @@
 package chronos.dw.admin.adapter.in.rest.closure;
 
+import chronos.dw.admin.adapter.in.rest.PageableParams;
 import chronos.dw.admin.adapter.in.rest.SortParams;
 import chronos.dw.admin.application.port.in.CloseAcademicPeriodUseCase;
 import chronos.dw.admin.application.port.in.CreateAcademicClosureUseCase;
@@ -18,10 +19,11 @@ import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import java.net.URI;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -40,10 +42,6 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/v1/academic-closures")
 @Validated
 public class AcademicClosureController {
-
-    private static final int DEFAULT_PAGE = 0;
-    private static final int DEFAULT_SIZE = 20;
-    private static final int MAX_SIZE = 100;
 
     private final ListAcademicClosuresUseCase listAcademicClosures;
     private final GetAcademicClosureUseCase getAcademicClosure;
@@ -80,17 +78,26 @@ public class AcademicClosureController {
             in = ParameterIn.QUERY,
             array = @ArraySchema(schema = @Schema(type = "string")),
             description = "Criterios de orden campo,asc|desc; repetible (máximo 3).")
+    @Parameter(
+            name = "page",
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = "integer", minimum = "0", defaultValue = "0"),
+            description = "Página, base 0.")
+    @Parameter(
+            name = "size",
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = "integer", minimum = "1", maximum = "500", defaultValue = "20"),
+            description = "Tamaño de página, de 1 a app.pagination.max-page-size (500 por defecto).")
     @GetMapping
     public AcademicClosurePageResponse list(
             @RequestParam(required = false) @Min(2000) Integer gestion,
             @RequestParam(required = false) @Min(1) Integer periodo,
             @RequestParam(required = false) ClosureStatus status,
-            @RequestParam(defaultValue = "0") @Min(0) Integer page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size,
+            @PageableDefault(size = 20) @Parameter(hidden = true) Pageable pageable,
             HttpServletRequest request) {
         var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AcademicClosureSortField.class);
         var criteria = new AcademicClosureSearchCriteria(gestion, periodo, status, sort);
-        return AcademicClosurePageResponse.from(listAcademicClosures.list(criteria, page, size));
+        return AcademicClosurePageResponse.from(listAcademicClosures.list(criteria, PageableParams.unsorted(pageable)));
     }
 
     @GetMapping("/{closureId}")
@@ -113,17 +120,27 @@ public class AcademicClosureController {
             in = ParameterIn.QUERY,
             array = @ArraySchema(schema = @Schema(type = "string")),
             description = "Criterios de orden campo,asc|desc; repetible (máximo 3).")
+    @Parameter(
+            name = "page",
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = "integer", minimum = "0", defaultValue = "0"),
+            description = "Página, base 0.")
+    @Parameter(
+            name = "size",
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = "integer", minimum = "1", maximum = "500", defaultValue = "20"),
+            description = "Tamaño de página, de 1 a app.pagination.max-page-size (500 por defecto).")
     @GetMapping("/{closureId}/events")
     public AcademicClosureEventPageResponse events(
             @PathVariable @Positive long closureId,
-            @RequestParam(defaultValue = "0") @Min(0) Integer page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_SIZE) Integer size,
+            @PageableDefault(size = 20) @Parameter(hidden = true) Pageable pageable,
             HttpServletRequest request) {
         var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AcademicClosureEventSortField.class);
         if (getAcademicClosure.findById(closureId).isEmpty()) {
             throw closureNotFound(closureId);
         }
-        return AcademicClosureEventPageResponse.from(listAcademicClosureEvents.list(closureId, sort, page, size));
+        return AcademicClosureEventPageResponse.from(
+                listAcademicClosureEvents.list(closureId, sort, PageableParams.unsorted(pageable)));
     }
 
     @PostMapping

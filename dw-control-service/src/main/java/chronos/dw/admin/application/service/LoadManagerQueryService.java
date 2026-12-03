@@ -1,6 +1,5 @@
 package chronos.dw.admin.application.service;
 
-import chronos.dw.admin.application.model.ExecutionPage;
 import chronos.dw.admin.application.port.in.QueryLoadManagerUseCase;
 import chronos.dw.admin.application.port.out.EtlLaunchPort;
 import chronos.dw.admin.application.port.out.EtlProcessCatalogPort;
@@ -25,6 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 /** Read side of the Load Manager. The health check also feeds the {@code etl.hop.up} gauge. */
@@ -77,8 +78,8 @@ public class LoadManagerQueryService implements QueryLoadManagerUseCase {
     }
 
     @Override
-    public ExecutionPage<EtlLaunch> launches(EtlLaunchSearchCriteria criteria, int page, int size) {
-        return launchQueries.find(criteria == null ? EtlLaunchSearchCriteria.none() : criteria, page, size);
+    public Page<EtlLaunch> launches(EtlLaunchSearchCriteria criteria, Pageable pageable) {
+        return launchQueries.find(criteria == null ? EtlLaunchSearchCriteria.none() : criteria, pageable);
     }
 
     @Override

@@ -3,7 +3,6 @@ package chronos.dw.admin.application.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import chronos.dw.admin.application.model.ExecutionPage;
 import chronos.dw.admin.application.port.out.QueryEtlExecutionsPort;
 import chronos.dw.admin.domain.model.EtlExecutionDetail;
 import chronos.dw.admin.domain.model.EtlExecutionError;
@@ -19,6 +18,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 class QueryEtlExecutionsServiceTest {
 
@@ -64,7 +65,7 @@ class QueryEtlExecutionsServiceTest {
     private record FakePort(List<EtlExecutionMetric> metrics) implements QueryEtlExecutionsPort {
 
         @Override
-        public ExecutionPage<EtlExecutionSummary> find(EtlExecutionSearchCriteria criteria, int page, int size) {
+        public Page<EtlExecutionSummary> find(EtlExecutionSearchCriteria criteria, Pageable pageable) {
             throw new UnsupportedOperationException();
         }
 

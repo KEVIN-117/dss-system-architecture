@@ -1,10 +1,11 @@
 package chronos.dw.admin.application.port.in;
 
-import chronos.dw.admin.application.model.ClosurePage;
 import chronos.dw.admin.domain.model.AcademicClosureSearchCriteria;
 import chronos.dw.admin.domain.model.AcademicPeriodClosure;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface ListAcademicClosuresUseCase {
 
-    ClosurePage<AcademicPeriodClosure> list(AcademicClosureSearchCriteria criteria, int page, int size);
+    Page<AcademicPeriodClosure> list(AcademicClosureSearchCriteria criteria, Pageable pageable);
 }

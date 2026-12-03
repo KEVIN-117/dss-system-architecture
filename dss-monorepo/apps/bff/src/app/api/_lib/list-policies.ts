@@ -64,7 +64,7 @@ export const IAM_CLIENTS_LIST_POLICY: BffListPolicy = {
 /** GET /api/admin/dw/etl/executions (dw-control: sort allowlist requestedAt, startedAt, endedAt, status, executionKind, gestion, periodo; ties by run_id; NULLS LAST). */
 export const ETL_EXECUTIONS_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
-  maxSize: 100,
+  maxSize: 500,
   sortable: ['requestedAt', 'startedAt', 'endedAt', 'status', 'executionKind', 'gestion', 'periodo'],
   defaultSort: [{ field: 'requestedAt', direction: 'desc' }],
   search: false,
@@ -85,7 +85,7 @@ export const ETL_EXECUTIONS_LIST_POLICY: BffListPolicy = {
 /** GET /api/admin/dw/etl/launches (dw-control: sort allowlist requestedAt, startedAt, finishedAt, status, processCode, trigger; ties by launch_id; NULLS LAST; `requestedFrom` inclusive and `requestedTo` exclusive over the request instant). */
 export const ETL_LAUNCHES_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
-  maxSize: 100,
+  maxSize: 500,
   sortable: ['requestedAt', 'startedAt', 'finishedAt', 'status', 'processCode', 'trigger'],
   defaultSort: [{ field: 'requestedAt', direction: 'desc' }],
   search: false,
@@ -104,7 +104,7 @@ export const ETL_LAUNCHES_LIST_POLICY: BffListPolicy = {
 /** GET /api/admin/dw/academic-closures (dw-control: sort allowlist gestion, periodo, status, effectiveAt, updatedAt; gestion implies periodo as secondary; ties by closure_id). */
 export const ACADEMIC_CLOSURES_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
-  maxSize: 100,
+  maxSize: 500,
   sortable: ['gestion', 'periodo', 'status', 'effectiveAt', 'updatedAt'],
   defaultSort: [
     { field: 'gestion', direction: 'desc' },
@@ -123,7 +123,7 @@ export const ACADEMIC_CLOSURES_LIST_POLICY: BffListPolicy = {
 /** GET /api/admin/dw/academic-closures/{id}/events (dw-control: sort allowlist occurredAt, fromStatus, toStatus, actorSubject; ties by event_id). */
 export const CLOSURE_EVENTS_LIST_POLICY: BffListPolicy = {
   defaultSize: 20,
-  maxSize: 100,
+  maxSize: 500,
   sortable: ['occurredAt', 'fromStatus', 'toStatus', 'actorSubject'],
   defaultSort: [{ field: 'occurredAt', direction: 'desc' }],
   search: false,

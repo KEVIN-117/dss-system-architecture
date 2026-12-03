@@ -75,6 +75,16 @@ describe('list policies reproduce what each route accepted', () => {
     expect(accepts(AUDIT_LIST_POLICY, 'actor=' + 'a'.repeat(256))).toBe(false);
   });
 
+  it.each([
+    ['ETL executions', ETL_EXECUTIONS_LIST_POLICY],
+    ['ETL launches', ETL_LAUNCHES_LIST_POLICY],
+    ['academic closures', ACADEMIC_CLOSURES_LIST_POLICY],
+    ['closure events', CLOSURE_EVENTS_LIST_POLICY],
+  ])('%s: size up to 500, 501 rejected', (_name, policy) => {
+    expect(accepts(policy, 'size=500')).toBe(true);
+    expect(accepts(policy, 'size=501')).toBe(false);
+  });
+
   it('ETL executions: status, kind, gestion, periodo, closureId', () => {
     expect(accepts(ETL_EXECUTIONS_LIST_POLICY, 'status=FALLIDA&executionKind=REPROCESO&gestion=2026&periodo=1&closureId=3&size=100')).toBe(true);
     expect(accepts(ETL_EXECUTIONS_LIST_POLICY, 'status=FAILED')).toBe(false);

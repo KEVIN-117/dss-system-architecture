@@ -1,8 +1,8 @@
 package chronos.dw.admin.adapter.in.rest.loadmanager;
 
-import chronos.dw.admin.application.model.ExecutionPage;
 import chronos.dw.admin.domain.model.EtlLaunch;
 import java.util.List;
+import org.springframework.data.domain.Page;
 
 /** A page of the launch history, newest first. */
 public record EtlLaunchPageResponse(
@@ -12,12 +12,12 @@ public record EtlLaunchPageResponse(
         items = List.copyOf(items);
     }
 
-    static EtlLaunchPageResponse from(ExecutionPage<EtlLaunch> page) {
+    static EtlLaunchPageResponse from(Page<EtlLaunch> page) {
         return new EtlLaunchPageResponse(
-                page.items().stream().map(EtlLaunchResponse::from).toList(),
-                page.page(),
-                page.size(),
-                page.totalElements(),
-                page.totalPages());
+                page.getContent().stream().map(EtlLaunchResponse::from).toList(),
+                page.getNumber(),
+                page.getSize(),
+                page.getTotalElements(),
+                page.getTotalPages());
     }
 }

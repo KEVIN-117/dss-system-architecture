@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   DataTable,
+  MAX_PAGE_SIZE,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -142,8 +143,8 @@ export function AdminAcademicClosuresPage() {
   const canRead = capabilities?.canReadClosures === true;
 
   // TBL-104: sorting, filters and paging of both tables run on the server; each table keeps its own URL keys.
-  const tableUrlState = useTableUrlState({ defaults: CLOSURE_DEFAULTS });
-  const eventsUrlState = useTableUrlState({ prefix: EVENT_PREFIX, defaults: EVENT_DEFAULTS });
+  const tableUrlState = useTableUrlState({ defaults: CLOSURE_DEFAULTS, maxPageSize: MAX_PAGE_SIZE });
+  const eventsUrlState = useTableUrlState({ prefix: EVENT_PREFIX, defaults: EVENT_DEFAULTS, maxPageSize: MAX_PAGE_SIZE });
   const closures = useServerTable<AcademicClosure>({
     state: tableUrlState.state,
     fetcher: queryAcademicClosures,
@@ -543,6 +544,7 @@ export function AdminAcademicClosuresPage() {
       <DataTable<AcademicClosure>
         {...tableUrlState}
         mode="server"
+        pageSizeMode="free"
         caption="Calendario de cierres"
         columns={columns}
         data={closures.rows}
@@ -979,6 +981,7 @@ function ClosureHistory({ closureId, tableUrlState }: { closureId: number; table
       <DataTable<AcademicClosureEvent>
         {...tableUrlState}
         mode="server"
+        pageSizeMode="free"
         caption="Eventos del cierre"
         columns={EVENT_COLUMNS}
         data={events.rows}
@@ -989,7 +992,6 @@ function ClosureHistory({ closureId, tableUrlState }: { closureId: number; table
         onRetry={events.retry}
         search={false}
         showColumnFilters={false}
-        pageSizeOptions={[10, 20, 50]}
         emptyMessage="Aún no hay eventos registrados."
       />
     </section>
