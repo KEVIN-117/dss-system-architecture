@@ -24,18 +24,24 @@ public class StrictPageableHandlerMethodArgumentResolver extends PageableHandler
 
     @Override
     protected Pageable getPageable(MethodParameter methodParameter, String pageString, String pageSizeString) {
-        requireInRange(pageString, "page", 0, Integer.MAX_VALUE);
-        requireInRange(pageSizeString, "size", 1, maxPageSize);
-        return super.getPageable(methodParameter, pageString, pageSizeString);
+        String page = normalize(pageString);
+        String size = normalize(pageSizeString);
+        requireInRange(page, "page", 0, Integer.MAX_VALUE);
+        requireInRange(size, "size", 1, maxPageSize);
+        return super.getPageable(methodParameter, page, size);
+    }
+
+    private static String normalize(String raw) {
+        return raw == null || raw.isBlank() ? null : raw.trim();
     }
 
     private static void requireInRange(String raw, String name, int min, int max) {
-        if (raw == null || raw.isBlank()) {
+        if (raw == null) {
             return;
         }
         int value;
         try {
-            value = Integer.parseInt(raw.trim());
+            value = Integer.parseInt(raw);
         } catch (NumberFormatException exception) {
             throw new IllegalArgumentException("El parámetro " + name + " debe ser un número entero.", exception);
         }

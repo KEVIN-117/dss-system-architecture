@@ -1,7 +1,6 @@
 package chronos.dw.admin.configuration;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * Paging limits of the listing endpoints ({@code app.pagination.*}, LM-009).
@@ -13,7 +12,6 @@ public record PaginationProperties(Integer maxPageSize) {
 
     public static final int DEFAULT_MAX_PAGE_SIZE = 500;
 
-    @ConstructorBinding
     public PaginationProperties {
         maxPageSize = maxPageSize == null ? DEFAULT_MAX_PAGE_SIZE : maxPageSize;
         if (maxPageSize < 1) {

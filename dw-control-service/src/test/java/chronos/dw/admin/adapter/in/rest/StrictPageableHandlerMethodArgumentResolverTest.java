@@ -53,6 +53,14 @@ class StrictPageableHandlerMethodArgumentResolverTest {
     }
 
     @Test
+    void surroundingWhitespaceIsTrimmedAndRespected() throws Exception {
+        Pageable pageable = resolve("page", " 3", "size", " 37");
+
+        assertThat(pageable.getPageNumber()).isEqualTo(3);
+        assertThat(pageable.getPageSize()).isEqualTo(37);
+    }
+
+    @Test
     void rejectsInvalidValuesInsteadOfCorrectingThem() {
         for (String[] invalid : new String[][] {
             {"page", "-1"},
