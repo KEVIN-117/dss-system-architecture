@@ -1,0 +1,81 @@
+name: "Deuda técnica"
+description: "Mejora interna sin cambio visible para el usuario: refactor, configuración, tests o CI."
+title: "PREFIJO-N: [deuda] "
+labels: ["type:tech-debt", "status:needs-refinement"]
+body:
+  - type: input
+    id: deuda_id
+    attributes:
+      label: ID en deuda-conocida
+      description: "Si sale de `.claude/skills/spring-boot-4/references/deuda-conocida.md` (por ejemplo D10, R1). Cierra el issue borrando esa fila en el mismo PR."
+      placeholder: "D10"
+
+  - type: dropdown
+    id: componentes
+    attributes:
+      label: Componentes afectados
+      multiple: true
+      options:
+        - auth-service
+        - dw-control-service
+        - olap-service
+        - prediction-service
+        - BFF
+        - Portales web (apps)
+        - Librerías compartidas (libs)
+        - ETL (Apache Hop)
+        - Keycloak / keycloak-webhook
+        - Infraestructura / CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: problema
+    attributes:
+      label: Situación actual
+      description: "Qué hay hoy, con `archivo:línea` cuando se pueda."
+    validations:
+      required: true
+
+  - type: textarea
+    id: riesgo
+    attributes:
+      label: Por qué importa
+      description: "Qué riesgo o costo trae dejarlo como está."
+    validations:
+      required: true
+
+  - type: textarea
+    id: objetivo
+    attributes:
+      label: Estado objetivo
+      description: "Cómo debe quedar. Referencia la skill o el CLAUDE.md si aplica."
+    validations:
+      required: true
+
+  - type: textarea
+    id: criterios
+    attributes:
+      label: Criterios de aceptación
+      value: |
+        - [ ] …
+        - [ ] El comportamiento visible no cambia: los tests existentes siguen pasando
+        - [ ] Si viene de deuda-conocida, se borró la fila correspondiente
+    validations:
+      required: true
+
+  - type: textarea
+    id: fuera_de_alcance
+    attributes:
+      label: Fuera de alcance
+
+  - type: dropdown
+    id: tamano
+    attributes:
+      label: Tamaño
+      options:
+        - "S: menos de medio día, pocos archivos"
+        - "M: hasta 2 días, un servicio"
+        - "L: más grande, hay que dividirlo antes de pasar a Ready"
+    validations:
+      required: true
