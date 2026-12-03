@@ -16,12 +16,14 @@
       "Bash(bunx eslint:*)",
       "Bash(uv run:*)",
       "Bash(gh issue list:*)",
-	  "Bash(gh issue view:*)",
-	  "Bash(gh issue develop:*)",
-	  "Bash(gh pr create:*)",
-	  "Bash(git add:*)",
-	  "Bash(git commit:*)",
-	  "Bash(git push -u origin feature/*)"
+      "Bash(gh issue view:*)",
+      "Bash(gh issue develop:*)",
+      "Bash(gh pr create:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push -u origin feature/*)",
+      "Bash(gh issue create:*)",
+      "Bash(gh label list:*)"
     ],
     "deny": [
       "Read(./**/.env)",
