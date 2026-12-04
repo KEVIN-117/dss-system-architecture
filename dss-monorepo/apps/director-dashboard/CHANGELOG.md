@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.12.0...director-dashboard-v1.13.0) (2026-12-04)
+
+
+### Features
+
+* **academic-analytics:** exportar los reportes académicos a Excel (EXP-004) ([#650](https://github.com/KEVIN-117/dss-system-architecture/issues/650)) ([577ea3a](https://github.com/KEVIN-117/dss-system-architecture/commit/577ea3ae931c1dc6b8996141dd34af9f1b5be078))
+
 ## [1.12.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.11.0...director-dashboard-v1.12.0) (2026-12-01)
 
 
