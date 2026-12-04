@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.0](https://github.com/KEVIN-117/dss-system-architecture/compare/keycloak-v1.15.0...keycloak-v1.16.0) (2026-12-04)
+
+
+### Features
+
+* **academic-analytics:** exigir reports:export para exportar reportes y OLAP (EXP-005) ([#657](https://github.com/KEVIN-117/dss-system-architecture/issues/657)) ([00d2ca1](https://github.com/KEVIN-117/dss-system-architecture/commit/00d2ca17a31a1c238df5989112552abf971439ea))
+
 ## [1.15.0](https://github.com/KEVIN-117/dss-system-architecture/compare/keycloak-v1.14.0...keycloak-v1.15.0) (2026-12-02)
 
 
