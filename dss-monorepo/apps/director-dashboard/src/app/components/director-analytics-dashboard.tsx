@@ -687,6 +687,7 @@ export function DirectorAnalyticsDashboard() {
           search={{ placeholder: 'Buscar periodo académico…' }}
           showColumnFilters={false}
           exportCsv={{ filename: 'actividad-por-periodo' }}
+          exportXlsx
           emptyMessage="No hay datos disponibles para esta selección."
         />
       </section>

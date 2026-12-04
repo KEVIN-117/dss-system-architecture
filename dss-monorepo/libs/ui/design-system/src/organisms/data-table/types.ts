@@ -1,5 +1,6 @@
 import type { ColumnDef, RowData } from '@tanstack/react-table';
 import type * as React from 'react';
+import type { XlsxValue } from './xlsx';
 
 export type DataTableFilter =
   | { type: 'text'; placeholder?: string }
@@ -27,6 +28,12 @@ export interface DataTableColumnMeta<TData = unknown> {
   mobile?: DataTableMobileRole;
   /** `false` leaves the column out of the CSV; a function overrides the value. */
   csv?: false | ((row: TData) => string);
+  /**
+   * Value of the Excel cell: text, a number, or a number with its display format (e.g. `'0.0%'`, where the number is
+   * the fraction: 0.453). Without it a finite number with no `csv` is written as a number and anything else as the
+   * CSV text.
+   */
+  xlsx?: (row: TData) => XlsxValue;
   /** Text used by the global search when the cell value is not a string/number. */
   searchText?: (row: TData) => string;
   /** `false` keeps the column out of the global search (e.g. measure columns). */
@@ -117,10 +124,14 @@ export interface DataTableProps<T> {
         onServerExport?: (state: DataTableState) => void | Promise<unknown>;
       };
   /**
-   * Server mode only: an "Exportar Excel" button next to the CSV one, with the same contract as
-   * `exportCsv.onServerExport`. It never builds the file in the browser, and is hidden without the handler.
+   * An "Exportar Excel" button next to the CSV one. Valid combinations:
+   * - Client mode, `true`: builds the file in the browser with the rows and columns of the CSV export and the name
+   *   of `exportCsv.filename` (with `.xlsx`). Hidden without `exportCsv`. The library loads on the first click.
+   * - Server mode, `{ onServerExport }`: same contract as `exportCsv.onServerExport`; the file is never built in the
+   *   browser.
+   * Any other combination (`true` in server mode, the object in client mode) hides the button.
    */
-  exportXlsx?: false | { onServerExport: (state: DataTableState) => void | Promise<unknown> };
+  exportXlsx?: boolean | { onServerExport: (state: DataTableState) => void | Promise<unknown> };
   emptyMessage?: string;
   toolbarActions?: React.ReactNode;
   className?: string;

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { readXlsx } from './xlsx-test-utils';
 import {
   ReportTable,
   numberColumn,
@@ -165,5 +166,128 @@ describe('ReportTable', () => {
     expect(lines).toContain('Minas,—');
     expect(lines).toContain('Sistemas,120');
     click.mockRestore();
+  });
+});
+
+describe('ReportTable Excel export', () => {
+  interface Rate {
+    id: string;
+    career: string;
+    count: number | null;
+    points: number | null;
+    fraction: number | null;
+  }
+  const rateColumns: ReportColumn<Rate>[] = [
+    textColumn<Rate>('career', 'Carrera', (r) => r.career, { mobile: 'title' }),
+    numberColumn<Rate>('count', 'Inscripciones', (r) => r.count, fmt),
+    numberColumn<Rate>('points', 'Tasa', (r) => r.points, fmt, { percent: true }),
+    numberColumn<Rate>('fraction', 'Aprobación', (r) => r.fraction, fmt, { percent: 'fraction' }),
+  ];
+  const RATES: Rate[] = [
+    { id: '0', career: 'Sistemas', count: 120.5, points: 45.3, fraction: 0.453 },
+    { id: '1', career: 'Minas', count: null, points: null, fraction: null },
+    { id: '2', career: '=Civil', count: 40, points: Number.NaN, fraction: Number.POSITIVE_INFINITY },
+    ...Array.from({ length: 12 }, (_, i) => ({
+      id: `x${i}`,
+      career: `Carrera ${String(i).padStart(2, '0')}`,
+      count: i,
+      points: i,
+      fraction: i / 100,
+    })),
+  ];
+
+  const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  let blobs: Blob[];
+  beforeEach(() => {
+    blobs = [];
+    URL.createObjectURL = (blob: Blob | MediaSource) => {
+      blobs.push(blob as Blob);
+      return 'blob:x';
+    };
+    URL.revokeObjectURL = () => undefined;
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    URL.createObjectURL = original.create;
+    URL.revokeObjectURL = original.revoke;
+    vi.restoreAllMocks();
+  });
+
+  async function exportSheet(props: Partial<Parameters<typeof ReportTable<Rate>>[0]> = {}) {
+    render(
+      <ReportTable<Rate>
+        caption="Tasas"
+        columns={rateColumns}
+        rows={RATES}
+        filename="tasas"
+        empty="Sin datos"
+        {...props}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar Excel' }));
+    await vi.waitFor(() => expect(blobs).toHaveLength(1));
+    return readXlsx(blobs[0]);
+  }
+  const byCareer = (sheet: Awaited<ReturnType<typeof readXlsx>>, career: string) =>
+    sheet.find((row) => row[0].value === career) as NonNullable<(typeof sheet)[number]>;
+
+  it('exports every row, not only the visible page, with the visible headers (C1)', async () => {
+    const sheet = await exportSheet();
+    expect(sheet[0].map((c) => c.value)).toEqual(['Carrera', 'Inscripciones', 'Tasa', 'Aprobación']);
+    expect(sheet).toHaveLength(RATES.length + 1);
+  });
+
+  it('writes the filtered rows only (C1)', async () => {
+    vi.useFakeTimers();
+    render(
+      <ReportTable<Rate> caption="Tasas" columns={rateColumns} rows={RATES} filename="tasas" empty="-" />,
+    );
+    fireEvent.change(screen.getByRole('searchbox', { name: /Buscar en/ }), { target: { value: 'sist' } });
+    act(() => void vi.advanceTimersByTime(300));
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar Excel' }));
+    await vi.waitFor(() => expect(blobs).toHaveLength(1));
+    const sheet = await readXlsx(blobs[0]);
+    expect(sheet.map((r) => r[0].value)).toEqual(['Carrera', 'Sistemas']);
+  });
+
+  it('writes measures as numbers and percentages as fractions with a percent format (C2)', async () => {
+    const row = byCareer(await exportSheet(), 'Sistemas');
+    expect(row[1]).toEqual({ type: 'number', value: 120.5, format: undefined });
+    expect(row[2]).toEqual({ type: 'number', value: 0.453, format: '0.0%' });
+    expect(row[3]).toEqual({ type: 'number', value: 0.453, format: '0.0%' });
+  });
+
+  it('writes the placeholder text for masked and non finite values (C3)', async () => {
+    const sheet = await exportSheet();
+    const masked = byCareer(sheet, 'Minas');
+    expect(masked.slice(1).map((c) => [c.type, c.value])).toEqual([
+      ['text', '—'],
+      ['text', '—'],
+      ['text', '—'],
+    ]);
+    expect(byCareer(sheet, "'=Civil").slice(2).map((c) => c.value)).toEqual(['—', '—']);
+  });
+
+  it('neutralizes a dimension that starts like a formula (C4)', async () => {
+    const sheet = await exportSheet();
+    expect(byCareer(sheet, "'=Civil")[0]).toMatchObject({ type: 'text', value: "'=Civil" });
+  });
+
+  it('keeps a plain measure without percent as a number without format (C7)', async () => {
+    const row = byCareer(await exportSheet(), 'Carrera 03');
+    expect(row[1]).toMatchObject({ type: 'number', value: 3 });
+    expect(row[1].format).toBeUndefined();
+  });
+
+  it('keeps the CSV text, unchanged, next to the Excel button (C7)', async () => {
+    render(<ReportTable<Rate> caption="Tasas" columns={rateColumns} rows={RATES} filename="tasas" empty="-" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blobs[0]);
+    });
+    expect(text.replace('﻿', '').split('\r\n')).toContain('Sistemas,120.5,45.3,0.453');
   });
 });

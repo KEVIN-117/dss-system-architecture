@@ -347,6 +347,7 @@ function performanceColumns(
         'Tasa de repetición',
         (r) => percentOf(r.repeated, r.attempts),
         formatPercent,
+        { percent: true },
       ),
       numberColumn<PerformanceRow>(
         'abandoned',
@@ -359,6 +360,7 @@ function performanceColumns(
         'Tasa de abandono',
         (r) => percentOf(r.abandoned, r.attempts),
         formatPercent,
+        { percent: true },
       ),
     ];
   }
@@ -393,6 +395,7 @@ function performanceColumns(
       'Tasa de reprobación',
       (r) => percentOf(r.failed, r.graded),
       formatPercent,
+      { percent: true },
     ),
   ];
 }
@@ -430,18 +433,21 @@ const ADMISSION_COLUMNS: ReportColumn<AdmissionRow>[] = [
     'Tasa de admisión',
     (r) => r.rate,
     formatPercent,
+    { percent: true },
   ),
   numberColumn<AdmissionRow>(
     'applicantsGrowth',
     'Variación de postulaciones',
     (r) => r.applicantsGrowth,
     formatPercent,
+    { percent: true },
   ),
   numberColumn<AdmissionRow>(
     'admittedGrowth',
     'Variación admitidos',
     (r) => r.admittedGrowth,
     formatPercent,
+    { percent: true },
   ),
 ];
 
@@ -474,6 +480,7 @@ function breakdownColumns(categoryLabel: string): ReportColumn<BreakdownRow>[] {
       'Tasa de admisión',
       (r) => r.rate,
       formatPercent,
+      { percent: true },
     ),
   ];
 }
@@ -506,6 +513,7 @@ const RETENTION_COLUMNS: ReportColumn<RetentionRow>[] = [
     'Tasa observada de deserción',
     (r) => r.dropoutRate,
     formatPercent,
+    { percent: true },
   ),
 ];
 
@@ -540,6 +548,7 @@ const SUMMARY_COLUMNS: ReportColumn<SummaryRow>[] = [
     'Deserción observada',
     (r) => r.dropoutRate,
     formatPercent,
+    { percent: true },
   ),
 ];
 

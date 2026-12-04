@@ -26,6 +26,7 @@ const externalPackages = [
   'shadcn',
   'sonner',
   'tw-animate-css',
+  'write-excel-file',
 ];
 
 export default defineConfig(() => ({

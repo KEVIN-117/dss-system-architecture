@@ -88,6 +88,7 @@ const FACULTY_COLUMNS: ReportColumn<FacultyTableRow>[] = [
     'Tasa de admisión',
     (row) => row.rate,
     (value) => (value === null ? '—' : percent(value, 100)),
+    { percent: true },
   ),
 ];
 
@@ -633,6 +634,7 @@ export function RectorAnalyticsDashboard() {
             search={{ placeholder: 'Buscar facultad…' }}
             showColumnFilters={false}
             exportCsv={{ filename: 'resumen-de-admision-por-facultad' }}
+            exportXlsx
             emptyMessage="No hay resultados para mostrar."
           />
         </div>

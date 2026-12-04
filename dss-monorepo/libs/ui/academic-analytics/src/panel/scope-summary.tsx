@@ -197,6 +197,7 @@ function detailTableColumns(
         (row) => row.values[key] ?? null,
         (value) => show(key, value),
         {
+          percent: measureOf(key).format === 'percent' ? 'fraction' : undefined,
           cellClassName: (row) =>
             flagged(row, key) ? 'font-semibold text-destructive' : undefined,
         },
@@ -767,6 +768,7 @@ function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
                 exportCsv={{
                   filename: `${detail.header.toLocaleLowerCase('es')}s-gestion-${year}`,
                 }}
+                exportXlsx
                 emptyMessage={detail.empty}
                 footer={
                   <tr>
