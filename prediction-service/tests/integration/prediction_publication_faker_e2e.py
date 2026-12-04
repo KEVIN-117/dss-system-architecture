@@ -33,11 +33,11 @@ class IntegrationIdentity:
     def authenticate(self, token: str) -> Principal:
         if token == "faker-rector-token":
             return Principal("faker-rector", frozenset({"RECTOR"}), (),
-                             frozenset({"analytics:read", "analytics:global", "prediction:publish"}))
+                             frozenset({"analytics:read", "analytics:global", "prediction:publish", "prediction:results:read"}))
         if token == "faker-out-of-scope-token":
             # Career scope without any academic context: every program is out of scope.
             return Principal("faker-director", frozenset({"DIRECTOR"}), (),
-                             frozenset({"analytics:read", "analytics:career", "prediction:publish"}))
+                             frozenset({"analytics:read", "analytics:career", "prediction:publish", "prediction:results:read"}))
         raise InferenceFailure("INVALID_TOKEN", 401, "The access token is invalid or expired.")
 
 

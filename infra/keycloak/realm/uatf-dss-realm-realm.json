@@ -63,6 +63,7 @@
               "prediction:forecast:read",
               "prediction:export",
               "reports:export",
+              "prediction:results:read",
               "portal:decano"
             ]
           }
@@ -88,6 +89,7 @@
               "prediction:forecast:read",
               "prediction:export",
               "reports:export",
+              "prediction:results:read",
               "portal:rector"
             ]
           }
@@ -174,6 +176,7 @@
               "prediction:forecast:read",
               "prediction:export",
               "reports:export",
+              "prediction:results:read",
               "portal:director"
             ]
           }
@@ -823,6 +826,15 @@
           "id": "847d22dd-beb5-4689-9041-59b992f3c704",
           "name": "reports:export",
           "description": "Exportar a CSV o Excel los reportes académicos y los resultados del análisis OLAP.",
+          "composite": false,
+          "clientRole": true,
+          "containerId": "275d6e53-757f-51dc-a989-2acdb0272bdb",
+          "attributes": {}
+        },
+        {
+          "id": "611d66c2-1e03-4133-bd22-1f7062b51a06",
+          "name": "prediction:results:read",
+          "description": "Ver el riesgo de cada estudiante en las predicciones: solo el nivel de riesgo, sin la probabilidad ni el detalle, salvo con alcance global.",
           "composite": false,
           "clientRole": true,
           "containerId": "275d6e53-757f-51dc-a989-2acdb0272bdb",

@@ -697,8 +697,9 @@ def get_current_prediction_publication(
     description=(
         "Mismos parámetros, autorización académica, filtros y orden que la consulta de la publicación vigente, "
         "sin paginación: devuelve en CSV (UTF-8 con BOM, por defecto) o en XLSX (format=xlsx) todas las filas "
-        "coincidentes. Requiere el "
-        "permiso prediction:export además del alcance académico del programa. Si superan el máximo "
+        "coincidentes. Requiere los "
+        "permisos prediction:export y prediction:results:read además del alcance académico del programa; sin "
+        "alcance global el archivo solo trae estudiante, programa y clase predicha. Si superan el máximo "
         "(PREDICTION_EXPORT_MAX_ROWS, 10000 por defecto) responde 422 sin enviar datos. Cada intento queda en "
         "ml_workspace.prediction_export_audit; el registro inicial (STARTED) se escribe antes de enviar el primer "
         "byte y, si no se puede escribir, responde 503 (EXPORT_AUDIT_UNAVAILABLE) sin enviar datos. El XLSX se genera "

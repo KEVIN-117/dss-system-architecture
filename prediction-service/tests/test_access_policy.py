@@ -6,8 +6,16 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import access_policy
-from inference import InferenceFailure, Principal, ProgramContext, authorize_program_context
+from inference import (
+    PREDICTION_RESULTS_READ,
+    InferenceFailure,
+    Principal,
+    ProgramContext,
+    authorize_program_context,
+    require_results_read,
+)
 from inference_adapters import ConfiguredAcademicPolicy, KeycloakIdentityProvider
+from training.prediction_publication_store import InvalidResultsQuery
 
 READ = "analytics:read"
 GLOBAL = "analytics:global"
@@ -152,6 +160,34 @@ class KeycloakPermissionClaimTests(unittest.TestCase):
                                                 "KEYCLOAK_PERMISSIONS_CLIENT_ID": "catalog"})
         self.assertEqual(configured.roles, frozenset())
         self.assertEqual(configured.permissions, frozenset({"prediction:train"}))
+
+
+class ResultsPermissionTests(unittest.TestCase):
+    """EXP-011: ``prediction:results:read`` and the fields a result row may carry."""
+
+    ROW = {"subject_ref": "ana", "program_ref": "P01", "predicted_class": "POSITIVE_EVENT",
+           "event_probability": 0.9, "model_id": "rf", "generated_at": "2026-11-03"}
+
+    def test_the_permission_is_required_whatever_the_scope(self):
+        require_results_read(principal({PREDICTION_RESULTS_READ}))
+        for permissions in (set(), {READ, GLOBAL}, {READ, FACULTY}, {READ, CAREER, access_policy.PREDICTION_EXPORT}):
+            with self.subTest(permissions=sorted(permissions)), self.assertRaises(InferenceFailure) as raised:
+                require_results_read(principal(permissions))
+            self.assertEqual(raised.exception.status_code, 403)
+
+    def test_only_the_global_scope_sees_every_field(self):
+        every = principal({READ, GLOBAL})
+        self.assertEqual(access_policy.restrict_rows(every, [self.ROW]), [self.ROW])
+        for permissions in ({READ, FACULTY}, {READ, CAREER}, {GLOBAL}, set()):
+            with self.subTest(permissions=sorted(permissions)):
+                self.assertEqual(access_policy.restrict_rows(principal(permissions), [self.ROW]),
+                                 [{"subject_ref": "ana", "program_ref": "P01", "predicted_class": "POSITIVE_EVENT"}])
+
+    def test_sorting_by_probability_needs_the_global_scope(self):
+        access_policy.ensure_sortable(principal({READ, GLOBAL}), (("event_probability", "desc"),))
+        access_policy.ensure_sortable(principal({READ, FACULTY}), (("subject_ref", "asc"), ("predicted_class", "desc")))
+        with self.assertRaises(InvalidResultsQuery):
+            access_policy.ensure_sortable(principal({READ, FACULTY}), (("event_probability", "asc"),))
 
 
 if __name__ == "__main__":

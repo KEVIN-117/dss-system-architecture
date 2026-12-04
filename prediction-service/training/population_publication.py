@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import access_policy
 from csv_export import BOM, ExportTooLarge, csv_line  # noqa: F401  (ExportTooLarge re-exported)
-from inference import InferenceFailure
+from inference import InferenceFailure, Principal
 from inference_adapters import ConfiguredAcademicPolicy, DwPredictionDataProvider, KeycloakIdentityProvider
 from training.model_registry import InvalidModelArtifact, ModelRegistry, NoActiveModel
 from training.prediction_publication_store import PredictionPublicationStore, PublicationConflict
@@ -148,15 +148,17 @@ class PopulationPublicationService:
                 program_refs: Sequence[str] | None = None) -> dict[str, Any]:
         # Authorization is always on the requested program; the filters only narrow its rows.
         principal = self.identity.authenticate(access_token)
+        access_policy.require_results_read(principal)
         event_code = _population_event_code(event_type)
         context = self.data.resolve_context(program_ref, closure_id)
         self.policy.authorize(principal, context)
+        access_policy.ensure_sortable(principal, sort)
         batch = self.store.current(program_ref, context.cut_id, event_code)
         if not batch:
             return {"publication": None}
         publication = self.store.get(batch["batch_id"], include_results=True, limit=limit, offset=offset,
                                      sort=sort, q=q, predicted_classes=predicted_classes, program_refs=program_refs)
-        return {"publication": _public_batch(publication)}
+        return {"publication": _public_batch(publication, principal)}
 
     def export(self, access_token: str, program_ref: str, closure_id: str, event_type: str = "program_dropout", *,
                sort: Sequence[tuple[str, str]] | None = None, q: str | None = None,
@@ -208,6 +210,7 @@ class PopulationPublicationService:
         try:
             if not access_policy.has_permission(principal, access_policy.PREDICTION_EXPORT):
                 raise InferenceFailure("INSUFFICIENT_SCOPE", 403, "The account cannot export predictions.")
+            access_policy.require_results_read(principal)
             # Authorization is always on the requested program; the filters only narrow its rows.
             context = self.data.resolve_context(program_ref, closure_id)
             self.policy.authorize(principal, context)
@@ -215,6 +218,10 @@ class PopulationPublicationService:
             if exc.status_code == 403:
                 audit("DENIED", reason=exc.detail)
             raise
+        # Before the STARTED row: an invalid query is not an export attempt.
+        access_policy.ensure_sortable(principal, sort)
+        allowed = access_policy.result_fields(principal)
+        columns = [(header, field) for header, field in EXPORT_COLUMNS if allowed is None or field in allowed]
         # Fail closed: the STARTED row must be durable before any prediction row is read or sent.
         try:
             started_id = audit("STARTED", mandatory=True)
@@ -243,7 +250,7 @@ class PopulationPublicationService:
                 rows = page.get("results") or []
                 if not rows:
                     break
-                yield from rows
+                yield from access_policy.restrict_rows(principal, rows)
                 offset += len(rows)
 
         # Exactly one terminal row per STARTED: the generator (threadpool) and ``close`` (event loop) race for it.
@@ -269,7 +276,7 @@ class PopulationPublicationService:
         if export_format == "xlsx":
             try:
                 rows = list(result_rows())
-                content = build_xlsx(EXPORT_COLUMNS, rows)
+                content = build_xlsx(columns, rows)
             except Exception as exc:  # noqa: BLE001  (any read or build error is a 503 with its FAILURE row)
                 log_failure("generation", exc)
                 finish("FAILURE", type(exc).__name__)
@@ -290,9 +297,9 @@ class PopulationPublicationService:
 
         def stream() -> Iterator[bytes]:
             try:
-                yield (BOM + csv_line(header for header, _ in EXPORT_COLUMNS)).encode("utf-8")
+                yield (BOM + csv_line(header for header, _ in columns)).encode("utf-8")
                 for row in result_rows():
-                    yield csv_line(row.get(field) for _, field in EXPORT_COLUMNS).encode("utf-8")
+                    yield csv_line(row.get(field) for _, field in columns).encode("utf-8")
                     progress["written"] += 1
             except Exception as exc:  # noqa: BLE001
                 # The download must break, but uvicorn prints the exception: replace it with one without a message.
@@ -311,13 +318,16 @@ class PopulationPublicationService:
                   predicted_classes: Sequence[str] | None = None,
                   program_refs: Sequence[str] | None = None) -> dict[str, Any]:
         principal = self.identity.authenticate(access_token)
+        access_policy.require_results_read(principal)
         batch = self.store.get(batch_id)
         if not batch:
             raise InferenceFailure("RESOURCE_NOT_FOUND", 404, "Prediction batch was not found.")
         context = self.data.resolve_context(batch["program_ref"], str(batch["closure_id"]))
         self.policy.authorize(principal, context)
+        access_policy.ensure_sortable(principal, sort)
         return _public_batch(self.store.get(batch_id, include_results=True, limit=limit, offset=offset, sort=sort, q=q,
-                                            predicted_classes=predicted_classes, program_refs=program_refs) or batch)
+                                            predicted_classes=predicted_classes, program_refs=program_refs) or batch,
+                             principal)
 
 
 def _population_event_code(event_type: str) -> str:
@@ -333,6 +343,12 @@ def _population_event_code(event_type: str) -> str:
     return task.code
 
 
-def _public_batch(batch: dict[str, Any]) -> dict[str, Any]:
-    """Keep authorization evidence internal; expose only publication contract fields."""
-    return {key: value for key, value in batch.items() if key not in {"authorized_scope", "submitted_by", "idempotency_scope", "idempotency_key", "request_digest"}}
+def _public_batch(batch: dict[str, Any], principal: Principal | None = None) -> dict[str, Any]:
+    """Keep authorization evidence internal; expose only publication contract fields.
+
+    With a ``principal`` the result rows are reduced to what it may see (EXP-011); ``submit`` has no rows.
+    """
+    public = {key: value for key, value in batch.items() if key not in {"authorized_scope", "submitted_by", "idempotency_scope", "idempotency_key", "request_digest"}}
+    if principal is not None and public.get("results") is not None:
+        public["results"] = access_policy.restrict_rows(principal, public["results"])
+    return public

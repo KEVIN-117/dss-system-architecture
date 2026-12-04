@@ -266,6 +266,10 @@ export function createAnalyticsResolvers() {
         if (!PREDICTION_EVENT_TYPES.has(eventType)) {
           throw new GraphQLError('Unsupported prediction objective', { extensions: { code: 'BAD_USER_INPUT' } });
         }
+        // EXP-011: the risk of each student is its own permission, on top of the analytics scope.
+        if (!hasPermission(context.authentication.permissions, 'prediction:results:read')) {
+          throw authorizationError('Prediction results are not permitted', 'FORBIDDEN');
+        }
         // Resolve the analytics role/scope from trusted Auth Service data first.
         // Prediction Service repeats the scope check against the selected program/cut.
         const scope = deriveScopeForGraphQL(context.authentication.permissions, context.authentication.user.academicContexts ?? []);

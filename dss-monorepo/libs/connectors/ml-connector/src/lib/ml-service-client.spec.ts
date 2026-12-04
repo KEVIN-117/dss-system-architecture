@@ -75,6 +75,31 @@ describe('Prediction Service client', () => {
     expect(JSON.parse(String(init?.body))).toEqual(predictionRequest);
   });
 
+  it('accepts the numbers hidden to accounts without global scope (EXP-011)', async () => {
+    const hidden = {
+      classification: {
+        ...predictionResponse,
+        event_probability: null,
+        predicted_value: null,
+        prediction_interval: null,
+      },
+      regression: {
+        ...predictionResponse,
+        task_kind: 'regression',
+        predicted_class: null,
+        event_probability: null,
+        predicted_value: null,
+        prediction_interval: null,
+      },
+    };
+    for (const body of Object.values(hidden)) {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(body));
+      await expect(
+        predict('http://prediction-service:8000', 'verified-jwt', predictionRequest, { fetcher }),
+      ).resolves.toEqual(body);
+    }
+  });
+
   it('rejects non-HTTP URLs before making a request', async () => {
     const fetcher = vi.fn<typeof fetch>();
     await expect(

@@ -27,6 +27,10 @@ paths:
         académica. `event_type` distingue abandono de materia y de programa;
         la autorización se evalúa para cada estudiante/programa.
         What-If y explicaciones SHAP no forman parte de este borrador base.
+        Exige el permiso `prediction:results:read` además de `analytics:read` y
+        el alcance académico (403 sin él). Sin alcance global (decano y
+        director) `event_probability`, `predicted_value` y `prediction_interval`
+        van en `null`: solo se devuelve la clase de riesgo.
       security:
         - keycloakBearer: []
       parameters:
@@ -139,12 +143,17 @@ paths:
       tags: [Predictions]
       operationId: getCurrentPredictionPublication
       summary: Consulta la publicación completa vigente para programa y corte
+      description: >-
+        Exige `prediction:results:read` además de `analytics:read` y el alcance
+        académico del programa (403 sin él). Sin alcance global (decano y
+        director) cada fila trae solo `subject_ref`, `program_ref` y
+        `predicted_class`, y ordenar por `event_probability` responde 422.
       parameters:
         - { name: program_ref, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 64 } }
         - { name: cut_id, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
         - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 25000, default: 0 } }
-        - { name: sort, in: query, required: false, description: 'Repetible (máx. 3, sin repetir): campo,dir. Campos event_probability, predicted_class, subject_ref, program_ref; dir asc|desc. Por defecto subject_ref,asc; subject_ref siempre desempata y los nulos van al final.', schema: { type: array, maxItems: 3, items: { type: string } }, style: form, explode: true }
+        - { name: sort, in: query, required: false, description: 'Repetible (máx. 3, sin repetir): campo,dir. Campos event_probability, predicted_class, subject_ref, program_ref; dir asc|desc. Por defecto subject_ref,asc; subject_ref siempre desempata y los nulos van al final. Sin alcance global, event_probability responde 422.', schema: { type: array, maxItems: 3, items: { type: string } }, style: form, explode: true }
         - { name: q, in: query, required: false, description: 'Contiene en subject_ref, sin distinguir mayúsculas.', schema: { type: string, maxLength: 64 } }
         - { name: predicted_class, in: query, required: false, description: 'Filtro exacto repetible por clase predicha.', schema: { type: array, items: { type: string } }, style: form, explode: true }
         - { name: result_program_ref, in: query, required: false, description: 'Filtro exacto repetible por programa; solo reduce filas del programa autorizado.', schema: { type: array, items: { type: string } }, style: form, explode: true }
@@ -163,11 +172,16 @@ paths:
       tags: [Predictions]
       operationId: getPredictionBatch
       summary: Consulta estado e historial de un lote dentro del ámbito autorizado
+      description: >-
+        Exige `prediction:results:read` además de `analytics:read` y el alcance
+        académico del programa del lote (403 sin él). Sin alcance global
+        (decano y director) cada fila trae solo `subject_ref`, `program_ref` y
+        `predicted_class`, y ordenar por `event_probability` responde 422.
       parameters:
         - { name: batchId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
         - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 25000, default: 0 } }
-        - { name: sort, in: query, required: false, description: 'Repetible (máx. 3, sin repetir): campo,dir. Campos event_probability, predicted_class, subject_ref, program_ref; dir asc|desc. Por defecto subject_ref,asc; subject_ref siempre desempata y los nulos van al final.', schema: { type: array, maxItems: 3, items: { type: string } }, style: form, explode: true }
+        - { name: sort, in: query, required: false, description: 'Repetible (máx. 3, sin repetir): campo,dir. Campos event_probability, predicted_class, subject_ref, program_ref; dir asc|desc. Por defecto subject_ref,asc; subject_ref siempre desempata y los nulos van al final. Sin alcance global, event_probability responde 422.', schema: { type: array, maxItems: 3, items: { type: string } }, style: form, explode: true }
         - { name: q, in: query, required: false, description: 'Contiene en subject_ref, sin distinguir mayúsculas.', schema: { type: string, maxLength: 64 } }
         - { name: predicted_class, in: query, required: false, description: 'Filtro exacto repetible por clase predicha.', schema: { type: array, items: { type: string } }, style: form, explode: true }
         - { name: result_program_ref, in: query, required: false, description: 'Filtro exacto repetible por programa; solo reduce filas del programa autorizado.', schema: { type: array, items: { type: string } }, style: form, explode: true }
@@ -410,7 +424,7 @@ components:
           type: [number, 'null']
           minimum: 0
           maximum: 1
-          description: Probabilidad del evento positivo; null si el modelo no la produce.
+          description: Probabilidad del evento positivo; null si el modelo no la produce o si la cuenta no tiene alcance global.
         model:
           $ref: '#/components/schemas/ModelReference'
         academic_cut:
@@ -458,16 +472,20 @@ components:
             - { type: 'null' }
     PublishedPrediction:
       type: object
-      required: [subject_ref, program_ref, closure_id, predicted_class, model_id, model_version, generated_at]
+      description: >-
+        Con alcance global (rector) la fila trae todos los campos. Sin él
+        (decano y director) solo `subject_ref`, `program_ref` y `predicted_class`;
+        los demás campos no se envían.
+      required: [subject_ref, program_ref, predicted_class]
       properties:
         subject_ref: { type: string, description: Estudiante; solo se revela tras validar rol y ámbito en servidor. }
         program_ref: { type: string }
-        closure_id: { type: integer }
+        closure_id: { type: integer, description: Solo con alcance global. }
         predicted_class: { type: string, enum: [POSITIVE_EVENT, NEGATIVE_EVENT] }
-        event_probability: { type: [number, 'null'], minimum: 0, maximum: 1 }
-        model_id: { type: string }
-        model_version: { type: string }
-        generated_at: { type: string, format: date-time }
+        event_probability: { type: [number, 'null'], minimum: 0, maximum: 1, description: Solo con alcance global. }
+        model_id: { type: string, description: Solo con alcance global. }
+        model_version: { type: string, description: Solo con alcance global. }
+        generated_at: { type: string, format: date-time, description: Solo con alcance global. }
     AcademicCutRef:
       type: object
       additionalProperties: false

@@ -51,6 +51,7 @@ async function fillScope() {
 describe('Rector prediction publication states', () => {
   beforeEach(() => {
     auth.permissions.clear();
+    auth.permissions.add('prediction:results:read');
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -68,6 +69,22 @@ describe('Rector prediction publication states', () => {
     cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('does not request any data nor show the table without prediction:results:read (EXP-011)', async () => {
+    auth.permissions.clear();
+    auth.permissions.add('prediction:export');
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse({}) as Response);
+    render(<PredictionsPage />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('alert').textContent).toContain('No tienes acceso a esta sección');
+    expect(screen.queryByLabelText('Programa')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Consultar' })).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('shows an explicit empty state when no complete publication exists', async () => {
@@ -96,6 +113,25 @@ describe('Rector prediction publication states', () => {
     // PRED-108: results are worded for the selected objective (dropout by default).
     // The class filter also lists 'Sin riesgo previsto' as an option; assert on the result row itself.
     expect(within(document.querySelector('tbody') as HTMLElement).getByText('Sin riesgo previsto')).toBeTruthy();
+  });
+
+  it('renders a row reduced to student, program and class without an invalid date (EXP-011)', async () => {
+    mockBffResponses({ payload: { data: { predictionPublication: { publication: {
+      batch_id: 'batch-4', status: 'PUBLISHED', program_ref: 'P01', closure_id: 42,
+      model_id: 'faker-model', model_version: 'test-v1', result_count: 1, result_offset: 0,
+      results: [{ subject_ref: '90003', program_ref: 'P01', predicted_class: 'POSITIVE_EVENT' }],
+    } } } } });
+    render(<PredictionsPage />);
+    await fillScope();
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
+
+    const body = await waitFor(() => {
+      const element = document.querySelector('tbody') as HTMLElement;
+      expect(within(element).getByText('90003')).toBeTruthy();
+      return element;
+    });
+    expect(body.textContent).not.toContain('Invalid Date');
+    expect(within(body).getByText('—')).toBeTruthy();
   });
 
   it('reads and renders the publication of the selected objective (PRED-108)', async () => {
@@ -203,6 +239,7 @@ describe('Rector prediction results table (server mode)', () => {
       disconnect() { /* noop */ }
     });
     auth.permissions.clear();
+    auth.permissions.add('prediction:results:read');
   });
   afterEach(() => {
     cleanup();

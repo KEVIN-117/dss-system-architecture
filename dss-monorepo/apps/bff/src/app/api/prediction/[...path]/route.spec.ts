@@ -531,3 +531,77 @@ describe('Prediction BFF route', () => {
     });
   });
 });
+
+describe('prediction:results:read (EXP-011)', () => {
+  const RESULTS = 'prediction:results:read';
+
+  afterEach(() => {
+    requirePermissions.mockImplementation(() => null);
+  });
+
+  const routes = [
+    { name: 'a single prediction', method: 'POST', path: ['v1', 'predictions'], init: { method: 'POST', body: JSON.stringify({ contract_version: '1.0', subject_ref: 's', program_ref: 'p', academic_cut: { cut_id: 'c' } }), headers: { 'content-type': 'application/json' } } },
+    { name: 'the publication query', method: 'GET', path: ['v1', 'prediction-publications'], init: { method: 'GET' } },
+    { name: 'a batch with its results', method: 'GET', path: ['v1', 'prediction-batches', '9f321dd1-51cc-4da5-85d2-c6b686cbdf40'], init: { method: 'GET' } },
+  ] as const;
+
+  function holdingEverythingBut(missing: string) {
+    requirePermissions.mockImplementation(((_auth: unknown, required: readonly string[]) =>
+      required.includes(missing) ? NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 }) : null) as never);
+  }
+
+  async function call(route: (typeof routes)[number]) {
+    const request = new Request(`http://localhost:3006/api/prediction/${route.path.join('/')}${'search' in route ? route.search : ''}`, route.init);
+    const context = { params: Promise.resolve({ path: [...route.path] }) };
+    return route.method === 'POST' ? POST(request, context) : GET(request, context);
+  }
+
+  it.each(routes)('rejects $name without the permission, before calling Prediction Service', async (route) => {
+    process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+    authenticateRequest.mockResolvedValue(authentication);
+    holdingEverythingBut(RESULTS);
+    const upstream = vi.fn();
+    vi.stubGlobal('fetch', upstream);
+
+    const response = await call(route);
+
+    expect(response.status).toBe(403);
+    expect(requirePermissions).toHaveBeenCalledWith(authentication.value, [RESULTS]);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(predict).not.toHaveBeenCalled();
+  });
+
+  it('leaves the export to Prediction Service, which rejects it with 403 and audits it as DENIED', async () => {
+    process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+    authenticateRequest.mockResolvedValue(authentication);
+    const upstream = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ code: 'INSUFFICIENT_SCOPE', detail: 'The account cannot read prediction results.' }), {
+        status: 403,
+      }),
+    );
+    vi.stubGlobal('fetch', upstream);
+
+    const response = await GET(
+      new Request('http://localhost:3006/api/prediction/v1/prediction-publications/export?program_ref=P01&cut_id=42'),
+      { params: Promise.resolve({ path: ['v1', 'prediction-publications', 'export'] }) },
+    );
+
+    expect(requirePermissions).toHaveBeenCalledWith(authentication.value, ['prediction:export']);
+    expect(requirePermissions).not.toHaveBeenCalledWith(authentication.value, [RESULTS]);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'INSUFFICIENT_SCOPE' });
+  });
+
+  it('does not ask for it when submitting a batch', async () => {
+    process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+    authenticateRequest.mockResolvedValue(authentication);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 202 })));
+
+    await POST(new Request('http://localhost:3006/api/prediction/v1/prediction-batches', { method: 'POST', body: '{}' }), {
+      params: Promise.resolve({ path: ['v1', 'prediction-batches'] }),
+    });
+
+    expect(requirePermissions).not.toHaveBeenCalledWith(authentication.value, [RESULTS]);
+  });
+});

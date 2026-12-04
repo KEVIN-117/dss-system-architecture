@@ -160,11 +160,31 @@ class InferenceTests(unittest.TestCase):
             "course_abandonment", "900",
         )
 
+    def test_prediction_needs_the_results_permission(self):
+        service = self._service()
+        service.identity.authenticate.return_value = Principal(
+            "operator", frozenset({"RECTOR"}), (), frozenset({"analytics:read", "analytics:global"}))
+        with self.assertRaises(InferenceFailure) as raised:
+            service.predict("token", "100", "P01", "42")
+        self.assertEqual(raised.exception.status_code, 403)
+        service.data.resolve_context.assert_not_called()
+
+    def test_without_global_scope_the_numbers_of_the_prediction_are_hidden(self):
+        service = self._service()
+        service.identity.authenticate.return_value = Principal(
+            "dean", frozenset({"DECANO"}), ({"facultyId": 10, "careerId": None},),
+            frozenset({"prediction:results:read", "analytics:read", "analytics:faculty"}))
+        result = service.predict("token", "100", "P01", "42")
+        self.assertEqual(result["predicted_class"], "POSITIVE_EVENT")
+        self.assertEqual((result["event_probability"], result["predicted_value"], result["prediction_interval"]),
+                         (None, None, None))
+
     def _service(self):
         registry = Mock()
         registry.active.return_value = Bundle()
         identity = Mock()
-        identity.authenticate.return_value = Principal("operator", frozenset({"RECTOR"}), ())
+        identity.authenticate.return_value = Principal("operator", frozenset({"RECTOR"}), (),
+                                                     frozenset({"prediction:results:read", "analytics:read", "analytics:global"}))
         data = Mock()
         data.resolve_context.return_value = ProgramContext("P01", "P01", 10, "42", 2026, 1, "2026-06-01T00:00:00+00:00")
         data.load_features.side_effect = lambda student, context, manifest, event_type="program_dropout", course_ref=None: {"signal": 0.9 if student == "100" else 0.1}
