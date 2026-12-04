@@ -24,7 +24,7 @@ import {
   AcademicScopeProvider,
 } from '@dss-monorepo/academic-analytics/panel/academic-scope';
 import { Can } from '@dss-monorepo/rbac';
-import { LayoutDashboard, Database, TrendingUp } from 'lucide-react';
+import { LayoutDashboard, Database, TrendingUp, UserRoundSearch } from 'lucide-react';
 
 export function PortalFrame({ children }: { children: ReactNode }) {
   return (
@@ -59,6 +59,17 @@ function PortalFrameContent({ children }: { children: ReactNode }) {
                 href: '/pronosticos',
                 icon: <TrendingUp aria-hidden="true" />,
                 isActive: pathname === '/pronosticos',
+              },
+            ]
+          : []),
+        // EXP-006: dropout risk list of the faculty, for holders of prediction:results:read.
+        ...(hasPermission('prediction:results:read')
+          ? [
+              {
+                title: 'Estudiantes en riesgo',
+                href: '/riesgo',
+                icon: <UserRoundSearch aria-hidden="true" />,
+                isActive: pathname === '/riesgo',
               },
             ]
           : []),

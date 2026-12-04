@@ -22,7 +22,7 @@ import {
   AcademicScopeProvider,
 } from '@dss-monorepo/academic-analytics/panel/academic-scope';
 import { Can } from '@dss-monorepo/rbac';
-import { LayoutDashboard, Database, TrendingUp } from 'lucide-react';
+import { LayoutDashboard, Database, TrendingUp, UserRoundSearch } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 export function PortalFrame({ children }: { children: ReactNode }) {
@@ -53,6 +53,16 @@ function PortalFrameContent({ children }: { children: ReactNode }) {
             title: 'Pronósticos',
             href: '/pronosticos',
             icon: <TrendingUp aria-hidden="true" />,
+          },
+        ]
+      : []),
+    // EXP-006: dropout risk list of the career, for holders of prediction:results:read.
+    ...(hasPermission('prediction:results:read')
+      ? [
+          {
+            title: 'Estudiantes en riesgo',
+            href: '/riesgo',
+            icon: <UserRoundSearch aria-hidden="true" />,
           },
         ]
       : []),

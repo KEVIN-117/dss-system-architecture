@@ -1,6 +1,6 @@
 'use client';
 
-import { PREDICTION_OBJECTIVES, type PredictionEventType } from './objectives';
+import { PREDICTION_OBJECTIVES, type PredictionEventType } from '@dss-monorepo/academic-analytics/predictions';
 
 /** Picks the prediction objective (deserción, rezago, PPA) whose publications the page reads. */
 export function ObjectiveSelector({
