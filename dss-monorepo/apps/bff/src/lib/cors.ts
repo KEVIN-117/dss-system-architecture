@@ -8,6 +8,8 @@ export function withCors<T extends Response>(request: Request, response: T): T {
 
   response.headers.set('Access-Control-Allow-Origin', origin);
   response.headers.set('Access-Control-Allow-Credentials', 'true');
+  // Lets the portal (another origin) read the server's file name on the exports.
+  response.headers.set('Access-Control-Expose-Headers', 'Content-Disposition');
   response.headers.set('Vary', 'Origin');
   return response;
 }

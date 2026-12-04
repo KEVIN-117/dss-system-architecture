@@ -253,6 +253,7 @@ describe('Rector prediction results table (server mode)', () => {
     mockServer();
     await openResults();
     expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
   });
 
   it('downloads the CSV of the current query with the filename the server sends', async () => {
@@ -301,5 +302,90 @@ describe('Rector prediction results table (server mode)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
 
     expect((await screen.findByRole('alert')).textContent).toBe(detail);
+  });
+
+  describe('Excel export (EXP-003)', () => {
+    function captureDownloads() {
+      const downloads: string[] = [];
+      URL.createObjectURL = vi.fn(() => 'blob:x');
+      URL.revokeObjectURL = vi.fn();
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, 'click')
+        .mockImplementation(function (this: HTMLAnchorElement) {
+          downloads.push(this.download);
+        });
+      return { downloads, click };
+    }
+    const exportUrl = () => {
+      const call = vi.mocked(fetch).mock.calls.find(([input]) => String(input).includes('/prediction-publications/export'));
+      return new URL(String(call?.[0]));
+    };
+
+    it('downloads the Excel of the current query with format=xlsx and the filename the server sends', async () => {
+      auth.permissions.add('prediction:export');
+      mockServer({
+        ok: true,
+        status: 200,
+        blob: async () => new Blob(['x']),
+        headers: new Headers({ 'Content-Disposition': 'attachment; filename="predicciones-P01-42.xlsx"' }),
+      });
+      const { downloads, click } = captureDownloads();
+      await openResults();
+      fireEvent.click(screen.getByRole('button', { name: 'Probabilidad' }));
+      await waitFor(() => expect(lastVariables().sort).toHaveLength(1));
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar estudiante' }), { target: { value: 'S01' } });
+      await waitFor(() => expect(lastVariables().q).toBe('S01'));
+      fireEvent.change(screen.getByRole('combobox', { name: 'Filtrar por Resultado' }), {
+        target: { value: 'POSITIVE_EVENT' },
+      });
+      await waitFor(() => expect(lastVariables().predictedClass).toEqual(['POSITIVE_EVENT']));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Exportar Excel' }));
+
+      await waitFor(() => expect(downloads).toEqual(['predicciones-P01-42.xlsx']));
+      const url = exportUrl();
+      expect(url.pathname).toBe('/api/prediction/v1/prediction-publications/export');
+      expect(url.searchParams.get('format')).toBe('xlsx');
+      expect(url.searchParams.get('program_ref')).toBe('P01');
+      expect(url.searchParams.get('cut_id')).toBe('42');
+      expect(url.searchParams.get('event_type')).toBe('program_dropout');
+      expect(url.searchParams.getAll('sort')).toEqual(['event_probability,asc']);
+      expect(url.searchParams.get('q')).toBe('S01');
+      expect(url.searchParams.getAll('predicted_class')).toEqual(['POSITIVE_EVENT']);
+      expect(url.searchParams.has('limit')).toBe(false);
+      click.mockRestore();
+    });
+
+    it('falls back to an .xlsx name, and the CSV sends no format and falls back to .csv', async () => {
+      auth.permissions.add('prediction:export');
+      mockServer({ ok: true, status: 200, blob: async () => new Blob(['x']), headers: new Headers() });
+      const { downloads, click } = captureDownloads();
+      await openResults();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Exportar Excel' }));
+      await waitFor(() => expect(downloads).toEqual(['predicciones-P01.xlsx']));
+      expect(exportUrl().searchParams.get('format')).toBe('xlsx');
+
+      vi.mocked(fetch).mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+      await waitFor(() => expect(downloads).toEqual(['predicciones-P01.xlsx', 'predicciones-P01.csv']));
+      expect(exportUrl().searchParams.has('format')).toBe(false);
+      click.mockRestore();
+    });
+
+    it.each([
+      [403, 'No tienes la autorización para exportar.'],
+      [422, 'La exportación supera el máximo de filas.'],
+      [503, 'No se pudo generar el archivo Excel; inténtalo más tarde.'],
+    ])('shows the server message when the Excel export answers %s', async (status, detail) => {
+      auth.permissions.add('prediction:export');
+      mockServer({ ok: false, status, json: async () => ({ error: 'Export rejected', detail }), headers: new Headers() });
+      await openResults();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Exportar Excel' }));
+
+      expect((await screen.findByRole('alert')).textContent).toBe(detail);
+      expect(exportUrl().searchParams.get('format')).toBe('xlsx');
+    });
   });
 });

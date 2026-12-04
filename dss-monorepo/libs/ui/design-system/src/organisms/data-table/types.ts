@@ -116,6 +116,11 @@ export interface DataTableProps<T> {
         /** May return a promise: the button shows a spinner and `aria-busy` while it is pending. */
         onServerExport?: (state: DataTableState) => void | Promise<unknown>;
       };
+  /**
+   * Server mode only: an "Exportar Excel" button next to the CSV one, with the same contract as
+   * `exportCsv.onServerExport`. It never builds the file in the browser, and is hidden without the handler.
+   */
+  exportXlsx?: false | { onServerExport: (state: DataTableState) => void | Promise<unknown> };
   emptyMessage?: string;
   toolbarActions?: React.ReactNode;
   className?: string;

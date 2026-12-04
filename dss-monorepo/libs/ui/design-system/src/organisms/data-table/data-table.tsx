@@ -111,6 +111,7 @@ export function DataTable<T>({
   pageSizeAdjusted,
   showColumnFilters = true,
   exportCsv,
+  exportXlsx,
   emptyMessage = 'No hay registros para mostrar',
   toolbarActions,
   className,
@@ -128,7 +129,7 @@ export function DataTable<T>({
   });
   const [showFilterRow, setShowFilterRow] = React.useState(showColumnFilters);
   const defaultSort = defaultState?.sorting?.[0];
-  const [exporting, setExporting] = React.useState(false);
+  const [exporting, setExporting] = React.useState<'csv' | 'xlsx' | null>(null);
   const mounted = React.useRef(true);
   React.useEffect(() => {
     mounted.current = true;
@@ -274,17 +275,25 @@ export function DataTable<T>({
   }, [state.globalFilter, state.columnFilters]);
 
   const canExport = Boolean(exportCsv) && (!server || Boolean(exportCsv && exportCsv.onServerExport));
+  const canExportXlsx = server && Boolean(exportXlsx);
+  /** Runs a server export; a returned promise keeps `kind` as the busy export until it settles either way. */
+  const runServerExport = (kind: 'csv' | 'xlsx', result: void | Promise<unknown>) => {
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      setExporting(kind);
+      const done = () => {
+        if (mounted.current) setExporting(null);
+      };
+      (result as Promise<unknown>).then(done, done);
+    }
+  };
+  const handleExportXlsx = () => {
+    if (!exportXlsx) return;
+    runServerExport('xlsx', exportXlsx.onServerExport(state));
+  };
   const handleExport = () => {
     if (!exportCsv) return;
     if (server) {
-      const result = exportCsv.onServerExport?.(state);
-      if (result && typeof (result as Promise<unknown>).then === 'function') {
-        setExporting(true);
-        const done = () => {
-          if (mounted.current) setExporting(false);
-        };
-        (result as Promise<unknown>).then(done, done);
-      }
+      runServerExport('csv', exportCsv.onServerExport?.(state));
       return;
     }
     const csvColumns: CsvColumn<Row<T>>[] = visibleColumns
@@ -401,6 +410,7 @@ export function DataTable<T>({
           update({ columnVisibility: { ...state.columnVisibility, [columnId]: visible } }, false)
         }
         onExport={canExport ? handleExport : undefined}
+        onExportXlsx={canExportXlsx ? handleExportXlsx : undefined}
         exporting={exporting}
         actions={toolbarActions}
       />

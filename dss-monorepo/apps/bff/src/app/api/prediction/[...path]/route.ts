@@ -20,6 +20,13 @@ import { readPredictionExportQuery } from '../../_lib/prediction-export';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const XLSX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** 503 problems of the export that keep their code and message (the rector page shows the service's text). */
+const EXPORT_503_ERRORS: Record<string, string | undefined> = {
+  EXPORT_AUDIT_UNAVAILABLE: 'Export audit unavailable',
+  EXPORT_GENERATION_FAILED: 'Export generation failed',
+};
+
 type RouteContext = { params: Promise<{ path: string[] }> };
 
 /** Authenticated BFF facade; only the documented v1 operations are reachable. */
@@ -292,10 +299,11 @@ async function handle(
 }
 
 /**
- * Opens the CSV export of Prediction Service and returns its body unread, with `Content-Type` and
+ * Opens the CSV or XLSX export of Prediction Service and returns its body unread, with `Content-Type` and
  * `Content-Disposition`. Its 403 (no `prediction:export` or out of scope) and 422 (over the row cap, invalid
- * query) and its 503 `EXPORT_AUDIT_UNAVAILABLE` (the audit could not be written) become the usual error JSON
- * `{ error, code, detail }`; other failures are a 502.
+ * query) become the usual error JSON `{ error, code, detail }`. So do its 503 `EXPORT_AUDIT_UNAVAILABLE`
+ * (the audit could not be written) and `EXPORT_GENERATION_FAILED` (the file could not be built). Other failures
+ * are a 502.
  */
 async function streamPublicationExport(request: Request, serviceUrl: string, token: string): Promise<Response> {
   const parsed = readPredictionExportQuery(request);
@@ -306,7 +314,7 @@ async function streamPublicationExport(request: Request, serviceUrl: string, tok
     const response = await fetch(upstream, {
       method: 'GET',
       headers: {
-        Accept: 'text/csv',
+        Accept: parsed.params.get('format') === 'xlsx' ? XLSX_CONTENT_TYPE : 'text/csv',
         Authorization: `Bearer ${token}`,
         'X-Request-ID': request.headers.get('x-request-id') ?? crypto.randomUUID(),
       },
@@ -326,11 +334,13 @@ async function streamPublicationExport(request: Request, serviceUrl: string, tok
         );
       }
       if (response.status === 503) {
-        // The export audit could not be written (fail-closed): the rector page shows the service's own message.
+        // The audit could not be written (fail-closed) or the file could not be built: the rector page shows
+        // the service's own message, so these two keep their code and detail.
         const problem = await readProblem(response);
-        if (problem.code === 'EXPORT_AUDIT_UNAVAILABLE') {
+        const error = problem.code ? EXPORT_503_ERRORS[problem.code] : undefined;
+        if (problem.code && error) {
           return NextResponse.json(
-            { error: 'Export audit unavailable', code: problem.code, ...(problem.detail ? { detail: problem.detail } : {}) },
+            { error, code: problem.code, ...(problem.detail ? { detail: problem.detail } : {}) },
             { status: 503, headers: { 'Cache-Control': 'no-store' } },
           );
         }

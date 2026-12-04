@@ -362,6 +362,25 @@ export const ExportBusyState: Story = {
   ),
 };
 
+/** `exportXlsx` (server mode only) adds "Exportar Excel"; while one export runs, the other button is disabled. */
+export const ExportCsvAndExcel: Story = {
+  render: () => (
+    <DataTable<ClosureRow>
+      mode="server"
+      caption="Cierres académicos"
+      columns={closureColumns}
+      data={CLOSURES.slice(0, 10)}
+      totalRows={CLOSURES.length}
+      getRowId={(r) => r.id}
+      exportCsv={{
+        filename: 'cierres',
+        onServerExport: () => new Promise((resolve) => setTimeout(resolve, 2000)),
+      }}
+      exportXlsx={{ onServerExport: () => new Promise((resolve) => setTimeout(resolve, 2000)) }}
+    />
+  ),
+};
+
 /** Sticky header inside a bounded scroll area, a real `<tfoot>` and no pagination for a single page. */
 export const StickyHeaderFooter: Story = {
   render: () => (
