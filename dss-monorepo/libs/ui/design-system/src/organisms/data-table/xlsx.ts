@@ -30,7 +30,10 @@ function toCell(value: XlsxValue): WriteCell {
 
 export const XLSX_TIMEOUT_MS = 30_000;
 
-/** fflate zips big sheets in a `blob:` worker with no `onerror`: if the browser blocks it, `toBlob()` never settles. */
+/**
+ * Two steps may never settle: loading the library chunk on a stalled connection, and `toBlob()`, because fflate zips
+ * big sheets in a `blob:` worker with no `onerror` and the browser may block it.
+ */
 function withTimeout<V>(promise: Promise<V>): Promise<V> {
   return new Promise<V>((resolve, reject) => {
     const timer = setTimeout(
@@ -50,17 +53,21 @@ function withTimeout<V>(promise: Promise<V>): Promise<V> {
   });
 }
 
-/**
- * Builds the workbook: a header row and one row per item. The library is imported on demand, so portals that never
- * export do not download it.
- */
-export async function buildXlsx<T>(rows: readonly T[], columns: readonly XlsxColumn<T>[]): Promise<Blob> {
+async function writeWorkbook<T>(rows: readonly T[], columns: readonly XlsxColumn<T>[]): Promise<Blob> {
   const { default: writeExcelFile } = await import('write-excel-file/universal');
   const sheet = [
     columns.map((c) => ({ ...textCell(c.header), fontWeight: 'bold' as const })),
     ...rows.map((row) => columns.map((c) => toCell(c.get(row)))),
   ];
-  return withTimeout(writeExcelFile(sheet).toBlob());
+  return writeExcelFile(sheet).toBlob();
+}
+
+/**
+ * Builds the workbook: a header row and one row per item. The library is imported on demand, so portals that never
+ * export do not download it. Rejects after `XLSX_TIMEOUT_MS`.
+ */
+export function buildXlsx<T>(rows: readonly T[], columns: readonly XlsxColumn<T>[]): Promise<Blob> {
+  return withTimeout(writeWorkbook(rows, columns));
 }
 
 export async function downloadXlsx<T>(
