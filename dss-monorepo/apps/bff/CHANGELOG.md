@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.25.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.24.0...bff-v1.25.0) (2026-12-04)
+
+
+### Features
+
+* **rector-dashboard:** exportar las predicciones a Excel (EXP-003) ([#647](https://github.com/KEVIN-117/dss-system-architecture/issues/647)) ([f078036](https://github.com/KEVIN-117/dss-system-architecture/commit/f078036f4b3fa5ede880c8d57910eeaba3e30074))
+
 ## [1.24.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.23.0...bff-v1.24.0) (2026-12-03)
 
 
