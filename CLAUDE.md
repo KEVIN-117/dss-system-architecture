@@ -72,9 +72,12 @@ bunx playwright test --config apps/<app>-e2e/playwright.config.mts <archivo.spec
 ### Python (desde `prediction-service/`)
 
 ```bash
-uv run pytest tests/ruta/test_x.py::test_caso -x
-uv run ruff format <archivo> && uv run ruff check --fix <archivo>
-uv run mypy <paquete>        # TODO: o pyright, según lo configurado
+uv run --extra test python -m pytest tests/ruta/test_x.py::test_caso -x
+uv run --extra test ruff check .
+uv run --extra test ruff format --check .
+uv run --extra test mypy .
+# archivo suelto: uv run ruff format <archivo> && uv run ruff check --fix <archivo>
+# las excepciones heredadas viven en pyproject.toml y solo deben reducirse
 ```
 
 ### CI
