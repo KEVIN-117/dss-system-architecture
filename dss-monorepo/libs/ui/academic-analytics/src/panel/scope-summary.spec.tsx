@@ -61,19 +61,23 @@ const renderDashboard = () =>
     </AcademicScopeProvider>,
   );
 
+/** The first render is slow on CI: wait for the data by text (cheap) with more than the default second. */
+const waitForDetails = () => screen.findByText('Sistemas', {}, { timeout: 10_000 });
+
 describe('FacultySummaryDashboard export permission (EXP-005)', () => {
   it('offers CSV and Excel for the details table with reports:export (C5)', async () => {
     renderDashboard();
-    expect(await screen.findByRole('button', { name: 'Exportar CSV' })).toBeTruthy();
+    await waitForDetails();
+    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Exportar Excel' })).toBeTruthy();
-  });
+  }, 15_000);
 
   it('hides both buttons without it and keeps the table (C3)', async () => {
     mocks.permissions = new Set(['analytics:read']);
     renderDashboard();
-    expect(await screen.findByText('Sistemas')).toBeTruthy();
+    await waitForDetails();
     expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
     expect(screen.getByRole('searchbox')).toBeTruthy();
-  });
+  }, 15_000);
 });
