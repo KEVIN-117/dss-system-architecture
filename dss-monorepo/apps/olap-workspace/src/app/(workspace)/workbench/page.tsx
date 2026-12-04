@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useCanExportReports } from '@dss-monorepo/academic-analytics/use-can-export-reports';
 import { useAuth } from '@dss-monorepo/auth';
 import {
   MdxWorkbench,
@@ -23,6 +24,7 @@ import { SaikuChart } from '@dss-monorepo/charts';
 
 export default function WorkbenchPage() {
   const { user } = useAuth();
+  const canExport = useCanExportReports();
   const [connections, setConnections] = useState<SaikuConnection[]>([]);
 
   useEffect(() => {
@@ -114,6 +116,7 @@ export default function WorkbenchPage() {
         onPreviewSql={handlePreviewSql}
         onDrillthrough={handleDrillthrough}
         renderChart={renderChart}
+        canExport={canExport}
       />
     </main>
   );

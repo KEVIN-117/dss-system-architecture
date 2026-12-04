@@ -40,6 +40,8 @@ export interface MdxWorkbenchProps {
   initialMdx?: string;
   className?: string;
   renderChart?: (result: QueryResult) => React.ReactNode;
+  /** `false` hides the CSV export of the cell detail. The workbench does not know why: the app decides. */
+  canExport?: boolean;
 }
 
 const STORAGE_KEY = 'saiku_mdx_workbench_history';
@@ -55,6 +57,7 @@ export function MdxWorkbench({
   initialMdx = '',
   className,
   renderChart,
+  canExport = true,
 }: MdxWorkbenchProps) {
   const allCubes = React.useMemo(() => {
     const list: SaikuCube[] = [];
@@ -528,6 +531,7 @@ export function MdxWorkbench({
         onClose={() => setDrillOpen(false)}
         result={drillResult}
         loadingLabel={drillLoading ? 'Consultando datos transaccionales…' : undefined}
+        canExport={canExport}
       />
     </div>
   );

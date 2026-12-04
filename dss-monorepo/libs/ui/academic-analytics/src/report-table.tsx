@@ -2,6 +2,8 @@
 
 import { DataTable, type DataTableProps, type XlsxValue } from '@dss-monorepo/design-system';
 
+import { useCanExportReports } from './use-can-export-reports';
+
 /** A DataTable column definition, taken from the design system so this lib needs no TanStack dependency. */
 export type ReportColumn<T> = DataTableProps<T>['columns'][number];
 
@@ -99,6 +101,7 @@ export function ReportTable<T extends { id: string }>({
   /** Short fixed tables: no pagination bar when everything fits in one page. */
   hidePaginationWhenSinglePage?: boolean;
 }) {
+  const canExport = useCanExportReports();
   return (
     <DataTable<T>
       caption={caption}
@@ -108,8 +111,8 @@ export function ReportTable<T extends { id: string }>({
       defaultState={{ pageSize }}
       search={search ? { placeholder: 'Buscar en la tabla' } : false}
       showColumnFilters={false}
-      exportCsv={{ filename }}
-      exportXlsx
+      exportCsv={canExport ? { filename } : false}
+      exportXlsx={canExport}
       emptyMessage={empty}
       hidePaginationWhenSinglePage={hidePaginationWhenSinglePage}
     />

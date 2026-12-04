@@ -16,6 +16,7 @@ import {
   textColumn,
   type ReportColumn,
 } from '@dss-monorepo/academic-analytics/report-table';
+import { useCanExportReports } from '@dss-monorepo/academic-analytics/use-can-export-reports';
 import { TrendLineChart } from '@dss-monorepo/charts';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -93,6 +94,7 @@ const FACULTY_COLUMNS: ReportColumn<FacultyTableRow>[] = [
 ];
 
 export function RectorAnalyticsDashboard() {
+  const canExport = useCanExportReports();
   const [admission, setAdmission] = useState<{
     id: string;
     paths: AdmissionPaths;
@@ -633,8 +635,12 @@ export function RectorAnalyticsDashboard() {
             pageSizeOptions={[5, 10, 20]}
             search={{ placeholder: 'Buscar facultad…' }}
             showColumnFilters={false}
-            exportCsv={{ filename: 'resumen-de-admision-por-facultad' }}
-            exportXlsx
+            exportCsv={
+              canExport
+                ? { filename: 'resumen-de-admision-por-facultad' }
+                : false
+            }
+            exportXlsx={canExport}
             emptyMessage="No hay resultados para mostrar."
           />
         </div>

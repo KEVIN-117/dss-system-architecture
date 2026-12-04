@@ -29,6 +29,7 @@ import { useReveal } from '@dss-monorepo/design-system/motion';
 import { TrendLineChart } from '@dss-monorepo/charts';
 import { AcademicSparkline } from '../academic-sparkline';
 import { numberColumn, type ReportColumn } from '../report-table';
+import { useCanExportReports } from '../use-can-export-reports';
 import { useAcademicScope, useScopeYear } from './academic-scope';
 import {
   CAREER_AXIS,
@@ -310,6 +311,7 @@ export function CareerSummaryDashboard() {
  */
 function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
   const { detail } = config;
+  const canExport = useCanExportReports();
   const [cubeYears, setCubeYears] = useState<
     Partial<Record<SummaryCube, Member[]>>
   >({});
@@ -765,10 +767,14 @@ function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
                 defaultState={detailDefaultState}
                 search={{ placeholder: `Buscar ${detail.header.toLocaleLowerCase('es')}` }}
                 showColumnFilters={false}
-                exportCsv={{
-                  filename: `${detail.header.toLocaleLowerCase('es')}s-gestion-${year}`,
-                }}
-                exportXlsx
+                exportCsv={
+                  canExport
+                    ? {
+                        filename: `${detail.header.toLocaleLowerCase('es')}s-gestion-${year}`,
+                      }
+                    : false
+                }
+                exportXlsx={canExport}
                 emptyMessage={detail.empty}
                 footer={
                   <tr>

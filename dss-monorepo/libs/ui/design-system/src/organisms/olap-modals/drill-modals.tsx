@@ -237,6 +237,8 @@ export interface DrillthroughResultModalProps {
   loadingLabel?: string;
   emptyLabel?: string;
   open: boolean;
+  /** `false` hides the CSV export of the rows. The modal does not know why: the caller decides (permission). */
+  canExport?: boolean;
 }
 
 export function DrillthroughResultModal({
@@ -245,6 +247,7 @@ export function DrillthroughResultModal({
   onClose,
   loadingLabel = 'Cargando resultados…',
   emptyLabel = 'No hay filas para mostrar.',
+  canExport = true,
 }: DrillthroughResultModalProps) {
   return (
     <OlapModal
@@ -267,7 +270,7 @@ export function DrillthroughResultModal({
         <p className="text-sm text-muted-foreground">{emptyLabel}</p>
       ) : (
         <>
-          <DrillthroughTable columns={result.columns} rows={result.rows} />
+          <DrillthroughTable columns={result.columns} rows={result.rows} canExport={canExport} />
           <p className="mt-2 text-xs text-muted-foreground">
             {result.rows.length.toLocaleString()} filas
             {result.runtimeMs != null ? ` · ${result.runtimeMs} ms` : ''}
@@ -292,9 +295,11 @@ const cellText = (cell: React.ReactNode): string =>
 function DrillthroughTable({
   columns,
   rows,
+  canExport,
 }: {
   columns: string[];
   rows: Array<Array<React.ReactNode>>;
+  canExport: boolean;
 }) {
   const data = React.useMemo<DrillthroughRow[]>(
     () => rows.map((cells, index) => ({ id: String(index), cells })),
@@ -325,7 +330,7 @@ function DrillthroughTable({
       getRowId={(row) => row.id}
       search={{ placeholder: 'Buscar en los resultados' }}
       showColumnFilters={false}
-      exportCsv={{ filename: 'detalle-de-celda' }}
+      exportCsv={canExport ? { filename: 'detalle-de-celda' } : false}
       emptyMessage="No hay filas para mostrar."
       stickyHeader
       maxHeight="50vh"

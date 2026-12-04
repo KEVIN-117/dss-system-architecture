@@ -9,6 +9,15 @@ import {
   type ReportColumn,
 } from './report-table';
 
+const mocks = vi.hoisted(() => ({ permissions: new Set<string>() }));
+
+vi.mock('@dss-monorepo/auth', () => ({
+  useAuth: () => ({
+    user: { username: 'rector' },
+    hasPermission: (p: string) => mocks.permissions.has(p),
+  }),
+}));
+
 interface Row {
   id: string;
   career: string;
@@ -37,6 +46,7 @@ const MANY: Row[] = Array.from({ length: 25 }, (_, i) => ({
 }));
 
 beforeEach(() => {
+  mocks.permissions = new Set(['reports:export']);
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -166,6 +176,24 @@ describe('ReportTable', () => {
     expect(lines).toContain('Minas,—');
     expect(lines).toContain('Sistemas,120');
     click.mockRestore();
+  });
+});
+
+describe('ReportTable export permission (EXP-005)', () => {
+  it('shows both export buttons with reports:export (C5)', () => {
+    setup();
+    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Exportar Excel' })).toBeTruthy();
+  });
+
+  it('hides both export buttons without reports:export and keeps the rest of the table (C3)', () => {
+    mocks.permissions = new Set(['analytics:read']);
+    setup();
+    expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
+    expect(screen.getByText('Inscripciones por carrera')).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: /Buscar en/ })).toBeTruthy();
+    expect(bodyRows()).toHaveLength(ROWS.length);
   });
 });
 

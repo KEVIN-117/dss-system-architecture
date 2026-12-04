@@ -7,6 +7,15 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const mocks = vi.hoisted(() => ({ permissions: new Set<string>() }));
+
+vi.mock('@dss-monorepo/auth', () => ({
+  useAuth: () => ({
+    user: { username: 'rector' },
+    hasPermission: (permission: string) => mocks.permissions.has(permission),
+  }),
+}));
+
 vi.mock('@dss-monorepo/charts', () => ({
   TrendLineChart: ({
     data,
@@ -217,6 +226,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  mocks.permissions = new Set(['reports:export']);
   vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://localhost:3006');
 });
 
@@ -341,6 +351,21 @@ describe('RectorAnalyticsDashboard', () => {
       await screen.findByText('1.280');
       await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
     }
+
+    it('offers CSV and Excel with reports:export (C5)', async () => {
+      await ready();
+      expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Exportar Excel' })).toBeTruthy();
+    });
+
+    it('hides CSV and Excel without reports:export and keeps the table (C3)', async () => {
+      mocks.permissions = new Set(['analytics:read']);
+      await ready();
+      expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
+      expect(bodyRows()).toHaveLength(5);
+      expect(screen.getByRole('searchbox', { name: `Buscar en ${TABLE}` })).toBeTruthy();
+    });
 
     it('pages five faculties at a time', async () => {
       await ready();
