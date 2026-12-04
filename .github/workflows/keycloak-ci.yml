@@ -40,6 +40,26 @@ jobs:
             keycloak-webhook/pom.xml
             keycloak-webhook/.mvn/wrapper/maven-wrapper.properties
 
+      - name: Cache Maven Wrapper
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-mvnw-${{ hashFiles('keycloak-webhook/.mvn/wrapper/maven-wrapper.properties') }}
+
+      # Same bootstrap as auth-service CI: a transient Maven Central failure while fetching the
+      # wrapper distribution must not fail the release run (run 47392965276).
+      - name: Bootstrap Maven Wrapper
+        working-directory: keycloak-webhook
+        run: |
+          for attempt in 1 2 3; do
+            if bash ./mvnw --version; then
+              exit 0
+            fi
+            echo "Maven Wrapper bootstrap attempt $attempt failed; retrying in $((attempt * 5))s..."
+            sleep $((attempt * 5))
+          done
+          exit 1
+
       # Pinned Maven Wrapper (same version as auth-service): the runner's system Maven changes with the image
       # and its default plugin versions may not be resolvable (ubuntu-26.04 asked for maven-resources-plugin 3.4.0).
       - name: Test and package Keycloak provider
