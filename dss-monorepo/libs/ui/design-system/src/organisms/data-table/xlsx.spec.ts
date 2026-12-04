@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildXlsx, downloadXlsx, XLSX_TIMEOUT_MS } from './xlsx';
 import { readXlsx } from './xlsx-test-utils';
 
@@ -71,6 +71,11 @@ describe('buildXlsx', () => {
 });
 
 describe('generation time limit', () => {
+  // Loaded before the fake timers start, so the time limit is already scheduled when they advance.
+  beforeAll(async () => {
+    await import('write-excel-file/universal');
+  });
+
   afterEach(() => {
     writer.hang = false;
     vi.useRealTimers();
