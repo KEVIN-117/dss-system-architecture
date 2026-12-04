@@ -365,7 +365,9 @@ describe('Excel export in client mode', () => {
     setup(clientProps);
     fireEvent.click(xlsxButton());
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('No se pudo generar el archivo de Excel');
+    expect(alert.textContent).toBe(
+      'No se pudo generar el archivo de Excel. Inténtalo de nuevo o recarga la página.',
+    );
     expect(xlsxButton().disabled).toBe(false);
     expect(xlsxButton().getAttribute('aria-busy')).toBeNull();
     expect(downloads).toEqual([]);

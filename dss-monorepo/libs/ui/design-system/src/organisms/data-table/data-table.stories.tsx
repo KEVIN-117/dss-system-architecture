@@ -362,7 +362,7 @@ export const ExportBusyState: Story = {
   ),
 };
 
-/** `exportXlsx` (server mode only) adds "Exportar Excel"; while one export runs, the other button is disabled. */
+/** `exportXlsx` adds "Exportar Excel" (here, server mode with a handler; in client mode `true` builds the file); while one export runs, the other button is disabled. */
 export const ExportCsvAndExcel: Story = {
   render: () => (
     <DataTable<ClosureRow>

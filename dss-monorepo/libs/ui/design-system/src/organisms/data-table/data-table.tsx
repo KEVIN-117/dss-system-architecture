@@ -450,7 +450,7 @@ export function DataTable<T>({
       />
       {exportError ? (
         <p role="alert" className="px-4 py-2 text-sm text-destructive">
-          No se pudo generar el archivo de Excel. Inténtalo de nuevo.
+          No se pudo generar el archivo de Excel. Inténtalo de nuevo o recarga la página.
         </p>
       ) : null}
       <ActiveFilters tags={tags} onClearAll={clearAll} />

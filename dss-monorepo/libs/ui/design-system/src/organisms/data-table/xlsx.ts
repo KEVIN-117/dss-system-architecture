@@ -28,6 +28,28 @@ function toCell(value: XlsxValue): WriteCell {
   return format ? { value: n, type: Number, format } : { value: n, type: Number };
 }
 
+export const XLSX_TIMEOUT_MS = 30_000;
+
+/** fflate zips big sheets in a `blob:` worker with no `onerror`: if the browser blocks it, `toBlob()` never settles. */
+function withTimeout<V>(promise: Promise<V>): Promise<V> {
+  return new Promise<V>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error('Se agotó el tiempo para generar el archivo de Excel.')),
+      XLSX_TIMEOUT_MS,
+    );
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 /**
  * Builds the workbook: a header row and one row per item. The library is imported on demand, so portals that never
  * export do not download it.
@@ -38,7 +60,7 @@ export async function buildXlsx<T>(rows: readonly T[], columns: readonly XlsxCol
     columns.map((c) => ({ ...textCell(c.header), fontWeight: 'bold' as const })),
     ...rows.map((row) => columns.map((c) => toCell(c.get(row)))),
   ];
-  return writeExcelFile(sheet).toBlob();
+  return withTimeout(writeExcelFile(sheet).toBlob());
 }
 
 export async function downloadXlsx<T>(

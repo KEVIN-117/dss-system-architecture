@@ -1,6 +1,19 @@
-import { describe, expect, it } from 'vitest';
-import { buildXlsx } from './xlsx';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildXlsx, downloadXlsx, XLSX_TIMEOUT_MS } from './xlsx';
 import { readXlsx } from './xlsx-test-utils';
+
+const writer = vi.hoisted(() => ({ hang: false }));
+vi.mock('write-excel-file/universal', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('write-excel-file/universal')>();
+  return {
+    ...actual,
+    default: ((...args: Parameters<typeof actual.default>) => {
+      if (!writer.hang) return actual.default(...args);
+      // Like fflate's worker when the browser blocks `blob:` workers: never answers.
+      return { toBlob: () => new Promise<Blob>(() => undefined) };
+    }) as typeof actual.default,
+  };
+});
 
 interface Row {
   name: string;
@@ -54,5 +67,43 @@ describe('buildXlsx', () => {
     const sheet = await readXlsx(await buildXlsx([{ name: 'x', score: null }], columns));
     expect(sheet[1]).toHaveLength(1);
     expect(sheet[1][0]).toMatchObject({ type: 'text', value: 'x' });
+  });
+});
+
+describe('generation time limit', () => {
+  afterEach(() => {
+    writer.hang = false;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('rejects when the writer never answers', async () => {
+    vi.useFakeTimers();
+    writer.hang = true;
+    const result = buildXlsx([{ name: 'a', score: 1 }], COLUMNS);
+    const settled = expect(result).rejects.toThrow(/tiempo/i);
+    await vi.advanceTimersByTimeAsync(XLSX_TIMEOUT_MS);
+    await settled;
+  });
+
+  it('does not download when it gives up', async () => {
+    vi.useFakeTimers();
+    writer.hang = true;
+    const create = vi.fn(() => 'blob:x');
+    URL.createObjectURL = create;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const result = downloadXlsx('x', [{ name: 'a', score: 1 }], COLUMNS);
+    const settled = expect(result).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(XLSX_TIMEOUT_MS * 2);
+    await settled;
+    expect(create).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('clears the timer when the file is ready in time', async () => {
+    vi.useFakeTimers();
+    const blob = await buildXlsx([{ name: 'a', score: 1 }], COLUMNS);
+    expect(blob.size).toBeGreaterThan(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

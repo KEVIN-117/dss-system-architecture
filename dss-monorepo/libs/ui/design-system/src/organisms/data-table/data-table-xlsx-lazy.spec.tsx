@@ -51,7 +51,9 @@ describe('Excel library loading', () => {
     fireEvent.click(button);
     const alert = await screen.findByRole('alert');
     expect(library.loads).toBe(1);
-    expect(alert.textContent).toContain('No se pudo generar el archivo de Excel');
+    expect(alert.textContent).toBe(
+      'No se pudo generar el archivo de Excel. Inténtalo de nuevo o recarga la página.',
+    );
     expect(button.disabled).toBe(false);
     expect(button.getAttribute('aria-busy')).toBeNull();
     expect(downloads).toEqual(['auditoria.csv']);
