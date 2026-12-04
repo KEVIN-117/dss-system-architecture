@@ -84,6 +84,20 @@ describe('portal navigation shell', () => {
     view.unmount();
     nav.permissions = ['portal:director', 'prediction:forecast:read'];
   });
+  it('links the risk list only for holders of prediction:results:read, and marks it active (EXP-006)', () => {
+    const items = () => nav.groups.flatMap((group) => group.items) as { title: string; href: string; isActive?: boolean }[];
+    nav.path = '/riesgo';
+    nav.permissions = ['portal:director', 'prediction:results:read'];
+    let view = render(<PortalBoundary><p>Resumen</p></PortalBoundary>);
+    expect(items().find((item) => item.href === '/riesgo')).toMatchObject({ title: 'Estudiantes en riesgo', isActive: true });
+    view.unmount();
+
+    nav.permissions = ['portal:director', 'prediction:forecast:read'];
+    view = render(<PortalBoundary><p>Resumen</p></PortalBoundary>);
+    expect(items().map((item) => item.href)).not.toContain('/riesgo');
+    view.unmount();
+    nav.path = '/';
+  });
   it('denies entry without the portal:director permission (IAM-024)', () => {
     nav.path = '/';
     nav.permissions = ['portal:rector', 'prediction:forecast:read'];

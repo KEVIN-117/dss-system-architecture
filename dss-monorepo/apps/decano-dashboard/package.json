@@ -6,6 +6,7 @@
     "@dss-monorepo/auth": "workspace:*",
     "@dss-monorepo/charts": "workspace:*",
     "@dss-monorepo/design-system": "workspace:*",
+    "@dss-monorepo/next-table-state": "workspace:*",
     "@dss-monorepo/rbac": "workspace:*",
     "@dss-monorepo/academic-analytics": "workspace:*",
     "next": "~16.1.6",

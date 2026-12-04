@@ -20,6 +20,7 @@
     "./panel/data": "./src/panel/rendimiento-data.ts",
     "./panel/academic-scope": "./src/panel/academic-scope.tsx",
     "./forecast": "./src/forecast/index.ts",
+    "./predictions": "./src/predictions/index.ts",
     "./random-uuid": "./src/random-uuid.ts"
   },
   "nx": {
@@ -34,6 +35,7 @@
     "@dss-monorepo/auth": "workspace:*",
     "@dss-monorepo/charts": "workspace:*",
     "@dss-monorepo/design-system": "workspace:*",
+    "@dss-monorepo/next-table-state": "workspace:*",
     "@dss-monorepo/olap-data-access": "workspace:*",
     "@dss-monorepo/olap-models": "workspace:*",
     "lucide-react": "^1.43.0"

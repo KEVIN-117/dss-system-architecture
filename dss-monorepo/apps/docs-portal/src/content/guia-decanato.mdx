@@ -18,6 +18,7 @@ El tablero de Decanato muestra indicadores académicos **de tu facultad**. El si
 | <Ui>Admisión</Ui> → <Ui>Postulantes y resultados</Ui> | Postulantes, admitidos y resultados de ingreso. |
 | <Ui>Admisión</Ui> → <Ui>Distribución</Ui> | Postulantes y admitidos por género, carrera, sede y otras características. |
 | <Ui>Permanencia</Ui> → <Ui>Retención y deserción</Ui> | Retención y deserción observada en periodos cerrados. |
+| <Ui>Estudiantes en riesgo</Ui> | Lista exportable de estudiantes con riesgo de deserción en las carreras de tu facultad. |
 | <Ui>Exploración OLAP</Ui> | Permite hacer consultas OLAP dentro del portal, siempre dentro de tu facultad. |
 
 ### Resumen
@@ -31,6 +32,23 @@ En cada reporte puedes cambiar el rango con <Ui>Últimas 5 gestiones</Ui>, <Ui>�
 - **Distribución de postulantes**: elige la categoría del desglose (carrera, sede, género, tipo de colegio, colegio de origen o modalidad de ingreso) para comparar postulantes y admitidos.
 - **Regularidad y continuidad**: tasas de repetición y abandono. Se expresan como intentos de cursado, no como estudiantes únicos.
 - **Retención y deserción**: se calcula sobre snapshots evaluables de periodos cerrados. Si aún no hay cierres evaluables, verás «No hay cierres con snapshots evaluables para el contexto asignado».
+
+## Estudiantes en riesgo
+
+La sección <Ui>Estudiantes en riesgo</Ui> aparece en el menú solo si tu cuenta tiene permiso para ver resultados de predicción. Muestra la lista de estudiantes con riesgo de deserción de las carreras de tu facultad, a partir de una publicación ya calculada.
+
+1. En <Ui>Filtros de la lista</Ui>, elige la carrera (solo aparecen las de tu facultad) y el cierre académico (cada cierre indica si es anual o semestral).
+2. Pulsa <Ui>Consultar</Ui>. Si no existe una publicación, verás «No hay una publicación completa para este programa y corte». Si la publicación aún no está completa, se indica su estado y la lista no se muestra.
+3. La tabla muestra el <Ui>Estudiante</Ui> (su identificador), la <Ui>Carrera</Ui> y el <Ui>Nivel de riesgo</Ui>: «Riesgo de deserción» o «Sin riesgo previsto». Usa <Ui>Buscar estudiante</Ui> y el filtro por nivel de riesgo para acotar la lista.
+4. Si tu cuenta tiene permiso de exportación, aparecen <Ui>Exportar CSV</Ui> y <Ui>Exportar Excel</Ui>. El archivo respeta la búsqueda y el filtro aplicados, y trae todas las filas, no solo la página visible.
+
+<Callout title="Valores del archivo exportado">
+  En el CSV y en el Excel, la columna de nivel de riesgo usa `POSITIVE_EVENT` para «Riesgo de deserción» y `NEGATIVE_EVENT` para «Sin riesgo previsto».
+</Callout>
+
+<Callout title="Uso responsable de las predicciones" tone="warning">
+  Estar en la lista no es una decisión sobre un estudiante. El uso institucional de estos resultados requiere un modelo aprobado y evidencia no sintética; consulta [Motor predictivo](/docs/prediccion) antes de usarlos.
+</Callout>
 
 ## Preguntas frecuentes
 

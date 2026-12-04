@@ -24,6 +24,7 @@
     "src/**/*.spec.ts",
     "src/**/*.test.ts",
     "src/olap-test-fixtures.ts",
+    "src/predictions/navigation-mock.ts",
     "src/**/*.spec.tsx",
     "src/**/*.test.tsx",
     "src/**/*.spec.js",
@@ -49,6 +50,9 @@
     },
     {
       "path": "../../charts/tsconfig.lib.json"
+    },
+    {
+      "path": "../next-table-state/tsconfig.lib.json"
     }
   ]
 }

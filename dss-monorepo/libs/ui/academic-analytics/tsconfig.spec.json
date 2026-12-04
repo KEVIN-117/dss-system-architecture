@@ -13,7 +13,8 @@
     "src/**/*.test.tsx",
     "src/**/*.spec.tsx",
     "src/**/*.d.ts",
-    "src/olap-test-fixtures.ts"
+    "src/olap-test-fixtures.ts",
+    "src/predictions/navigation-mock.ts"
   ],
   "references": [
     {
