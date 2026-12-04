@@ -1,5 +1,5 @@
 {
-  "auth-service": "1.19.0",
+  "auth-service": "1.20.0",
   "olap-service": "1.4.1",
   "infra/keycloak": "1.16.0",
   "infra/dw-schema": "1.15.0",
