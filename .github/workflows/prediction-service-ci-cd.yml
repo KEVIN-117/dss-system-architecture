@@ -53,7 +53,17 @@ jobs:
 
       - name: Install locked test dependencies
         working-directory: prediction-service
-        run: uv sync --locked --extra test --no-dev --no-install-project
+        run: uv sync --locked --extra test --no-install-project
+
+      - name: Lint and check formatting (ruff)
+        working-directory: prediction-service
+        run: |
+          uv run --no-sync ruff check .
+          uv run --no-sync ruff format --check .
+
+      - name: Check types (mypy)
+        working-directory: prediction-service
+        run: uv run --no-sync mypy .
 
       - name: Run unit suite
         working-directory: prediction-service

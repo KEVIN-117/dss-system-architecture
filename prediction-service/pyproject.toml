@@ -31,3 +31,380 @@ test = [
     "pytest>=8.0",
     "openpyxl>=3.1",
 ]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4",
+    "ruff>=0.17",
+]
+
+[tool.ruff]
+line-length = 120
+force-exclude = true
+extend-exclude = [".agents", ".claude", "*.md"]
+
+# Excepciones heredadas de ruff (lint): solo deben reducirse. Quien corrige un archivo borra su entrada.
+[tool.ruff.lint.per-file-ignores]
+"config.py" = ["UP037"]
+"csv_export.py" = ["UP035"]
+"dataset_contract.py" = ["FURB162", "I001", "SIM102", "UP035"]
+"evaluation/comparison.py" = ["I001", "TRY004", "UP017"]
+"evaluation/metrics.py" = ["RUF046"]
+"feature_contract.py" = ["UP035"]
+"forecasting/series_extract.py" = ["UP035"]
+"forecasting/service.py" = ["UP017", "UP035"]
+"inference.py" = ["UP017", "UP035"]
+"inference_adapters.py" = ["F401", "I001", "UP017", "UP035"]
+"main.py" = ["B008", "BLE001", "I001", "RUF100", "UP017", "UP037"]
+"preparation/balancer.py" = ["I001"]
+"preparation/pipeline.py" = ["I001", "UP035"]
+"preparation/profiling.py" = ["UP017", "UP035"]
+"scripts/run_pred006_faker_experiments.py" = ["I001", "UP012", "UP017"]
+"tests/integration/prediction_e2e_prepare.py" = ["I001"]
+"tests/integration/prediction_faker_e2e.py" = ["F401", "I001"]
+"tests/integration/prediction_load_test.py" = ["B023", "BLE001", "I001", "UP017"]
+"tests/integration/prediction_publication_faker_e2e.py" = ["I001"]
+"tests/integration/stack_smoke.py" = ["I001", "UP017"]
+"tests/test_access_policy.py" = ["RUF012"]
+"tests/test_artifact_writer.py" = ["I001", "SIM117"]
+"tests/test_balancer.py" = ["I001", "RUF059"]
+"tests/test_course_failure.py" = ["FURB167", "UP017"]
+"tests/test_dataset_contract.py" = ["I001"]
+"tests/test_dataset_extraction_job.py" = ["B023"]
+"tests/test_dataset_upload.py" = ["RUF012"]
+"tests/test_feature_contract.py" = ["I001", "UP017"]
+"tests/test_forecasting.py" = ["RUF012"]
+"tests/test_inference.py" = ["I001"]
+"tests/test_job_list_filters.py" = ["UP017"]
+"tests/test_job_robustness.py" = ["I001"]
+"tests/test_model_lifecycle_api.py" = ["I001"]
+"tests/test_model_registry.py" = ["I001", "RUF059", "SIM117"]
+"tests/test_population_publication.py" = ["SIM117"]
+"tests/test_pred103_targets.py" = ["F401", "I001", "RUF012", "UP017"]
+"tests/test_prediction_export.py" = ["RUF012", "SIM117"]
+"tests/test_trainer.py" = ["I001"]
+"tests/test_training_api.py" = ["I001", "RUF012", "SIM117", "UP017"]
+"training/artifact_writer.py" = ["I001"]
+"training/configuration.py" = ["I001", "TRY004"]
+"training/course_extract.py" = ["I001", "UP017", "UP035"]
+"training/dataset_extraction.py" = ["UP017", "UP035"]
+"training/dw_extract.py" = ["I001", "UP017", "UP035"]
+"training/forecast_store.py" = ["UP035"]
+"training/job_store.py" = ["UP017"]
+"training/model_registry.py" = ["RUF059", "UP012", "UP017", "UP035"]
+"training/population_publication.py" = ["RUF100", "UP017", "UP035"]
+"training/prediction_publication_store.py" = ["UP035"]
+"training/regression_trainer.py" = ["RUF046", "UP017"]
+"training/student_extract.py" = ["UP017", "UP035"]
+"training/tasks.py" = ["BLE001", "I001", "TRY401", "UP017"]
+"training/trainer.py" = ["F401", "I001", "TRY004", "UP017"]
+
+# Archivos heredados sin formatear: solo deben reducirse. Quien formatea un archivo borra su entrada.
+[tool.ruff.format]
+exclude = [
+    "access_policy.py",
+    "csv_export.py",
+    "dataset_contract.py",
+    "evaluation/comparison.py",
+    "evaluation/metrics.py",
+    "feature_contract.py",
+    "forecasting/backtest.py",
+    "forecasting/models.py",
+    "forecasting/series_extract.py",
+    "forecasting/service.py",
+    "inference.py",
+    "inference_adapters.py",
+    "main.py",
+    "preparation/balancer.py",
+    "preparation/partitioner.py",
+    "preparation/pipeline.py",
+    "preparation/profiling.py",
+    "scripts/run_pred006_faker_experiments.py",
+    "tests/integration/feature_parity_check.py",
+    "tests/integration/prediction_e2e_prepare.py",
+    "tests/integration/prediction_faker_e2e.py",
+    "tests/integration/prediction_load_auth_preflight.py",
+    "tests/integration/prediction_load_test.py",
+    "tests/integration/prediction_publication_faker_e2e.py",
+    "tests/integration/seed_registry_lifecycle_smoke.py",
+    "tests/integration/stack_smoke.py",
+    "tests/test_access_policy.py",
+    "tests/test_balancer.py",
+    "tests/test_course_failure.py",
+    "tests/test_dataset_contract.py",
+    "tests/test_dataset_extraction_job.py",
+    "tests/test_dataset_upload.py",
+    "tests/test_evaluation_comparison.py",
+    "tests/test_feature_contract.py",
+    "tests/test_forecasting.py",
+    "tests/test_inference.py",
+    "tests/test_inference_adapters.py",
+    "tests/test_job_list_filters.py",
+    "tests/test_job_robustness.py",
+    "tests/test_job_store.py",
+    "tests/test_model_admin_activation.py",
+    "tests/test_model_admin_api.py",
+    "tests/test_model_lifecycle_api.py",
+    "tests/test_model_registry.py",
+    "tests/test_population_publication.py",
+    "tests/test_pred103_targets.py",
+    "tests/test_prediction_export.py",
+    "tests/test_prediction_load_test.py",
+    "tests/test_prediction_publication_api.py",
+    "tests/test_prediction_publication_store.py",
+    "tests/test_preparation_pipeline.py",
+    "tests/test_profiling.py",
+    "tests/test_task_catalog.py",
+    "tests/test_trainer.py",
+    "tests/test_training_api.py",
+    "training/artifact_writer.py",
+    "training/configuration.py",
+    "training/course_extract.py",
+    "training/dataset_extraction.py",
+    "training/dw_extract.py",
+    "training/forecast_store.py",
+    "training/job_store.py",
+    "training/model_registry.py",
+    "training/population_publication.py",
+    "training/prediction_publication_store.py",
+    "training/publication_xlsx.py",
+    "training/regression_trainer.py",
+    "training/student_extract.py",
+    "training/tasks.py",
+    "training/trainer.py",
+]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+explicit_package_bases = true
+disallow_untyped_decorators = false
+exclude = ["^\\.venv/", "^\\.agents/", "^\\.claude/"]
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+disallow_untyped_decorators = false
+
+[[tool.mypy.overrides]]
+module = [
+    "celery.*",
+    "imblearn.*",
+    "joblib.*",
+    "kombu.*",
+    "openpyxl.*",
+    "pandas.*",
+    "sklearn.*",
+    "threadpoolctl.*",
+    "xlsxwriter.*",
+]
+ignore_missing_imports = true
+
+# Excepciones heredadas de mypy: solo deben reducirse. Quien corrige un módulo borra su entrada.
+
+[[tool.mypy.overrides]]
+module = [
+    "dataset_contract",
+]
+disable_error_code = ["arg-type", "assignment", "index", "union-attr"]
+
+[[tool.mypy.overrides]]
+module = [
+    "evaluation.comparison",
+]
+disable_error_code = ["assignment", "comparison-overlap"]
+
+[[tool.mypy.overrides]]
+module = [
+    "feature_contract",
+    "tests.test_dataset_extraction_job",
+    "tests.test_evaluation_metrics",
+    "tests.test_job_store",
+    "tests.test_model_lifecycle_api",
+    "tests.test_task_catalog",
+    "tests.test_training_api",
+    "training.dataset_extraction",
+]
+disable_error_code = ["arg-type"]
+
+[[tool.mypy.overrides]]
+module = [
+    "forecasting.series_extract",
+]
+disable_error_code = ["union-attr", "var-annotated"]
+
+[[tool.mypy.overrides]]
+module = [
+    "inference_adapters",
+]
+disable_error_code = ["no-untyped-call", "no-untyped-def"]
+
+[[tool.mypy.overrides]]
+module = [
+    "main",
+]
+disable_error_code = ["arg-type", "assignment", "no-untyped-call", "no-untyped-def", "type-arg"]
+
+[[tool.mypy.overrides]]
+module = [
+    "scripts.run_pred006_faker_experiments",
+]
+disable_error_code = ["list-item"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.integration.feature_parity_check",
+]
+disable_error_code = ["union-attr"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.integration.prediction_e2e_prepare",
+    "tests.integration.prediction_publication_faker_e2e",
+]
+disable_error_code = ["import-not-found"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.integration.prediction_load_test",
+]
+disable_error_code = ["index", "no-any-return", "operator"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.integration.stack_smoke",
+]
+disable_error_code = ["no-any-return", "type-arg"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_course_failure",
+]
+disable_error_code = ["arg-type", "call-overload", "type-arg", "union-attr"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_dataset_contract",
+    "tests.test_model_admin_activation",
+]
+disable_error_code = ["type-arg"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_dataset_upload",
+]
+disable_error_code = ["index", "type-arg"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_feature_contract",
+    "tests.test_inference_adapters",
+    "tests.test_profiling",
+]
+disable_error_code = ["arg-type", "type-arg"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_forecasting",
+]
+disable_error_code = ["arg-type", "index", "no-any-return", "type-var"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_inference",
+]
+disable_error_code = ["arg-type", "dict-item", "index", "type-arg"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_job_robustness",
+]
+disable_error_code = ["arg-type", "index", "type-arg"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_model_registry",
+]
+disable_error_code = ["assignment", "no-any-return", "type-arg"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_pred103_targets",
+]
+disable_error_code = ["arg-type", "call-overload", "index", "method-assign", "type-arg", "var-annotated"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_prediction_export",
+]
+disable_error_code = ["arg-type", "attr-defined", "type-arg", "var-annotated"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_prediction_publication_api",
+]
+disable_error_code = ["attr-defined", "var-annotated"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_prediction_publication_store",
+]
+disable_error_code = ["arg-type", "index"]
+
+[[tool.mypy.overrides]]
+module = [
+    "tests.test_trainer",
+]
+disable_error_code = ["arg-type", "attr-defined", "index"]
+
+[[tool.mypy.overrides]]
+module = [
+    "training.course_extract",
+    "training.dw_extract",
+]
+disable_error_code = ["arg-type", "union-attr"]
+
+[[tool.mypy.overrides]]
+module = [
+    "training.forecast_store",
+    "training.job_store",
+]
+disable_error_code = ["no-any-return", "no-untyped-call", "no-untyped-def"]
+
+[[tool.mypy.overrides]]
+module = [
+    "training.model_registry",
+]
+disable_error_code = ["arg-type", "attr-defined", "no-any-return", "union-attr", "var-annotated"]
+
+[[tool.mypy.overrides]]
+module = [
+    "training.population_publication",
+]
+disable_error_code = ["arg-type", "attr-defined", "return-value"]
+
+[[tool.mypy.overrides]]
+module = [
+    "training.prediction_publication_store",
+]
+disable_error_code = ["assignment", "no-any-return", "no-untyped-call", "no-untyped-def"]
+
+[[tool.mypy.overrides]]
+module = [
+    "training.student_extract",
+]
+disable_error_code = ["arg-type", "index", "no-redef", "operator"]
+
+[[tool.mypy.overrides]]
+module = [
+    "training.tasks",
+]
+disable_error_code = ["arg-type", "attr-defined", "no-untyped-call"]
+
+[[tool.mypy.overrides]]
+module = [
+    "training.trainer",
+]
+disable_error_code = ["assignment", "call-overload", "dict-item", "no-any-return", "no-redef", "no-untyped-def", "return"]
