@@ -61,6 +61,7 @@ const detail = {
 };
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.clearAllMocks();
   getDwClosureCapabilities.mockResolvedValue({
     canReadClosures: false,

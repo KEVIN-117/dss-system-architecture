@@ -1,5 +1,7 @@
 import { act, cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   parseDataTableUrlState,
   parseDataTableUrlStateWithAdjustment,
@@ -165,5 +167,219 @@ describe('useDataTableUrlState', () => {
     act(() => out.current?.onStateChange({ ...(out.current?.state as DataTableState), columnVisibility: {}, pageIndex: 1 }));
     rerender(<Probe store={store} out={out} maxPageSize={500} />);
     expect(out.current?.pageSizeAdjusted).toBeNull();
+  });
+});
+
+describe('useDataTableUrlState: remembered page size', () => {
+  const KEY = 'dss:table-size:/audit:';
+  type Hook = ReturnType<typeof useDataTableUrlState>;
+
+  function Probe({
+    store,
+    out,
+    storageKey = KEY,
+    maxPageSize = 500,
+  }: {
+    store: { search: string };
+    out: { current?: Hook };
+    storageKey?: string;
+    maxPageSize?: number;
+  }) {
+    out.current = useDataTableUrlState({
+      storageKey,
+      maxPageSize,
+      read: () => new URLSearchParams(store.search),
+      write: (p) => {
+        store.search = p.toString();
+      },
+    });
+    return <span data-testid="size">{out.current.state.pageSize}</span>;
+  }
+
+  const change = (out: { current?: Hook }, patch: Partial<DataTableState>) =>
+    act(() => out.current?.onStateChange({ ...(out.current.state as DataTableState), columnVisibility: {}, ...patch }));
+
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  it('uses the remembered size when the URL has none, and asks for it', () => {
+    window.localStorage.setItem(KEY, '37');
+    const out: { current?: Hook } = {};
+    render(<Probe store={{ search: '' }} out={out} />);
+    expect(out.current?.state.pageSize).toBe(37);
+  });
+
+  it('prefers the size in the URL, keeps it across changes and leaves the remembered one alone', () => {
+    window.localStorage.setItem(KEY, '37');
+    const store = { search: 'size=20' };
+    const out: { current?: Hook } = {};
+    const { rerender } = render(<Probe store={store} out={out} />);
+    expect(out.current?.state.pageSize).toBe(20);
+
+    change(out, { pageIndex: 1 });
+    expect(store.search).toBe('page=2&size=20');
+    rerender(<Probe store={store} out={out} />);
+    expect(out.current?.state.pageSize).toBe(20);
+
+    change(out, { pageIndex: 0, sorting: [{ id: 'at', desc: true }] });
+    expect(store.search).toBe('sort=at.desc&size=20');
+    rerender(<Probe store={store} out={out} />);
+    expect(out.current?.state.pageSize).toBe(20);
+    expect(window.localStorage.getItem(KEY)).toBe('37');
+  });
+
+  it('switches to the default size and remembers it when it is chosen over another remembered size', () => {
+    window.localStorage.setItem(KEY, '37');
+    const store = { search: '' };
+    const out: { current?: Hook } = {};
+    const { rerender } = render(<Probe store={store} out={out} />);
+
+    change(out, { pageSize: 20, pageIndex: 0 });
+    expect(store.search).toBe('size=20');
+    expect(window.localStorage.getItem(KEY)).toBe('20');
+    rerender(<Probe store={store} out={out} />);
+    expect(out.current?.state.pageSize).toBe(20);
+
+    change(out, { pageIndex: 1 });
+    expect(store.search).toBe('page=2');
+    rerender(<Probe store={store} out={out} />);
+    expect(out.current?.state.pageSize).toBe(20);
+  });
+
+  it('keeps size in the URL when another tab remembered a different size after this one read it', () => {
+    const store = { search: '' };
+    const out: { current?: Hook } = {};
+    render(<Probe store={store} out={out} />);
+    expect(out.current?.state.pageSize).toBe(20);
+
+    // Another tab chooses 50 while this one still shows 20.
+    window.localStorage.setItem(KEY, '50');
+    change(out, { pageIndex: 1 });
+    expect(store.search).toBe('page=2&size=20');
+  });
+
+  it('still leaves size out of the URL when nothing remembered differs from the default', () => {
+    const store = { search: '' };
+    const out: { current?: Hook } = {};
+    render(<Probe store={store} out={out} />);
+    change(out, { pageIndex: 1 });
+    expect(store.search).toBe('page=2');
+  });
+
+  it('remembers a size chosen by the user and keeps it in the URL', () => {
+    const store = { search: '' };
+    const out: { current?: Hook } = {};
+    const { rerender } = render(<Probe store={store} out={out} />);
+    change(out, { pageSize: 37, pageIndex: 0 });
+    expect(store.search).toBe('size=37');
+    expect(window.localStorage.getItem(KEY)).toBe('37');
+    rerender(<Probe store={store} out={out} />);
+    expect(out.current?.state.pageSize).toBe(37);
+  });
+
+  it('does not remember a size that only came from the URL, even when it was adjusted', () => {
+    const store = { search: 'size=99999' };
+    const out: { current?: Hook } = {};
+    render(<Probe store={store} out={out} />);
+    expect(out.current?.state.pageSize).toBe(500);
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+    change(out, { pageIndex: 1 });
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('keeps the remembered size of each table apart', () => {
+    window.localStorage.setItem(KEY, '37');
+    window.localStorage.setItem('dss:table-size:/audit:events.', '50');
+    const out: { current?: Hook } = {};
+    const other: { current?: Hook } = {};
+    render(
+      <>
+        <Probe store={{ search: '' }} out={out} />
+        <Probe store={{ search: '' }} out={other} storageKey="dss:table-size:/audit:events." />
+      </>,
+    );
+    expect(out.current?.state.pageSize).toBe(37);
+    expect(other.current?.state.pageSize).toBe(50);
+  });
+
+  it.each(['abc', '0', '9999', '-5', '12.5', ''])('ignores the stored value %j without a notice', (stored) => {
+    window.localStorage.setItem(KEY, stored);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const store = { search: '' };
+    const out: { current?: Hook } = {};
+    render(<Probe store={store} out={out} />);
+    expect(out.current?.state.pageSize).toBe(20);
+    expect(out.current?.pageSizeAdjusted).toBeNull();
+    expect(store.search).toBe('');
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('works when localStorage is blocked', () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('blocked', 'SecurityError');
+      },
+    });
+    try {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const store = { search: '' };
+      const out: { current?: Hook } = {};
+      render(<Probe store={store} out={out} />);
+      expect(out.current?.state.pageSize).toBe(20);
+      expect(out.current?.pageSizeAdjusted).toBeNull();
+      change(out, { pageSize: 37, pageIndex: 0 });
+      expect(store.search).toBe('size=37');
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(window, 'localStorage', original);
+    }
+  });
+
+  it('neither reads nor writes localStorage without maxPageSize', () => {
+    window.localStorage.setItem(KEY, '37');
+    const out: { current?: Hook } = {};
+    const store = { search: '' };
+    function NoMax() {
+      out.current = useDataTableUrlState({
+        storageKey: KEY,
+        read: () => new URLSearchParams(store.search),
+        write: (p) => {
+          store.search = p.toString();
+        },
+      });
+      return null;
+    }
+    render(<NoMax />);
+    expect(out.current?.state.pageSize).toBe(20);
+    change(out, { pageSize: 50, pageIndex: 0 });
+    expect(window.localStorage.getItem(KEY)).toBe('37');
+  });
+
+  it('renders the default size on the server, hydrates without differences and then shows the remembered one', async () => {
+    window.localStorage.setItem(KEY, '37');
+    const reads = vi.spyOn(Storage.prototype, 'getItem');
+    const html = renderToString(<Probe store={{ search: '' }} out={{}} />);
+    expect(html).toContain('>20<');
+    expect(reads).not.toHaveBeenCalled();
+
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    document.body.appendChild(container);
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    await act(async () => {
+      root = hydrateRoot(container, <Probe store={{ search: '' }} out={{}} />);
+    });
+    expect(error).not.toHaveBeenCalled();
+    expect(container.textContent).toBe('37');
+    act(() => root?.unmount());
+    container.remove();
   });
 });

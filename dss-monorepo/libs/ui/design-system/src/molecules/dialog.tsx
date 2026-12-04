@@ -3,6 +3,7 @@ import { cn } from 'cn';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 
 import { Button } from '../atoms/button';
+import { keepOpenPopupOnEscape } from '../atoms/keep-popup-escape';
 import { XIcon } from 'lucide-react';
 
 function Dialog({
@@ -49,6 +50,7 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
@@ -63,6 +65,7 @@ function DialogContent({
           'data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
           className,
         )}
+        onEscapeKeyDown={keepOpenPopupOnEscape(onEscapeKeyDown)}
         {...props}
       >
         {children}

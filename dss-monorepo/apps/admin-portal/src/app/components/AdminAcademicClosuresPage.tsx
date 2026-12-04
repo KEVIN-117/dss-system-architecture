@@ -182,11 +182,11 @@ export function AdminAcademicClosuresPage() {
     closures.retry();
   };
 
-  /** Back to the first page of the history, as when it is opened for the first time. */
+  /** Back to the first page of the history, as when it is opened for the first time; the page size stays. */
   const resetEvents = () =>
     eventsUrlState.onStateChange({
       pageIndex: 0,
-      pageSize: 20,
+      pageSize: eventsUrlState.state.pageSize,
       sorting: EVENT_DEFAULTS?.sorting ?? [],
       globalFilter: '',
       columnFilters: [],

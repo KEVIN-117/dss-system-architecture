@@ -26,6 +26,7 @@ const router = navigation as unknown as {
 };
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.clearAllMocks();
   useHasPermission.mockReturnValue(true);
   access.listRoles.mockResolvedValue([
@@ -172,7 +173,7 @@ describe('AdminRolesPage', () => {
 
     const size = screen.getByLabelText('Filas por página');
     expect(size.tagName).toBe('INPUT');
-    expect(screen.queryByRole('combobox', { name: 'Filas por página' })).toBeNull();
+    expect(size.closest('nav')?.querySelector('select')).toBeNull();
     fireEvent.change(size, { target: { value: '37' } });
     fireEvent.keyDown(size, { key: 'Enter' });
 

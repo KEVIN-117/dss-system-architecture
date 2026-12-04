@@ -68,6 +68,7 @@ class PaginationContextTest {
     @BeforeEach
     void stubs() {
         when(jwtDecoder.decode(anyString())).thenReturn(monitorJwt());
+        when(jwtDecoder.decode("other")).thenReturn(jwtWith("dw:closure:read"));
         when(executions.find(any(), any()))
                 .thenAnswer(invocation -> new PageImpl<>(List.of(), invocation.getArgument(1), 0));
     }
@@ -94,17 +95,33 @@ class PaginationContextTest {
     }
 
     @Test
-    void sizeAboveTheMaximumIsABadRequestNotACorrection() throws Exception {
+    void sizeAboveTheMaximumIsABadRequestThatSaysTheRange() throws Exception {
         mockMvc.perform(get(PATH).param("size", "501").header("Authorization", "Bearer t"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.detail").value("El parámetro size debe estar entre 1 y 500."));
     }
 
     @Test
-    void negativePageIsABadRequestNotACorrection() throws Exception {
+    void negativePageIsABadRequestThatSaysItMustBeZeroOrMore() throws Exception {
         mockMvc.perform(get(PATH).param("page", "-1").header("Authorization", "Bearer t"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.detail").value("El parámetro page debe ser mayor o igual que 0."));
+    }
+
+    @Test
+    void anInvalidSortKeepsTheGenericMessage() throws Exception {
+        mockMvc.perform(get(PATH).param("sort", "noExiste,asc").header("Authorization", "Bearer t"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.detail").value("Revisa los parámetros y el contenido de la solicitud."));
+    }
+
+    @Test
+    void withoutTheMonitorPermissionAnInvalidSizeIsForbiddenNotBadRequest() throws Exception {
+        mockMvc.perform(get(PATH).param("size", "501").header("Authorization", "Bearer other"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -124,6 +141,10 @@ class PaginationContextTest {
     }
 
     private static Jwt monitorJwt() {
+        return jwtWith("dw:etl-monitor:read");
+    }
+
+    private static Jwt jwtWith(String permission) {
         Instant now = Instant.now();
         return Jwt.withTokenValue("t")
                 .header("alg", "none")
@@ -131,7 +152,7 @@ class PaginationContextTest {
                 .audience(List.of("dw-control-service"))
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(300))
-                .claim("resource_access", Map.of("dss-permissions", Map.of("roles", List.of("dw:etl-monitor:read"))))
+                .claim("resource_access", Map.of("dss-permissions", Map.of("roles", List.of(permission))))
                 .build();
     }
 }

@@ -33,3 +33,4 @@ export {
 export * from './avatar';
 export * from './typography';
 export * from './combobox';
+export * from './autocomplete';

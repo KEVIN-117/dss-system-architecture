@@ -25,6 +25,12 @@ export interface DataTableUrlStateOptions {
    * and rewritten. Without it the URL's `size` is taken as is.
    */
   maxPageSize?: number;
+  /**
+   * Remembers, in this browser's `localStorage`, the size the user chooses for this table. Used when the URL has
+   * no `size`. Only works with `maxPageSize` (a stored value outside `1..maxPageSize` is discarded); without it
+   * `localStorage` is neither read nor written.
+   */
+  storageKey?: string;
 }
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -113,6 +119,28 @@ export function parseDataTableUrlStateWithAdjustment(
   };
 }
 
+const subscribeHydration = () => () => undefined;
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
+function readStoredPageSize(storageKey: string, max: number): number | null {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    const size = positiveInt(raw);
+    return size != null && size <= max ? size : null;
+  } catch {
+    return null;
+  }
+}
+
+function storePageSize(storageKey: string, size: number) {
+  try {
+    window.localStorage.setItem(storageKey, String(size));
+  } catch {
+    // Storage blocked or full: the size just is not remembered.
+  }
+}
+
 function sameSorting(a: DataTableSort[], b: DataTableSort[]) {
   return a.length === b.length && a.every((s, i) => s.id === b[i].id && s.desc === b[i].desc);
 }
@@ -179,42 +207,74 @@ export function useDataTableUrlState(options: DataTableUrlStateOptions): {
   /** Set when the URL carried a `size` above `maxPageSize` that was clamped; cleared on the next change. */
   pageSizeAdjusted: PageSizeAdjustment | null;
 } {
-  const { read, write, prefix, defaults, maxPageSize } = options;
+  const { read, write, prefix, defaults, maxPageSize, storageKey } = options;
   const search = read().toString();
   const defaultsKey = JSON.stringify(defaults ?? null);
+  const defaultSize = resolveDefaults(defaults).pageSize;
+
+  // `localStorage` does not exist on the server: it is read once hydrated, when the URL changes, and not on every render.
+  const hydrated = React.useSyncExternalStore(subscribeHydration, clientSnapshot, serverSnapshot);
+  const remembered = React.useMemo(
+    () => (hydrated && storageKey != null && maxPageSize != null ? readStoredPageSize(storageKey, maxPageSize) : null),
+    // `search` makes the stored value be read again after each change of the URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hydrated, search, storageKey, maxPageSize],
+  );
 
   const parsed = React.useMemo(
-    () => parseDataTableUrlStateWithAdjustment(new URLSearchParams(search), { prefix, defaults, maxPageSize }),
+    () =>
+      parseDataTableUrlStateWithAdjustment(new URLSearchParams(search), {
+        prefix,
+        defaults: remembered != null ? { ...defaults, pageSize: remembered } : defaults,
+        maxPageSize,
+      }),
     // `defaults` is compared by value through `defaultsKey`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [search, prefix, defaultsKey, maxPageSize],
+    [search, prefix, defaultsKey, maxPageSize, remembered],
   );
   const state = parsed.state;
   const [pageSizeAdjusted, setPageSizeAdjusted] = React.useState<PageSizeAdjustment | null>(null);
+
+  // `size` is left out of the URL only when it is the default and also the remembered size; otherwise the table
+  // would jump to the remembered size as soon as the URL loses its `size`.
+  const serialize = React.useCallback(
+    (next: DataTableUrlState, base: URLSearchParams) => {
+      const params = serializeDataTableUrlState(next, { prefix, defaults, base });
+      // `remembered` may be stale (another tab can have stored a size since): the stored value is read again now.
+      const live = storageKey != null && maxPageSize != null ? readStoredPageSize(storageKey, maxPageSize) : null;
+      const differsFromDefault = (remembered != null && remembered !== defaultSize) || (live != null && live !== defaultSize);
+      if (differsFromDefault && next.pageSize === defaultSize) {
+        params.set(`${prefix ?? ''}size`, String(next.pageSize));
+      }
+      return params;
+    },
+    // `defaults` is compared by value through `defaultsKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prefix, defaultsKey, remembered, defaultSize, storageKey, maxPageSize],
+  );
 
   // An out-of-range `size` in the URL is rewritten to the adjusted value; the notice outlives the rewrite.
   const adjustedNow = parsed.pageSizeAdjusted;
   React.useEffect(() => {
     if (adjustedNow == null) return;
     setPageSizeAdjusted(adjustedNow);
-    write(serializeDataTableUrlState(state, { prefix, defaults, base: new URLSearchParams(search) }));
-    // `state` and `defaults` follow `search`, `prefix` and `defaultsKey`.
+    write(serialize(state, new URLSearchParams(search)));
+    // `state` and `serialize` follow `search`, `prefix`, `defaultsKey` and `remembered`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adjustedNow, search]);
 
+  const currentSize = state.pageSize;
   const onStateChange = React.useCallback(
     (next: DataTableState) => {
       setPageSizeAdjusted(null);
+      if (storageKey != null && maxPageSize != null && next.pageSize !== currentSize) {
+        storePageSize(storageKey, next.pageSize);
+      }
       const current = read();
-      const params = serializeDataTableUrlState(next, {
-        prefix,
-        defaults,
-        base: current,
-      });
+      const params = serialize(next, current);
       if (params.toString() !== current.toString()) write(params);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [read, write, prefix, defaultsKey],
+    [read, write, serialize, storageKey, maxPageSize, currentSize],
   );
 
   return { state, onStateChange, pageSizeAdjusted };

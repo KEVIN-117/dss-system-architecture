@@ -96,6 +96,7 @@ const closuresQuery = () => queryOf(queryAcademicClosures);
 const eventsQuery = () => queryOf(queryAcademicClosureEvents, 1);
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.clearAllMocks();
   getDwClosureCapabilities.mockResolvedValue({
     canReadClosures: true,
@@ -512,5 +513,41 @@ describe('AdminAcademicClosuresPage free page size', () => {
     await waitFor(() => expect(eventsQuery().get('size')).toBe('37'));
     expect(router.currentQuery()).toContain('events.size=37');
     expect(closuresQuery().get('size')).toBe('20');
+  });
+
+  it('remembers one size for each table and keeps the history size when another closure is opened', async () => {
+    const other = { ...pending, closureId: 13, periodo: 1 };
+    queryAcademicClosures.mockResolvedValue(closurePage([pending, other]));
+    getAcademicClosure.mockImplementation(async (id: number) => (id === 13 ? other : pending));
+    render(<AdminAcademicClosuresPage />);
+    await screen.findByText('Periodo 2');
+
+    const closuresSize = screen.getByLabelText('Filas por página');
+    fireEvent.change(closuresSize, { target: { value: '37' } });
+    fireEvent.keyDown(closuresSize, { key: 'Enter' });
+    await waitFor(() => expect(closuresQuery().get('size')).toBe('37'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 2' }));
+    let dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('table', { name: 'Eventos del cierre' });
+    const eventsSize = within(dialog).getByLabelText('Filas por página');
+    fireEvent.change(eventsSize, { target: { value: '50' } });
+    fireEvent.keyDown(eventsSize, { key: 'Enter' });
+    await waitFor(() => expect(eventsQuery().get('size')).toBe('50'));
+
+    expect(window.localStorage.getItem('dss:table-size:/academic-closures:')).toBe('37');
+    expect(window.localStorage.getItem('dss:table-size:/academic-closures:events.')).toBe('50');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar detalle' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 1' }));
+    dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('table', { name: 'Eventos del cierre' });
+
+    await waitFor(() => expect(queryAcademicClosureEvents).toHaveBeenLastCalledWith(13, expect.anything(), expect.anything()));
+    expect(eventsQuery().get('size')).toBe('50');
+    expect(eventsQuery().get('page')).toBe('0');
+    expect(window.localStorage.getItem('dss:table-size:/academic-closures:events.')).toBe('50');
+    expect(closuresQuery().get('size')).toBe('37');
   });
 });

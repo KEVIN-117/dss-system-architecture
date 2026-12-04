@@ -74,7 +74,55 @@ class StrictPageableHandlerMethodArgumentResolverTest {
         }) {
             assertThatThrownBy(() -> resolve(invalid))
                     .as(String.join("=", invalid))
+                    .isInstanceOf(InvalidPageRequestException.class)
                     .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void sizeOutOfRangeSaysTheValidRange() {
+        for (String size : new String[] {"501", "0", "-5"}) {
+            assertThatThrownBy(() -> resolve("size", size))
+                    .as("size=" + size)
+                    .isInstanceOf(InvalidPageRequestException.class)
+                    .hasMessage("El parámetro size debe estar entre 1 y 500.");
+        }
+    }
+
+    @Test
+    void negativePageSaysItMustBeZeroOrMore() {
+        assertThatThrownBy(() -> resolve("page", "-1"))
+                .isInstanceOf(InvalidPageRequestException.class)
+                .hasMessage("El parámetro page debe ser mayor o igual que 0.");
+    }
+
+    @Test
+    void nonIntegerValuesSayTheParameterMustBeAnInteger() {
+        assertThatThrownBy(() -> resolve("page", "abc"))
+                .isInstanceOf(InvalidPageRequestException.class)
+                .hasMessage("El parámetro page debe ser un número entero.");
+        assertThatThrownBy(() -> resolve("size", "1.5"))
+                .isInstanceOf(InvalidPageRequestException.class)
+                .hasMessage("El parámetro size debe ser un número entero.");
+    }
+
+    @Test
+    void sizeThatOverflowsAnIntIsOutOfRangeNotNonNumeric() {
+        for (String size : new String[] {"99999999999", "-99999999999", "2147483648"}) {
+            assertThatThrownBy(() -> resolve("size", size))
+                    .as("size=" + size)
+                    .isInstanceOf(InvalidPageRequestException.class)
+                    .hasMessage("El parámetro size debe estar entre 1 y 500.");
+        }
+    }
+
+    @Test
+    void pageThatOverflowsAnIntIsOutOfRange() {
+        for (String page : new String[] {"99999999999", "-99999999999"}) {
+            assertThatThrownBy(() -> resolve("page", page))
+                    .as("page=" + page)
+                    .isInstanceOf(InvalidPageRequestException.class)
+                    .hasMessage("El parámetro page está fuera de rango.");
         }
     }
 
@@ -88,6 +136,7 @@ class StrictPageableHandlerMethodArgumentResolverTest {
                     Method method = getClass().getDeclaredMethod("handler", Pageable.class);
                     small.resolveArgument(new MethodParameter(method, 0), null, new ServletWebRequest(request), null);
                 })
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidPageRequestException.class)
+                .hasMessage("El parámetro size debe estar entre 1 y 50.");
     }
 }
