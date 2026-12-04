@@ -108,6 +108,7 @@ function capabilities(execute: boolean) {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.clearAllMocks();
   api.getLoadManagerHealth.mockResolvedValue({
     hopOnline: true,

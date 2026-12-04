@@ -17,3 +17,23 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
     }
   };
 }
+
+/**
+ * Some Node versions expose a broken experimental `localStorage` global that shadows jsdom's. Install a
+ * small in-memory Storage when it is unusable, so the tables can remember their page size.
+ */
+if (typeof window.localStorage?.getItem !== 'function') {
+  const data = new Map<string, string>();
+  const storage = {
+    get length() {
+      return data.size;
+    },
+    clear: () => data.clear(),
+    getItem: (key: string) => data.get(key) ?? null,
+    key: (index: number) => [...data.keys()][index] ?? null,
+    removeItem: (key: string) => void data.delete(key),
+    setItem: (key: string, value: string) => void data.set(key, String(value)),
+  } as Storage;
+  Object.defineProperty(window, 'localStorage', { value: storage, configurable: true });
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
+}

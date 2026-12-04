@@ -104,6 +104,7 @@ const router = navigation as unknown as {
 };
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.clearAllMocks();
   useHasPermission.mockReturnValue(true);
   downloadCsvExport.mockResolvedValue(undefined);

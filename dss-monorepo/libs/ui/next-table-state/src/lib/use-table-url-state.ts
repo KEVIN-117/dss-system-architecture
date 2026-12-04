@@ -13,7 +13,11 @@ export interface TableUrlStateOptions {
   prefix?: string;
   /** Values equal to these never reach the URL (e.g. the page's default sort). */
   defaults?: Partial<DataTableUrlState>;
-  /** For tables in `free` page-size mode: a bigger `size` in the URL is clamped and rewritten. Default: no clamping. */
+  /**
+   * For tables in `free` page-size mode: a bigger `size` in the URL is clamped and rewritten. Default: no clamping.
+   * These tables also remember the size the user picks, per route and `prefix`, in this browser's `localStorage`
+   * (`dss:table-size:<route>:<prefix>`); without it nothing is stored.
+   */
   maxPageSize?: number;
 }
 
@@ -47,6 +51,15 @@ export function useTableUrlState(options: TableUrlStateOptions = {}): {
     [router, pathname],
   );
 
-  const { state, onStateChange, pageSizeAdjusted } = useDataTableUrlState({ read, write, prefix, defaults, maxPageSize });
+  const storageKey = maxPageSize != null ? `dss:table-size:${pathname}:${prefix ?? ''}` : undefined;
+
+  const { state, onStateChange, pageSizeAdjusted } = useDataTableUrlState({
+    read,
+    write,
+    prefix,
+    defaults,
+    maxPageSize,
+    storageKey,
+  });
   return { state, onStateChange, defaultState: defaults, pageSizeAdjusted };
 }

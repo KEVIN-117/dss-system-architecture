@@ -10,6 +10,7 @@ interface Props {
   pageSizeOptions: number[];
   pageSizeMode?: 'options' | 'free';
   maxPageSize?: number;
+  pageSizeSuggestions?: number[];
   pageSizeAdjusted?: PageSizeAdjustment | null;
   disabled?: boolean;
   onPageChange: (pageIndex: number) => void;
@@ -24,6 +25,7 @@ export function DataTablePagination({
   pageSizeOptions,
   pageSizeMode,
   maxPageSize,
+  pageSizeSuggestions,
   pageSizeAdjusted,
   disabled,
   onPageChange,
@@ -40,6 +42,7 @@ export function DataTablePagination({
       pageSizeOptions={pageSizeOptions}
       pageSizeMode={pageSizeMode}
       maxPageSize={maxPageSize}
+      pageSizeSuggestions={pageSizeSuggestions}
       pageSizeAdjusted={pageSizeAdjusted}
       onPageSizeChange={onPageSizeChange}
       onPageChange={onPageChange}

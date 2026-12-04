@@ -60,7 +60,10 @@ const lastQuery = () => {
   return serializeListQuery(query);
 };
 
+const SIZE_KEY = 'dss:table-size:/audit:';
+
 beforeEach(() => {
+  window.localStorage.clear();
   vi.clearAllMocks();
   useHasPermission.mockReturnValue(false);
   downloadCsvExport.mockResolvedValue(undefined);
@@ -120,6 +123,84 @@ describe('AdminAuditPage', () => {
       expect.objectContaining({ size: 37 }), expect.any(AbortSignal)));
     expect(lastQuery().get('size')).toBe('37');
     expect(router.currentQuery()).toContain('size=37');
+  });
+
+  it('opens with the size remembered for the table and asks the server for it once', async () => {
+    window.localStorage.setItem(SIZE_KEY, '37');
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    expect(api.listAudit).toHaveBeenCalledTimes(1);
+    expect(api.listAudit).toHaveBeenCalledWith(expect.objectContaining({ size: 37 }), expect.any(AbortSignal));
+    expect((screen.getByLabelText('Filas por página') as HTMLInputElement).value).toBe('37');
+  });
+
+  it('prefers the size in the URL and keeps it while paging, without touching the remembered one', async () => {
+    window.localStorage.setItem(SIZE_KEY, '37');
+    router.useRouter().replace('/audit?size=20');
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+    expect(lastQuery().get('size')).toBe('20');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
+    expect(lastQuery().get('size')).toBe('20');
+    fireEvent.click(screen.getByRole('button', { name: 'Fecha' }));
+    await waitFor(() => expect(lastQuery().getAll('sort')).toEqual(['occurredAt,asc']));
+    expect(lastQuery().get('size')).toBe('20');
+    expect(window.localStorage.getItem(SIZE_KEY)).toBe('37');
+  });
+
+  it('goes to the default size and remembers it when it is picked over another remembered size', async () => {
+    window.localStorage.setItem(SIZE_KEY, '37');
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    const size = screen.getByLabelText('Filas por página');
+    fireEvent.change(size, { target: { value: '20' } });
+    fireEvent.keyDown(size, { key: 'Enter' });
+
+    await waitFor(() => expect(lastQuery().get('size')).toBe('20'));
+    expect(window.localStorage.getItem(SIZE_KEY)).toBe('20');
+  });
+
+  it('remembers the size typed by the user', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    const size = screen.getByLabelText('Filas por página');
+    fireEvent.change(size, { target: { value: '37' } });
+    fireEvent.blur(size);
+
+    await waitFor(() => expect(lastQuery().get('size')).toBe('37'));
+    expect(window.localStorage.getItem(SIZE_KEY)).toBe('37');
+  });
+
+  it.each(['abc', '0', '9999'])('ignores the stored size %j', async (stored) => {
+    window.localStorage.setItem(SIZE_KEY, stored);
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+
+    expect(lastQuery().get('size')).toBe('20');
+    expect(screen.queryByRole('status', { name: /Máximo|Mínimo/ })).toBeNull();
+    expect(screen.queryByText(/Máximo \d+ filas|Mínimo 1 fila/)).toBeNull();
+  });
+
+  it('offers the shortcuts and a pick changes the size once, back on the first page', async () => {
+    render(<AdminAuditPage />);
+    await screen.findByText('ana.admin');
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
+    const calls = api.listAudit.mock.calls.length;
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filas por página' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['10', '20', '50', '100', '200', '500']);
+    fireEvent.click(screen.getByRole('option', { name: '100' }));
+
+    await waitFor(() => expect(lastQuery().get('size')).toBe('100'));
+    expect(lastQuery().get('page')).toBe('0');
+    expect(api.listAudit).toHaveBeenCalledTimes(calls + 1);
+    expect(window.localStorage.getItem(SIZE_KEY)).toBe('100');
   });
 
   it('adjusts an oversized size typed in the control and never sends it', async () => {

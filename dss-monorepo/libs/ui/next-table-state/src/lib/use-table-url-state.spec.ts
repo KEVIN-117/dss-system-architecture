@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const nav = vi.hoisted(() => ({ query: '', replace: vi.fn(), pathname: '/roles' }));
 vi.mock('next/navigation', () => ({
@@ -22,6 +22,7 @@ const tableState = (patch: Partial<DataTableState> = {}): DataTableState => ({
 });
 
 beforeEach(() => {
+  window.localStorage.clear();
   nav.query = '';
   nav.pathname = '/roles';
   nav.replace.mockClear();
@@ -89,5 +90,49 @@ describe('useTableUrlState', () => {
     const params = new URLSearchParams((nav.replace.mock.calls[0][0] as string).split('?')[1]);
     expect(params.get('jobs.q')).toBe('ridge');
     expect(params.get('runs.q')).toBe('x');
+  });
+});
+
+describe('useTableUrlState: remembered page size', () => {
+  afterEach(() => window.localStorage.clear());
+
+  it('remembers the size per route when the table has maxPageSize', () => {
+    const { result } = renderHook(() => useTableUrlState({ maxPageSize: 500 }));
+    act(() => result.current.onStateChange(tableState({ pageSize: 37 })));
+
+    expect(window.localStorage.getItem('dss:table-size:/roles:')).toBe('37');
+    expect(nav.replace).toHaveBeenCalledWith('/roles?size=37', { scroll: false });
+  });
+
+  it('uses the remembered size when the URL has none', () => {
+    window.localStorage.setItem('dss:table-size:/roles:', '37');
+    const { result } = renderHook(() => useTableUrlState({ maxPageSize: 500 }));
+    expect(result.current.state.pageSize).toBe(37);
+
+    nav.pathname = '/users';
+    const other = renderHook(() => useTableUrlState({ maxPageSize: 500 }));
+    expect(other.result.current.state.pageSize).toBe(20);
+  });
+
+  it('keeps the tables of one screen apart by their prefix', () => {
+    window.localStorage.setItem('dss:table-size:/roles:', '37');
+    window.localStorage.setItem('dss:table-size:/roles:events.', '50');
+    const closures = renderHook(() => useTableUrlState({ maxPageSize: 500 }));
+    const events = renderHook(() => useTableUrlState({ prefix: 'events.', maxPageSize: 500 }));
+    expect(closures.result.current.state.pageSize).toBe(37);
+    expect(events.result.current.state.pageSize).toBe(50);
+
+    act(() => events.result.current.onStateChange(tableState({ pageSize: 100 })));
+    expect(window.localStorage.getItem('dss:table-size:/roles:')).toBe('37');
+    expect(window.localStorage.getItem('dss:table-size:/roles:events.')).toBe('100');
+  });
+
+  it('neither reads nor writes localStorage without maxPageSize', () => {
+    window.localStorage.setItem('dss:table-size:/roles:', '37');
+    const { result } = renderHook(() => useTableUrlState());
+    expect(result.current.state.pageSize).toBe(20);
+
+    act(() => result.current.onStateChange(tableState({ pageSize: 50 })));
+    expect(window.localStorage.getItem('dss:table-size:/roles:')).toBe('37');
   });
 });

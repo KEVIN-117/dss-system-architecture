@@ -99,6 +99,8 @@ export interface DataTableProps<T> {
   pageSizeMode?: 'options' | 'free';
   /** Largest size in `'free'` mode. Default `MAX_PAGE_SIZE` (500). */
   maxPageSize?: number;
+  /** Shortcuts under the `'free'` input. Default `[10, 20, 50, 100, 200, 500]`, without the ones above `maxPageSize`. */
+  pageSizeSuggestions?: number[];
   /** Set by `useDataTableUrlState` when the URL's `size` was adjusted; shows the notice. */
   pageSizeAdjusted?: 'min' | 'max' | null;
   /** Default true. */

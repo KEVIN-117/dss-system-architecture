@@ -1,5 +1,6 @@
 package chronos.dw.admin.adapter.in.rest.error;
 
+import chronos.dw.admin.adapter.in.rest.InvalidPageRequestException;
 import chronos.dw.admin.domain.exception.AcademicClosureNotFoundException;
 import chronos.dw.admin.domain.exception.EtlExecutionNotFoundException;
 import chronos.dw.admin.domain.exception.EtlLaunchConflictException;
@@ -51,6 +52,13 @@ public class ApiExceptionHandler {
                 "Revisa los parámetros y el contenido de la solicitud.",
                 "BAD_REQUEST",
                 request);
+    }
+
+    /** Messages are authored by StrictPageableHandlerMethodArgumentResolver: they only name `page` or `size` and its range. */
+    @ExceptionHandler(InvalidPageRequestException.class)
+    public ResponseEntity<ApiProblemResponse> invalidPageRequest(
+            InvalidPageRequestException exception, HttpServletRequest request) {
+        return response(HttpStatus.BAD_REQUEST, "Solicitud inválida", exception.getMessage(), "BAD_REQUEST", request);
     }
 
     @ExceptionHandler(AccessDeniedException.class)

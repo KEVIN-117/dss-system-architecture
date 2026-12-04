@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import * as React from 'react';
 import { DoorOpen, Percent, CheckCircle2, Users } from 'lucide-react';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '../atoms/button';
 import { useAsyncResource } from '../hooks/use-async-resource';
 import { AcademicContextBadge } from './academic-context-badge';
@@ -21,6 +21,7 @@ import { PageContainer, PageHeader } from './page-header';
 interface PrimitiveArgs {
   onRetry?: () => void;
   onPageChange?: (page: number) => void;
+  onPageSizeChange?: (pageSize: number) => void;
   onChange?: (id: string) => void;
   loader?: (signal: AbortSignal) => Promise<string>;
 }
@@ -170,6 +171,48 @@ export const Feedback: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Siguiente' }));
     await expect(args.onPageChange).toHaveBeenCalledWith(1);
     await expect(canvas.getByText('Mostrando 1–5 de 12')).toBeInTheDocument();
+  },
+};
+
+/** Free page size: type any size or pick a shortcut from the list. */
+export const PaginationFreeSize: Story = {
+  args: { onPageChange: fn(), onPageSizeChange: fn() },
+  render: function Render(args) {
+    const [pageSize, setPageSize] = React.useState(20);
+    return (
+      <div className="max-w-3xl">
+        <PaginationBar
+          numbered
+          page={0}
+          pageSize={pageSize}
+          total={900}
+          pageSizeMode="free"
+          maxPageSize={500}
+          onPageChange={(page) => args.onPageChange?.(page)}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            args.onPageSizeChange?.(size);
+          }}
+        />
+      </div>
+    );
+  },
+  play: async ({ args, canvas }) => {
+    const input = canvas.getByRole('combobox', { name: 'Filas por página' });
+    await expect(input).toHaveValue('20');
+
+    await userEvent.click(input);
+    const options = await screen.findAllByRole('option');
+    await expect(options.map((option) => option.textContent)).toEqual(['10', '20', '50', '100', '200', '500']);
+    await userEvent.click(screen.getByRole('option', { name: '100' }));
+    await expect(args.onPageSizeChange).toHaveBeenCalledTimes(1);
+    await expect(args.onPageSizeChange).toHaveBeenLastCalledWith(100);
+    await expect(input).toHaveValue('100');
+
+    await userEvent.clear(input);
+    await userEvent.type(input, '1000{Enter}');
+    await expect(args.onPageSizeChange).toHaveBeenLastCalledWith(500);
+    await expect(canvas.getByText('Máximo 500 filas por página')).toBeInTheDocument();
   },
 };
 

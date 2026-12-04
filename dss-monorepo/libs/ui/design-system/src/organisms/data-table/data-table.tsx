@@ -107,6 +107,7 @@ export function DataTable<T>({
   pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
   pageSizeMode = 'options',
   maxPageSize,
+  pageSizeSuggestions,
   pageSizeAdjusted,
   showColumnFilters = true,
   exportCsv,
@@ -485,6 +486,7 @@ export function DataTable<T>({
           pageSizeOptions={sizes}
           pageSizeMode={pageSizeMode}
           maxPageSize={maxPageSize}
+          pageSizeSuggestions={pageSizeSuggestions}
           pageSizeAdjusted={pageSizeAdjusted}
           disabled={loading}
           onPageChange={(next) => update({ pageIndex: next }, false)}

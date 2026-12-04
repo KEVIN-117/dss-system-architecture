@@ -10,10 +10,17 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Button } from '../atoms/button';
-import { Input } from '../atoms/input';
+import {
+  Autocomplete,
+  AutocompleteContent,
+  AutocompleteInput,
+  AutocompleteItem,
+  AutocompleteList,
+} from '../atoms/autocomplete';
 import { Select } from '../atoms/select';
 import { Skeleton } from '../atoms/skeleton';
 import {
+  DEFAULT_PAGE_SIZE_SUGGESTIONS,
   MAX_PAGE_SIZE,
   clampPageSize,
   pageSizeNotice,
@@ -182,6 +189,11 @@ export interface PaginationBarProps extends React.HTMLAttributes<HTMLElement> {
   pageSizeMode?: 'options' | 'free';
   /** Largest size the `'free'` input accepts. Default `MAX_PAGE_SIZE`. */
   maxPageSize?: number;
+  /**
+   * Shortcuts listed under the `'free'` input. Default `[10, 20, 50, 100, 200, 500]`. The ones above
+   * `maxPageSize` are left out.
+   */
+  pageSizeSuggestions?: number[];
   /** An adjustment made outside the bar (e.g. a `size` in the URL), announced like the ones made by typing. */
   pageSizeAdjusted?: PageSizeAdjustment | null;
   /** Rows before filtering; adds "(filtrado de N)" when larger than `total`. */
@@ -207,25 +219,31 @@ interface PageSizeInputProps {
   id: string;
   value: number;
   max: number;
+  suggestions: number[];
   disabled: boolean;
   adjusted: PageSizeAdjustment | null;
   onCommit: (pageSize: number) => void;
 }
 
-/** Free page size: commits on Enter or blur, clamps to `1..max` with a notice, restores the last value on junk. */
-function PageSizeInput({ id, value, max, disabled, adjusted, onCommit }: PageSizeInputProps) {
+/**
+ * Free page size with shortcuts: typing commits on Enter or blur, clamps to `1..max` with a notice and restores
+ * the last value on junk. Picking a shortcut commits only that shortcut.
+ */
+function PageSizeInput({ id, value, max, suggestions, disabled, adjusted, onCommit }: PageSizeInputProps) {
   const [draft, setDraft] = React.useState(String(value));
   const [notice, setNotice] = React.useState<PageSizeAdjustment | null | undefined>(undefined);
   const committed = React.useRef(value);
+  const listOpen = React.useRef(false);
+  const highlighted = React.useRef(false);
   const noticeId = React.useId();
+  const items = React.useMemo(() => suggestions.map(String), [suggestions]);
 
   React.useEffect(() => {
     committed.current = value;
     setDraft(String(value));
   }, [value]);
 
-  const commit = () => {
-    const text = draft.trim();
+  const apply = (text: string) => {
     if (!/^\d+$/.test(text)) {
       setDraft(String(committed.current));
       return;
@@ -243,31 +261,62 @@ function PageSizeInput({ id, value, max, disabled, adjusted, onCommit }: PageSiz
 
   const shown = notice === undefined ? adjusted : notice;
   return (
-    <>
-      <Input
+    <Autocomplete
+      mode="none"
+      items={items}
+      value={draft}
+      disabled={disabled}
+      openOnInputClick
+      highlightItemOnHover={false}
+      onValueChange={(next, details) => {
+        if (details.reason === 'item-press') {
+          setNotice(null);
+          setDraft(next);
+          apply(next);
+        } else if (details.reason === 'input-change') {
+          setDraft(next);
+        }
+      }}
+      onOpenChange={(open) => {
+        listOpen.current = open;
+        if (!open) highlighted.current = false;
+      }}
+      onItemHighlighted={(item) => {
+        highlighted.current = item !== undefined;
+      }}
+    >
+      <AutocompleteInput
         id={id}
         size="lg"
         className="w-20 tabular-nums"
         inputMode="numeric"
         autoComplete="off"
-        value={draft}
-        disabled={disabled}
         aria-describedby={shown ? noticeId : undefined}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
+        onBlur={() => apply(draft.trim())}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            commit();
-          }
+          if (event.key !== 'Enter') return;
+          if (listOpen.current && highlighted.current) return;
+          event.preventDefault();
+          apply(draft.trim());
         }}
       />
+      {items.length > 0 ? (
+        <AutocompleteContent>
+          <AutocompleteList>
+            {(item: string) => (
+              <AutocompleteItem key={item} value={item} className="hover:bg-accent hover:text-accent-foreground">
+                {item}
+              </AutocompleteItem>
+            )}
+          </AutocompleteList>
+        </AutocompleteContent>
+      ) : null}
       {shown ? (
         <span id={noticeId} role="status" className="text-warning">
           {pageSizeNotice(shown, max)}
         </span>
       ) : null}
-    </>
+    </Autocomplete>
   );
 }
 
@@ -283,6 +332,7 @@ export function PaginationBar({
   onPageSizeChange,
   pageSizeMode = 'options',
   maxPageSize = MAX_PAGE_SIZE,
+  pageSizeSuggestions = DEFAULT_PAGE_SIZE_SUGGESTIONS,
   pageSizeAdjusted = null,
   unfilteredTotal,
   className,
@@ -296,6 +346,10 @@ export function PaginationBar({
   const sizeId = React.useId();
   const showNumbers = numbered && total != null;
   const freeSize = pageSizeMode === 'free' && Boolean(onPageSizeChange);
+  const suggestions = React.useMemo(
+    () => pageSizeSuggestions.filter((size) => size >= 1 && size <= maxPageSize),
+    [pageSizeSuggestions, maxPageSize],
+  );
   const showSize = pageSizeOptions && pageSizeOptions.length > 0 && onPageSizeChange;
   const filteredFrom =
     total != null && unfilteredTotal != null && unfilteredTotal > total
@@ -399,6 +453,7 @@ export function PaginationBar({
               id={sizeId}
               value={pageSize}
               max={maxPageSize}
+              suggestions={suggestions}
               disabled={disabled}
               adjusted={pageSizeAdjusted}
               onCommit={onPageSizeChange}
