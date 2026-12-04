@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -20,6 +21,8 @@ import re
 import shutil
 import zipfile
 from fastapi import FastAPI, File, Header, HTTPException, Query, UploadFile
+import anyio
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -65,6 +68,27 @@ class SearchTextRedactor(logging.Filter):
         if isinstance(record.msg, str):
             record.msg = _SEARCH_PARAM.sub(r"\1***", record.msg)
         return True
+
+
+class _AuditedStreamingResponse(StreamingResponse):  # type: ignore[misc]
+    """Streaming response that always lets the export close its audit record.
+
+    When the client is gone before the first byte, Starlette cancels the response without starting the body
+    generator (and does not run ``background``), so the generator's own error handling never runs. ``close`` is
+    idempotent: it writes the FAILURE only if no terminal row exists yet.
+    """
+
+    def __init__(self, *args: Any, on_close: Callable[[], None], **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._on_close = on_close
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # Shielded: the request task may be cancelled, and the audit write must still happen.
+            with anyio.CancelScope(shield=True):
+                await run_in_threadpool(self._on_close)
 
 
 def _install_access_log_redaction() -> None:
@@ -720,8 +744,9 @@ def export_current_prediction_publication(
         stamp = datetime.now(timezone(timedelta(hours=-4))).strftime("%Y%m%d-%H%M")  # Bolivia: UTC-4, no DST
         media_type = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                       if export_format == "xlsx" else "text/csv; charset=utf-8")
-        return StreamingResponse(
+        return _AuditedStreamingResponse(
             export.stream(),
+            on_close=export.close,
             media_type=media_type,
             headers={"Content-Disposition": f'attachment; filename="predicciones-{stamp}.{export_format}"',
                      "Cache-Control": "no-store"},

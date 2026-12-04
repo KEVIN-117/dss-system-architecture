@@ -1,6 +1,7 @@
 """CSV export of the published predictions (TBL-103.4): permission, scope, filters, cap, CSV format and audit."""
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import logging
@@ -366,6 +367,54 @@ class XlsxExportServiceTests(unittest.TestCase):
         outcomes = [row["outcome"] for row in self._audit()]
         self.assertEqual(outcomes, ["STARTED", "FAILURE"])
 
+    def test_closing_an_export_that_was_never_sent_records_one_linked_failure(self):
+        for fmt in ("csv", "xlsx"):
+            with self.subTest(fmt=fmt):
+                export = self.service.export("valid-token", "P01", "42", export_format=fmt)
+                export.close()
+                export.close()
+        rows = self._audit()
+        self.assertEqual([row["outcome"] for row in rows].count("FAILURE"), 2)
+        self.assertEqual([row["outcome"] for row in rows].count("SUCCESS"), 0)
+        for failure in (row for row in rows if row["outcome"] == "FAILURE"):
+            started = next(row for row in rows if row["export_id"] == failure["started_export_id"])
+            self.assertEqual(started["outcome"], "STARTED")
+            self.assertEqual(failure["failure_reason"], "ClientDisconnect")
+
+    def test_closing_after_a_completed_send_adds_nothing(self):
+        for fmt in ("csv", "xlsx"):
+            export = self.service.export("valid-token", "P01", "42", export_format=fmt)
+            b"".join(export.stream())
+            export.close()
+        self.assertEqual([row["outcome"] for row in self._audit()].count("SUCCESS"), 2)
+        self.assertEqual([row["outcome"] for row in self._audit()].count("FAILURE"), 0)
+
+    def test_a_close_that_wins_the_race_leaves_the_stream_without_a_second_terminal_row(self):
+        for fmt in ("csv", "xlsx"):
+            with self.subTest(fmt=fmt):
+                export = self.service.export("valid-token", "P01", "42", export_format=fmt)
+                stream = export.stream()
+                next(stream)
+                export.close()
+                b"".join(stream)  # the generator keeps running in the threadpool after the response was cancelled
+        outcomes = [row["outcome"] for row in self._audit()]
+        self.assertEqual((outcomes.count("STARTED"), outcomes.count("FAILURE"), outcomes.count("SUCCESS")), (2, 2, 0))
+
+    def test_a_mid_stream_csv_error_is_replaced_by_a_generic_one_without_its_message(self):
+        export = self.service.export("valid-token", "P01", "42", q="carla")
+        stream = export.stream()
+        next(stream)
+        with patch.object(self.store, "get", side_effect=RuntimeError("bad parameter carla")), \
+                self.assertLogs(publication_module.logger, level="ERROR") as logs, \
+                self.assertRaises(publication_module.ExportStreamError) as error:
+            b"".join(stream)
+        self.assertNotIn("carla", str(error.exception))
+        self.assertIsNone(error.exception.__cause__)
+        self.assertTrue(error.exception.__suppress_context__)
+        self.assertNotIn("carla", "\n".join(logs.output))
+        self.assertIn("RuntimeError", "\n".join(logs.output))
+        self.assertEqual([row["outcome"] for row in self._audit()], ["STARTED", "FAILURE"])
+
     def test_a_completed_send_records_exactly_one_success(self):
         self._xlsx()
         self.assertEqual([row["outcome"] for row in self._audit()], ["STARTED", "SUCCESS"])
@@ -385,14 +434,17 @@ class XlsxExportServiceTests(unittest.TestCase):
             with self.subTest(fmt=fmt), patch.object(self.store, "get", side_effect=leaky), \
                     self.assertLogs(publication_module.logger, level="DEBUG") as logs:
                 try:
-                    export = self.service.export("valid-token", "P01", "42", export_format=fmt, q="a")
+                    export = self.service.export("valid-token", "P01", "42", export_format=fmt, q="carla")
                     b"".join(export.stream())
                 except (InferenceFailure, RuntimeError):
                     pass
-        self.assertNotIn("q=a", " ".join(logs.output))
-        failures = [row for row in self._audit() if row["outcome"] == "FAILURE"]
-        self.assertEqual(len(failures), 2)
-        self.assertEqual({row["failure_reason"] for row in failures}, {"RuntimeError"})
+            self.assertEqual(len(calls), 2)  # the simulated error was raised
+            self.assertNotIn("carla", " ".join(logs.output))
+            failures = [row for row in self._audit() if row["outcome"] == "FAILURE" and row["filters"].startswith(f"format={fmt}")]
+            self.assertEqual(len(failures), 1)
+            self.assertEqual(failures[0]["failure_reason"], "RuntimeError")
+            for row in self._audit():
+                self.assertNotIn("carla", " ".join(str(value) for value in row.values()))
 
 
 EXPORT_COLUMNS_FOR_TESTS = EXPORT_COLUMNS
@@ -542,6 +594,38 @@ class ExportApiTests(unittest.TestCase):
         self.assertEqual(success["row_count"], 5)
         self.assertTrue(success["filters"].startswith("format=xlsx"))
 
+    def _call_asgi(self, fmt: str, asgi_version: str):
+        """Run the app over raw ASGI with a client that is already gone when the response starts."""
+        import asyncio
+
+        async def receive():
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                raise OSError("client gone")
+
+        scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": asgi_version}, "http_version": "1.1",
+                 "method": "GET", "scheme": "http", "path": "/v1/prediction-publications/export",
+                 "raw_path": b"/v1/prediction-publications/export", "root_path": "",
+                 "query_string": f"program_ref=P01&cut_id=42&format={fmt}".encode(),
+                 "headers": [(b"authorization", b"Bearer valid-token")], "client": ("127.0.0.1", 1),
+                 "server": ("testserver", 80), "state": {}}
+        with contextlib.suppress(Exception):  # the disconnect surfaces as an exception
+            asyncio.run(app(scope, receive, send))
+
+    def test_a_disconnect_before_the_first_byte_still_leaves_one_failure(self):
+        for fmt in ("csv", "xlsx"):
+            for asgi_version in ("2.3", "2.4"):
+                with self.subTest(fmt=fmt, asgi=asgi_version):
+                    before = len(self._audit())
+                    self._call_asgi(fmt, asgi_version)
+                    new = self._audit()[before:]
+                    self.assertEqual(sorted(row["outcome"] for row in new), ["FAILURE", "STARTED"])
+                    failure = next(row for row in new if row["outcome"] == "FAILURE")
+                    started = next(row for row in new if row["outcome"] == "STARTED")
+                    self.assertEqual(failure["started_export_id"], started["export_id"])
+
     def test_xlsx_requires_authentication(self):
         self.assertEqual(self.client.get(self.PATH + "&format=xlsx").status_code, 401)
 
@@ -600,11 +684,15 @@ class ExportApiTests(unittest.TestCase):
         for fmt in ("csv", "xlsx"):
             calls.clear()
             with self.subTest(fmt=fmt), patch.object(self.store, "get", side_effect=leaky), \
-                    self.assertLogs(level=logging.DEBUG) as logs:
-                self.client.get(self.PATH + f"&format={fmt}&q=zzq9", headers=self.AUTH)
-            self.assertNotIn("zzq9", " ".join(line for line in logs.output if ":httpx:" not in line))
-        for row in self._audit():
-            self.assertNotIn("zzq9", " ".join(str(value) for value in row.values()))
+                    self.assertLogs(level=logging.DEBUG) as logs, contextlib.suppress(RuntimeError):
+                # the test client re-raises an interrupted stream
+                self.client.get(self.PATH + f"&format={fmt}&q=carla", headers=self.AUTH)
+            self.assertEqual(len(calls), 2)  # the simulated error was raised
+            self.assertNotIn("carla", " ".join(line for line in logs.output if ":httpx:" not in line))
+            failures = [row for row in self._audit() if row["outcome"] == "FAILURE" and row["filters"].startswith(f"format={fmt}")]
+            self.assertEqual(len(failures), 1)
+            for row in self._audit():
+                self.assertNotIn("carla", " ".join(str(value) for value in row.values()))
 
     def test_the_failure_logs_keep_the_frames_but_not_the_message(self):
         real = self.store.get
@@ -632,15 +720,18 @@ class ExportApiTests(unittest.TestCase):
     def test_the_search_text_is_neither_audited_nor_logged(self):
         for fmt in ("csv", "xlsx"):
             with self.subTest(fmt=fmt), self.assertLogs(level=logging.DEBUG) as logs:
-                response = self.client.get(self.PATH + f"&format={fmt}&q=ana", headers=self.AUTH)
+                response = self.client.get(self.PATH + f"&format={fmt}&q=carla", headers=self.AUTH)
             self.assertEqual(response.status_code, 200)
+            body = response.content.decode("utf-8-sig") if fmt == "csv" else str(_sheet_rows(response.content))
+            self.assertIn("carla", body)  # the search matched a row, so the filter was applied
             # The test client's own request log (httpx) is not the service's.
-            self.assertNotIn("zzq9", " ".join(line for line in logs.output if ":httpx:" not in line))
-        audit = self._audit()
-        self.assertTrue(audit)
-        for row in audit:
-            self.assertNotIn("zzq9", " ".join(str(value) for value in row.values()))
-            self.assertIn("search=yes", row["filters"])
+            self.assertNotIn("carla", " ".join(line for line in logs.output if ":httpx:" not in line))
+            self.assertTrue([line for line in logs.output if ":httpx:" not in line])
+            rows = [row for row in self._audit() if row["filters"].startswith(f"format={fmt}")]
+            self.assertEqual(len(rows), 2)
+            for row in rows:
+                self.assertNotIn("carla", " ".join(str(value) for value in row.values()))
+                self.assertIn("search=yes", row["filters"])
 
 
 if __name__ == "__main__":

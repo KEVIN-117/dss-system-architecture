@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import traceback
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -51,6 +52,12 @@ class PublicationExport:
 
     total: int
     stream: Callable[[], Iterator[bytes]]
+    #: Idempotent. Records the FAILURE of an export that was never (fully) sent if no terminal row exists yet.
+    close: Callable[[], None] = lambda: None
+
+
+class ExportStreamError(RuntimeError):
+    """A streamed export was interrupted; the cause is only in the audit and the logs (it could echo the search)."""
 
 
 class PopulationPublicationService:
@@ -235,47 +242,65 @@ class PopulationPublicationService:
                 yield from rows
                 offset += len(rows)
 
-        def fail(exc: BaseException, written: int) -> None:
-            # Completing the record never hides the export's own outcome; the STARTED row stays as evidence.
-            audit("FAILURE", written, type(exc).__name__, started_id=started_id)
+        # Exactly one terminal row per STARTED: the generator (threadpool) and ``close`` (event loop) race for it.
+        terminal = threading.Lock()
+        progress = {"written": 0, "done": False}
+
+        def finish(outcome: str, reason: str | None = None) -> None:
+            with terminal:
+                if progress["done"]:
+                    return
+                progress["done"] = True
+                # Completing the record never hides the export's own outcome; the STARTED row stays as evidence.
+                audit(outcome, progress["written"], reason, started_id=started_id)
+
+        def close() -> None:
+            finish("FAILURE", "ClientDisconnect")
+
+        def log_failure(what: str, exc: Exception) -> None:
+            # Class and frames only: the message of a database error can echo the query parameters.
+            logger.error("Prediction export %s failed error=%s frames:\n%s", what, type(exc).__name__,
+                         "".join(traceback.format_tb(exc.__traceback__)))
 
         if export_format == "xlsx":
             try:
                 rows = list(result_rows())
                 content = build_xlsx(EXPORT_COLUMNS, rows)
             except Exception as exc:  # noqa: BLE001  (any read or build error is a 503 with its FAILURE row)
-                logger.error("Prediction export generation failed error=%s frames:\n%s", type(exc).__name__,
-                             "".join(traceback.format_tb(exc.__traceback__)))
-                fail(exc, 0)
+                log_failure("generation", exc)
+                finish("FAILURE", type(exc).__name__)
                 raise InferenceFailure("EXPORT_GENERATION_FAILED", 503,
                                        "No se pudo generar el archivo de la exportación; inténtalo más tarde.") from None
 
             def stream_xlsx() -> Iterator[bytes]:
-                sent = 0
                 try:
                     for start in range(0, len(content), XLSX_CHUNK_SIZE):
                         yield content[start:start + XLSX_CHUNK_SIZE]
-                    sent = len(rows)
                 except BaseException as exc:  # includes GeneratorExit when the client disconnects
-                    fail(exc, 0)
+                    finish("FAILURE", type(exc).__name__)
                     raise
-                audit("SUCCESS", sent, started_id=started_id)
+                progress["written"] = len(rows)
+                finish("SUCCESS")
 
-            return PublicationExport(total=total, stream=stream_xlsx)
+            return PublicationExport(total=total, stream=stream_xlsx, close=close)
 
         def stream() -> Iterator[bytes]:
-            written = 0
             try:
                 yield (BOM + csv_line(header for header, _ in EXPORT_COLUMNS)).encode("utf-8")
                 for row in result_rows():
                     yield csv_line(row.get(field) for _, field in EXPORT_COLUMNS).encode("utf-8")
-                    written += 1
-            except BaseException as exc:  # includes GeneratorExit when the client disconnects
-                fail(exc, written)
+                    progress["written"] += 1
+            except Exception as exc:  # noqa: BLE001
+                # The download must break, but uvicorn prints the exception: replace it with one without a message.
+                log_failure("stream", exc)
+                finish("FAILURE", type(exc).__name__)
+                raise ExportStreamError("La exportación se interrumpió.") from None
+            except BaseException as exc:  # GeneratorExit when the client disconnects, or a cancellation
+                finish("FAILURE", type(exc).__name__)
                 raise
-            audit("SUCCESS", written, started_id=started_id)
+            finish("SUCCESS")
 
-        return PublicationExport(total=total, stream=stream)
+        return PublicationExport(total=total, stream=stream, close=close)
 
     def get_batch(self, access_token: str, batch_id: str, limit: int = 100, offset: int = 0,
                   sort: Sequence[tuple[str, str]] | None = None, q: str | None = None,
