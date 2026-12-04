@@ -120,7 +120,9 @@ vi.mock('@dss-monorepo/design-system', async (importOriginal) => {
     <span aria-current="page">{children}</span>
   ),
   BreadcrumbSeparator: () => <li aria-hidden="true">›</li>,
-  DrillthroughResultModal: () => null,
+  DrillthroughResultModal: ({ canExport }: { canExport?: boolean }) => (
+    <div>{`detalle-exporta-${String(canExport)}`}</div>
+  ),
   FilterModal: () => null,
   MDXModal: () => null,
   OrderModal: () => null,
@@ -285,7 +287,7 @@ async function applyPreset(id: string) {
 
 describe('OlapQueryWorkspace', () => {
   beforeEach(() => {
-    mocks.permissions = new Set();
+    mocks.permissions = new Set(['reports:export']);
     mocks.getLevelMembers.mockReset();
     mocks.timeMembers.mockReset();
     mocks.timeMembers.mockResolvedValue([]);
@@ -592,6 +594,32 @@ describe('OlapQueryWorkspace', () => {
           expressions: ['5', '[Measures].[Tasa de reprobación]'],
         },
       ]);
+    });
+  });
+
+  describe('export permission (EXP-005)', () => {
+    it('C4: hides the CSV button of the analysis and the cell detail export without reports:export', async () => {
+      mocks.permissions = new Set(['analytics:read']);
+      await openWorkspace();
+      await applyPreset('evolucion-tasa-reprobacion');
+      expect(await screen.findByTestId('result-rows')).toBeTruthy();
+      expect(screen.queryByTitle('Exportar a CSV')).toBeNull();
+      expect(screen.getByText('detalle-exporta-false')).toBeTruthy();
+    });
+
+    it('C5: shows both with reports:export', async () => {
+      await openWorkspace();
+      await applyPreset('evolucion-tasa-reprobacion');
+      expect(await screen.findByTitle('Exportar a CSV')).toBeTruthy();
+      expect(screen.getByText('detalle-exporta-true')).toBeTruthy();
+    });
+
+    it('does not grant the export to olap:admin alone', async () => {
+      mocks.permissions = new Set(['olap:admin']);
+      await openWorkspace();
+      await applyPreset('evolucion-tasa-reprobacion');
+      expect(await screen.findByTestId('result-rows')).toBeTruthy();
+      expect(screen.queryByTitle('Exportar a CSV')).toBeNull();
     });
   });
 

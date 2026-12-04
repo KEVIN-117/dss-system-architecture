@@ -33,14 +33,32 @@ const RESULT: DrillthroughResult = {
   runtimeMs: 12,
 };
 
-function open(result: DrillthroughResult | null = RESULT) {
-  return render(<DrillthroughResultModal open result={result} onClose={() => undefined} />);
+function open(result: DrillthroughResult | null = RESULT, canExport?: boolean) {
+  return render(<DrillthroughResultModal open result={result} onClose={() => undefined} canExport={canExport} />);
 }
 
 const bodyRows = () => within(document.querySelector('tbody') as HTMLElement).getAllByRole('row');
 const firstColumn = () => bodyRows().map((row) => within(row).getAllByRole('cell')[0].textContent);
 
 describe('DrillthroughResultModal', () => {
+  it('offers the CSV export by default (C6)', () => {
+    open();
+    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeTruthy();
+  });
+
+  it('offers it when canExport is true (C5)', () => {
+    open(RESULT, true);
+    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeTruthy();
+  });
+
+  it('hides the CSV export when canExport is false and keeps the table (C4)', () => {
+    open(RESULT, false);
+    expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+    expect(screen.getByRole('table', { name: 'Resultados de detalle de celda' })).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: /Buscar en/ })).toBeTruthy();
+    expect(bodyRows()).toHaveLength(3);
+  });
+
   it('shows the rows in a table named by the column captions and keeps the row count', () => {
     open();
     expect(screen.getByRole('table', { name: 'Resultados de detalle de celda' })).toBeTruthy();

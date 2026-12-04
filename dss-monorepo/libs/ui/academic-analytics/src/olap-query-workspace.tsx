@@ -97,6 +97,7 @@ import {
   type TimeSelection,
 } from './olap-query-model';
 import { EMPTY_TIME_BAR, OlapTimeBar, type TimeBarValue } from './olap-time-bar';
+import { useCanExportReports } from './use-can-export-reports';
 import {
   DEFAULT_MIN_INSCRIPCIONES,
   applyMinFilter,
@@ -125,6 +126,7 @@ export function OlapQueryWorkspace({ embedded = false, role, renderExplorer, onO
   const Container = embedded ? 'section' : 'main';
   const { user, hasPermission } = useAuth();
   const isOlapAdmin = hasPermission('olap:admin');
+  const canExport = useCanExportReports();
   const [connections, setConnections] = useState<SaikuConnection[]>([]);
   const [metadata, setMetadata] = useState<{
     dimensions: SaikuDimension[];
@@ -1342,17 +1344,19 @@ export function OlapQueryWorkspace({ embedded = false, role, renderExplorer, onO
                       </Select>
                     )}
 
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleExportCsv}
-                      className="h-8 gap-1.5 text-xs"
-                      title="Exportar a CSV"
-                    >
-                      <Download className="size-3.5" aria-hidden="true" />
-                      <span>CSV</span>
-                    </Button>
+                    {canExport && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleExportCsv}
+                        className="h-8 gap-1.5 text-xs"
+                        title="Exportar a CSV"
+                      >
+                        <Download className="size-3.5" aria-hidden="true" />
+                        <span>CSV</span>
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1457,6 +1461,7 @@ export function OlapQueryWorkspace({ embedded = false, role, renderExplorer, onO
         loadingLabel={
           drillLoading ? 'Consultando registros transaccionales…' : undefined
         }
+        canExport={canExport}
       />
 
       {/* MDX Query View Modal */}

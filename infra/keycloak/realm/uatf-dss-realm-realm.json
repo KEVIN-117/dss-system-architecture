@@ -62,6 +62,7 @@
               "pipelines:read",
               "prediction:forecast:read",
               "prediction:export",
+              "reports:export",
               "portal:decano"
             ]
           }
@@ -86,6 +87,7 @@
               "connectors:read",
               "prediction:forecast:read",
               "prediction:export",
+              "reports:export",
               "portal:rector"
             ]
           }
@@ -171,6 +173,7 @@
               "analytics:career",
               "prediction:forecast:read",
               "prediction:export",
+              "reports:export",
               "portal:director"
             ]
           }
@@ -811,6 +814,15 @@
           "id": "2d5ea297-7186-5794-bf62-12954890925e",
           "name": "prediction:export",
           "description": "Exportar a CSV los resultados de predicción publicados dentro del alcance académico.",
+          "composite": false,
+          "clientRole": true,
+          "containerId": "275d6e53-757f-51dc-a989-2acdb0272bdb",
+          "attributes": {}
+        },
+        {
+          "id": "847d22dd-beb5-4689-9041-59b992f3c704",
+          "name": "reports:export",
+          "description": "Exportar a CSV o Excel los reportes académicos y los resultados del análisis OLAP.",
           "composite": false,
           "clientRole": true,
           "containerId": "275d6e53-757f-51dc-a989-2acdb0272bdb",

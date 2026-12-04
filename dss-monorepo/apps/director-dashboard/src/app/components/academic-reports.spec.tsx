@@ -2,6 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcademicReports } from '@dss-monorepo/academic-analytics';
 
+const mocks = vi.hoisted(() => ({ permissions: new Set<string>() }));
+vi.mock('@dss-monorepo/auth', () => ({
+  useAuth: () => ({ user: { username: 'director' }, hasPermission: (p: string) => mocks.permissions.has(p) }),
+}));
 vi.mock('@dss-monorepo/charts', () => ({ AcademicBarChart: () => null, TrendLineChart: () => null }));
 const names = ['Inscripciones en materias', 'Inscripciones con resultado', 'Materias aprobadas', 'Materias reprobadas', 'Inscripciones repetidas', 'Inscripciones abandonadas', 'Nota promedio'];
 const schema = { measures: Object.fromEntries(names.map((name) => [name, { name }])), dimensions: {
@@ -13,6 +17,7 @@ let kind = 'career';
 /** Adds a row whose measures the BFF masked (k-anonymity delivers them as null). */
 let withMasked = false;
 beforeEach(() => {
+  mocks.permissions = new Set(['reports:export']);
   requests = []; kind = 'career'; withMasked = false; vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://localhost:3006');
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)); requests.push(body);
@@ -79,6 +84,19 @@ describe('academic reports', () => {
     expect(lines).toContain('2022,Minas,—,—,—,—,—,—');
     expect(lines).toContain('2024,Agronomía,45,—,—,—,—,—');
     click.mockRestore();
+  });
+  it('shows the export buttons only with reports:export (C3, C5)', async () => {
+    render(<AcademicReports section="performance" scope="career" />);
+    await screen.findByText('Agronomía');
+    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Exportar Excel' })).toBeTruthy();
+    cleanup();
+    mocks.permissions = new Set(['analytics:read']);
+    render(<AcademicReports section="performance" scope="career" />);
+    await screen.findByText('Agronomía');
+    expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
+    expect(screen.getByRole('searchbox')).toBeTruthy();
   });
   it('fails closed when the session scope differs', async () => {
     kind = 'global'; render(<AcademicReports section="performance" scope="career" />);

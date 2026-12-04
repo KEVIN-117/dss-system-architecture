@@ -304,6 +304,39 @@ describe('OLAP BFF proxy route', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  describe('Saiku exports (EXP-005)', () => {
+    const EXPORT_PATH = ['rest', 'saiku', 'api', 'query', 'Q1', 'export', 'csv'];
+    const exportRequest = (method: 'GET' | 'POST') =>
+      new Request(`http://bff/api/olap/${EXPORT_PATH.join('/')}`, { method });
+    const context = { params: Promise.resolve({ path: EXPORT_PATH }) };
+
+    it('answers 401 without a session and never proxies', async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      authenticateRequest.mockResolvedValue({
+        authenticated: false,
+        response: NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
+      });
+
+      expect((await GET(exportRequest('GET'), context)).status).toBe(401);
+      expect((await POST(exportRequest('POST'), context)).status).toBe(401);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 403 to analytics:read without olap:admin, and never proxies', async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      authenticateRequest.mockResolvedValue({
+        ...authentication,
+        value: { ...authentication.value, permissions: ['analytics:read', 'reports:export'] },
+      });
+
+      expect((await GET(exportRequest('GET'), context)).status).toBe(403);
+      expect((await POST(exportRequest('POST'), context)).status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
   it('rejects the retired OLAP_ADMIN client role (IAM-019)', async () => {
     const legacyAdmin = {
       authenticated: true as const,
