@@ -1,6 +1,17 @@
 import { vi } from 'vitest';
 import type { ColumnDef } from '@tanstack/react-table';
 import { HighlightText } from './highlight';
+import type { DataTableClientProps, DataTableExportCsv, DataTableServerXlsxExport } from './types';
+
+/**
+ * Props for the `setup` helpers of the specs. They deliberately accept combinations the compiler rejects in
+ * `DataTable` (`true` in server mode, the handler object in client mode) to check that the button stays hidden.
+ */
+export type LooseDataTableProps<T> = Partial<Omit<DataTableClientProps<T>, 'mode' | 'exportCsv' | 'exportXlsx'>> & {
+  mode?: 'client' | 'server';
+  exportCsv?: DataTableExportCsv;
+  exportXlsx?: boolean | DataTableServerXlsxExport;
+};
 
 export interface AuditRow {
   id: string;

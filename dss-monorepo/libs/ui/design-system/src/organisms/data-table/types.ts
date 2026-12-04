@@ -78,14 +78,13 @@ export interface DataTableQuickFilter {
   options: { value: string; label: string; count?: number }[];
 }
 
-export interface DataTableProps<T> {
+interface DataTableBaseProps<T> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   columns: ColumnDef<T, any>[];
   data: T[];
   getRowId: (row: T) => string;
   /** Required accessible name (rendered as an sr-only `<caption>`). */
   caption: string;
-  mode?: 'client' | 'server';
   /** Controlled keys; keys left out stay uncontrolled. */
   state?: Partial<DataTableState>;
   defaultState?: Partial<DataTableState>;
@@ -112,26 +111,6 @@ export interface DataTableProps<T> {
   pageSizeAdjusted?: 'min' | 'max' | null;
   /** Default true. */
   showColumnFilters?: boolean;
-  /**
-   * Client mode downloads the filtered + sorted rows of the visible columns.
-   * Server mode calls `onServerExport` (the button is hidden without it).
-   */
-  exportCsv?:
-    | false
-    | {
-        filename: string;
-        /** May return a promise: the button shows a spinner and `aria-busy` while it is pending. */
-        onServerExport?: (state: DataTableState) => void | Promise<unknown>;
-      };
-  /**
-   * An "Exportar Excel" button next to the CSV one. Valid combinations:
-   * - Client mode, `true`: builds the file in the browser with the rows and columns of the CSV export and the name
-   *   of `exportCsv.filename` (with `.xlsx`). Hidden without `exportCsv`. The library loads on the first click.
-   * - Server mode, `{ onServerExport }`: same contract as `exportCsv.onServerExport`; the file is never built in the
-   *   browser.
-   * Any other combination (`true` in server mode, the object in client mode) hides the button.
-   */
-  exportXlsx?: boolean | { onServerExport: (state: DataTableState) => void | Promise<unknown> };
   emptyMessage?: string;
   toolbarActions?: React.ReactNode;
   className?: string;
@@ -144,3 +123,52 @@ export interface DataTableProps<T> {
   /** Hides the pagination bar when everything fits in one page. */
   hidePaginationWhenSinglePage?: boolean;
 }
+
+/** Value of `exportCsv`: `false` turns the export off, the object configures it. */
+export type DataTableExportCsv =
+  | false
+  | {
+      filename: string;
+      /** Server mode only. May return a promise: the button shows a spinner and `aria-busy` while it is pending. */
+      onServerExport?: (state: DataTableState) => void | Promise<unknown>;
+    };
+
+/** Server-side Excel export: same contract as `exportCsv.onServerExport`. */
+export interface DataTableServerXlsxExport {
+  onServerExport: (state: DataTableState) => void | Promise<unknown>;
+}
+
+/** Client mode (`mode` omitted or `'client'`). `exportXlsx` as `true` requires `exportCsv`. */
+export type DataTableClientProps<T> = DataTableBaseProps<T> & {
+  mode?: 'client';
+} & (
+    | {
+        /** Downloads the filtered and sorted rows of the visible columns. */
+        exportCsv?: DataTableExportCsv;
+        /** No Excel button. */
+        exportXlsx?: false;
+      }
+    | {
+        /** Downloads the filtered and sorted rows of the visible columns. */
+        exportCsv: DataTableExportCsv;
+        /**
+         * `true` builds the file in the browser with the same rows and columns as the CSV and the name of
+         * `exportCsv.filename`. If `exportCsv` is `false`, the button is hidden. The Excel library loads on the
+         * first click.
+         */
+        exportXlsx: boolean;
+      }
+  );
+
+/** Server mode: the table asks the server for each page and for the exports. */
+export type DataTableServerProps<T> = DataTableBaseProps<T> & {
+  mode: 'server';
+  /** Calls `exportCsv.onServerExport`. Without it the button is hidden. */
+  exportCsv?: DataTableExportCsv;
+  /**
+   * Calls its own `onServerExport`. The file is never built in the browser. The Excel library is not loaded.
+   */
+  exportXlsx?: false | DataTableServerXlsxExport;
+};
+
+export type DataTableProps<T> = DataTableClientProps<T> | DataTableServerProps<T>;
