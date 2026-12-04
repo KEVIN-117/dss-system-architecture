@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.29.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.28.0...admin-portal-v1.29.0) (2026-12-04)
+
+
+### Features
+
+* **design-system:** atajos y memoria del tamaño de página (TBL-108) ([#636](https://github.com/KEVIN-117/dss-system-architecture/issues/636)) ([d599dac](https://github.com/KEVIN-117/dss-system-architecture/commit/d599dac3f617378896ebf0af6b7c3b7856d6530d))
+
 ## [1.28.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.27.0...admin-portal-v1.28.0) (2026-12-03)
 
 
