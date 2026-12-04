@@ -7,7 +7,7 @@ import { Button } from '../../atoms/button';
 import { DataTable } from './data-table';
 import { HighlightText } from './highlight';
 import { normalizeText } from './filters';
-import type { DataTableDateRange, DataTableState } from './types';
+import type { DataTableClientProps, DataTableDateRange, DataTableState } from './types';
 
 /* -------------------------------------------------------------------------- */
 /* Sample data: 137 audit entries from a seeded generator (always the same).  */
@@ -255,7 +255,7 @@ function ServerDemo() {
   );
 }
 
-const meta: Meta<typeof DataTable<AuditEntry>> = {
+const meta: Meta<DataTableClientProps<AuditEntry>> = {
   title: 'Organisms/DataTable',
   component: DataTable<AuditEntry>,
   parameters: { layout: 'padded' },

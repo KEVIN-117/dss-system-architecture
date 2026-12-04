@@ -18,6 +18,7 @@
     "./portal": "./src/portal.ts",
     "./motion": "./src/motion/index.ts",
     "./page": "./src/page.ts",
+    "./xlsx-test-utils": "./src/organisms/data-table/xlsx-test-utils.ts",
     "./theme": "./src/theme/index.ts"
   },
   "nx": {

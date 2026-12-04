@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readXlsx } from './xlsx-test-utils';
+import { readXlsx } from '@dss-monorepo/design-system/xlsx-test-utils';
 import {
   ReportTable,
   numberColumn,

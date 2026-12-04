@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataTable } from './data-table';
 import type { DataTableProps, DataTableState } from './types';
-import { COLUMNS, OUTCOMES, ROWS, stubBrowserApis, type AuditRow } from './test-utils';
+import { COLUMNS, OUTCOMES, ROWS, stubBrowserApis, type AuditRow, type LooseDataTableProps } from './test-utils';
 
 beforeEach(() => {
   stubBrowserApis();
@@ -13,16 +13,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(props: Partial<DataTableProps<AuditRow>> = {}) {
-  return render(
-    <DataTable<AuditRow>
-      caption="Registros de auditoría"
-      columns={COLUMNS}
-      data={ROWS}
-      getRowId={(r) => r.id}
-      {...props}
-    />,
-  );
+function setup(props: LooseDataTableProps<AuditRow> = {}) {
+  const tableProps = {
+    caption: 'Registros de auditoría',
+    columns: COLUMNS,
+    data: ROWS,
+    getRowId: (r: AuditRow) => r.id,
+    ...props,
+  } as DataTableProps<AuditRow>;
+  return render(<DataTable<AuditRow> {...tableProps} />);
 }
 
 const bodyRows = () => within(document.querySelector('tbody') as HTMLElement).getAllByRole('row');

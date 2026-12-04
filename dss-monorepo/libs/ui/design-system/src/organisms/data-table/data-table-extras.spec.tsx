@@ -3,7 +3,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataTable } from './data-table';
 import type { DataTableProps, DataTableState } from './types';
-import { COLUMNS, ROWS, stubBrowserApis, type AuditRow } from './test-utils';
+import { COLUMNS, ROWS, stubBrowserApis, type AuditRow, type LooseDataTableProps } from './test-utils';
 import { readXlsx } from './xlsx-test-utils';
 
 const library = vi.hoisted(() => ({ failWrite: false }));
@@ -28,16 +28,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(props: Partial<DataTableProps<AuditRow>> = {}) {
-  return render(
-    <DataTable<AuditRow>
-      caption="Registros de auditoría"
-      columns={COLUMNS}
-      data={ROWS}
-      getRowId={(r) => r.id}
-      {...props}
-    />,
-  );
+function setup(props: LooseDataTableProps<AuditRow> = {}) {
+  const tableProps = {
+    caption: 'Registros de auditoría',
+    columns: COLUMNS,
+    data: ROWS,
+    getRowId: (r: AuditRow) => r.id,
+    ...props,
+  } as DataTableProps<AuditRow>;
+  return render(<DataTable<AuditRow> {...tableProps} />);
 }
 
 interface Period {
@@ -56,16 +55,15 @@ const PERIOD_COLUMNS: ColumnDef<Period>[] = [
   { id: 'year', accessorKey: 'year', meta: { label: 'Gestión', filter: { type: 'number' } } },
   { id: 'total', accessorKey: 'total', meta: { label: 'Total', searchable: false } },
 ];
-function setupPeriods(props: Partial<DataTableProps<Period>> = {}) {
-  return render(
-    <DataTable<Period>
-      caption="Periodos"
-      columns={PERIOD_COLUMNS}
-      data={PERIODS}
-      getRowId={(r) => r.id}
-      {...props}
-    />,
-  );
+function setupPeriods(props: LooseDataTableProps<Period> = {}) {
+  const tableProps = {
+    caption: 'Periodos',
+    columns: PERIOD_COLUMNS,
+    data: PERIODS,
+    getRowId: (r: Period) => r.id,
+    ...props,
+  } as DataTableProps<Period>;
+  return render(<DataTable<Period> {...tableProps} />);
 }
 
 const bodyRows = () => within(document.querySelector('tbody') as HTMLElement).getAllByRole('row');

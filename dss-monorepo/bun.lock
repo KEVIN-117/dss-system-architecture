@@ -374,9 +374,6 @@
         "@dss-monorepo/olap-models": "workspace:*",
         "lucide-react": "^1.43.0",
       },
-      "devDependencies": {
-        "fflate": "^0.8.3",
-      },
       "peerDependencies": {
         "react": "^19.0.0",
         "react-dom": "^19.0.0",
