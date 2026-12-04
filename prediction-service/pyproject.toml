@@ -43,19 +43,19 @@ line-length = 120
 force-exclude = true
 extend-exclude = [".agents", ".claude", "*.md"]
 
-# Excepciones heredadas de ruff (lint): solo deben reducirse. Quien corrige un archivo borra su entrada.
+# Excepciones heredadas de ruff (lint): solo deben reducirse. Quien corrige un archivo borra su entrada. Los de la raíz llevan ./ para no coincidir con archivos del mismo nombre en subcarpetas.
 [tool.ruff.lint.per-file-ignores]
-"config.py" = ["UP037"]
-"csv_export.py" = ["UP035"]
-"dataset_contract.py" = ["FURB162", "I001", "SIM102", "UP035"]
+"./config.py" = ["UP037"]
+"./csv_export.py" = ["UP035"]
+"./dataset_contract.py" = ["FURB162", "I001", "SIM102", "UP035"]
 "evaluation/comparison.py" = ["I001", "TRY004", "UP017"]
 "evaluation/metrics.py" = ["RUF046"]
-"feature_contract.py" = ["UP035"]
+"./feature_contract.py" = ["UP035"]
 "forecasting/series_extract.py" = ["UP035"]
 "forecasting/service.py" = ["UP017", "UP035"]
-"inference.py" = ["UP017", "UP035"]
-"inference_adapters.py" = ["F401", "I001", "UP017", "UP035"]
-"main.py" = ["B008", "BLE001", "I001", "RUF100", "UP017", "UP037"]
+"./inference.py" = ["UP017", "UP035"]
+"./inference_adapters.py" = ["F401", "I001", "UP017", "UP035"]
+"./main.py" = ["B008", "BLE001", "I001", "RUF100", "UP017", "UP037"]
 "preparation/balancer.py" = ["I001"]
 "preparation/pipeline.py" = ["I001", "UP035"]
 "preparation/profiling.py" = ["UP017", "UP035"]
@@ -99,22 +99,22 @@ extend-exclude = [".agents", ".claude", "*.md"]
 "training/tasks.py" = ["BLE001", "I001", "TRY401", "UP017"]
 "training/trainer.py" = ["F401", "I001", "TRY004", "UP017"]
 
-# Archivos heredados sin formatear: solo deben reducirse. Quien formatea un archivo borra su entrada.
+# Archivos heredados sin formatear: solo deben reducirse. Quien formatea un archivo borra su entrada. Los de la raíz llevan ./ para no coincidir con archivos del mismo nombre en subcarpetas.
 [tool.ruff.format]
 exclude = [
-    "access_policy.py",
-    "csv_export.py",
-    "dataset_contract.py",
+    "./access_policy.py",
+    "./csv_export.py",
+    "./dataset_contract.py",
     "evaluation/comparison.py",
     "evaluation/metrics.py",
-    "feature_contract.py",
+    "./feature_contract.py",
     "forecasting/backtest.py",
     "forecasting/models.py",
     "forecasting/series_extract.py",
     "forecasting/service.py",
-    "inference.py",
-    "inference_adapters.py",
-    "main.py",
+    "./inference.py",
+    "./inference_adapters.py",
+    "./main.py",
     "preparation/balancer.py",
     "preparation/partitioner.py",
     "preparation/pipeline.py",
