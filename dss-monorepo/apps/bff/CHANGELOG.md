@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.26.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.25.0...bff-v1.26.0) (2026-12-04)
+
+
+### Features
+
+* **academic-analytics:** exportar los reportes académicos a Excel (EXP-004) ([#650](https://github.com/KEVIN-117/dss-system-architecture/issues/650)) ([577ea3a](https://github.com/KEVIN-117/dss-system-architecture/commit/577ea3ae931c1dc6b8996141dd34af9f1b5be078))
+
 ## [1.25.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.24.0...bff-v1.25.0) (2026-12-04)
 
 
