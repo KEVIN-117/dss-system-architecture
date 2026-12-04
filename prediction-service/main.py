@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 import os
+import traceback
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from io import BytesIO
@@ -47,6 +48,31 @@ from inference_adapters import (
 
 logger = logging.getLogger(__name__)
 
+_SEARCH_PARAM = re.compile(r"([?&](?:q|%71)=)[^&\s]*")
+
+
+class SearchTextRedactor(logging.Filter):
+    """Masks the value of the ``q`` search parameter (also written ``%71``) in uvicorn's access log lines.
+
+    ``q`` searches by student code, so it must not reach the logs. uvicorn logs ``%s - "%s %s HTTP/%s" %d`` with the
+    path and query string in the arguments; every string argument is masked and the rest of the line is kept.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(_SEARCH_PARAM.sub(r"\1***", arg) if isinstance(arg, str) else arg
+                                for arg in record.args)
+        if isinstance(record.msg, str):
+            record.msg = _SEARCH_PARAM.sub(r"\1***", record.msg)
+        return True
+
+
+def _install_access_log_redaction() -> None:
+    """Idempotent: uvicorn applies its logging config before the app starts, so this runs from the lifespan."""
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(existing, SearchTextRedactor) for existing in access.filters):
+        access.addFilter(SearchTextRedactor())
+
 
 @lru_cache(maxsize=8)
 def _model_registry(artifacts_dir: str) -> ModelRegistry:
@@ -70,6 +96,7 @@ async def _outbox_recovery_loop() -> None:
 async def lifespan(_: FastAPI):
     # Validar configuración de entorno de forma Fail-Fast en startup
     settings.validate_runtime()
+    _install_access_log_redaction()
     task = asyncio.create_task(_outbox_recovery_loop())
     try:
         yield
@@ -640,17 +667,21 @@ def get_current_prediction_publication(
 
 @app.get(
     "/v1/prediction-publications/export",
-    summary="Exportar a CSV los resultados de la publicación vigente",
+    summary="Exportar a CSV o XLSX los resultados de la publicación vigente",
     description=(
         "Mismos parámetros, autorización académica, filtros y orden que la consulta de la publicación vigente, "
-        "sin paginación: devuelve en CSV (UTF-8 con BOM) por streaming todas las filas coincidentes. Requiere el "
+        "sin paginación: devuelve en CSV (UTF-8 con BOM, por defecto) o en XLSX (format=xlsx) todas las filas "
+        "coincidentes. Requiere el "
         "permiso prediction:export además del alcance académico del programa. Si superan el máximo "
         "(PREDICTION_EXPORT_MAX_ROWS, 10000 por defecto) responde 422 sin enviar datos. Cada intento queda en "
         "ml_workspace.prediction_export_audit; el registro inicial (STARTED) se escribe antes de enviar el primer "
-        "byte y, si no se puede escribir, responde 503 (EXPORT_AUDIT_UNAVAILABLE) sin enviar datos."
+        "byte y, si no se puede escribir, responde 503 (EXPORT_AUDIT_UNAVAILABLE) sin enviar datos. El XLSX se genera "
+        "completo antes de responder; si falla, responde 503 (EXPORT_GENERATION_FAILED). La auditoría indica el "
+        "formato y si hubo búsqueda, pero no guarda el texto buscado."
     ),
     responses={
-        200: {"content": {"text/csv": {}}, "description": "Archivo CSV."},
+        200: {"content": {"text/csv": {}, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}},
+              "description": "Archivo CSV o XLSX, según format."},
         400: COMMON_ERROR_RESPONSES[400],
         401: COMMON_ERROR_RESPONSES[401],
         403: COMMON_ERROR_RESPONSES[403],
@@ -666,17 +697,18 @@ def export_current_prediction_publication(
     q: str | None = Query(default=None, max_length=64, description=RESULT_SEARCH_DESCRIPTION),
     predicted_class: list[str] = Query(default=[], description=RESULT_CLASS_DESCRIPTION),
     result_program_ref: list[str] = Query(default=[], description=RESULT_PROGRAM_DESCRIPTION),
+    export_format: Literal["csv", "xlsx"] = Query(default="csv", alias="format", description="csv (por defecto) o xlsx."),
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> Any:
-    """CSV of the current publication's rows; the size check and the authorization run before streaming."""
+    """CSV or XLSX of the current publication's rows; the size check and the authorization run before sending."""
     request_id = x_request_id or str(uuid4())
     if not authorization or not authorization.startswith("Bearer "):
         return _make_problem(401, "Unauthorized", "INVALID_TOKEN", request_id)
     try:
         parsed_sort = parse_result_sort(sort)
         filters = "; ".join(part for part in (
-            f"q={q}" if q else "",
+            "search=yes" if q and q.strip() else "",
             f"predicted_class={','.join(predicted_class)}" if predicted_class else "",
             f"result_program_ref={','.join(result_program_ref)}" if result_program_ref else "",
             f"sort={'|'.join(sort)}" if sort else "",
@@ -684,12 +716,14 @@ def export_current_prediction_publication(
         export = _publication_service().export(
             authorization[7:].strip(), program_ref, cut_id, event_type,
             sort=parsed_sort, q=q, predicted_classes=predicted_class, program_refs=result_program_ref,
-            filters=filters)
+            filters=filters, export_format=export_format)
         stamp = datetime.now(timezone(timedelta(hours=-4))).strftime("%Y%m%d-%H%M")  # Bolivia: UTC-4, no DST
+        media_type = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      if export_format == "xlsx" else "text/csv; charset=utf-8")
         return StreamingResponse(
             export.stream(),
-            media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="predicciones-{stamp}.csv"',
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="predicciones-{stamp}.{export_format}"',
                      "Cache-Control": "no-store"},
         )
     except ExportTooLarge as exc:
@@ -698,8 +732,10 @@ def export_current_prediction_publication(
         return _make_problem(422, "Invalid results query", "INVALID_RESULTS_QUERY", request_id, detail=str(exc))
     except InferenceFailure as exc:
         return _publication_error(exc, request_id)
-    except Exception:
-        logger.exception("Prediction publication export failed request_id=%s", request_id)
+    except Exception as exc:  # noqa: BLE001
+        # Class only: a database error can echo the query parameters, which include the search text.
+        logger.error("Prediction publication export failed request_id=%s error=%s frames:\n%s", request_id,
+                     type(exc).__name__, "".join(traceback.format_tb(exc.__traceback__)))
         return _make_problem(503, "Publication unavailable", "PREDICTION_PUBLICATION_UNAVAILABLE", request_id)
 
 

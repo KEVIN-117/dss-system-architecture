@@ -10,6 +10,7 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "httpx>=0.28",
     "PyJWT[crypto]>=2.10",
+    "xlsxwriter>=3.3.5",
 ]
 
 [project.optional-dependencies]
@@ -28,4 +29,5 @@ worker = [
 test = [
     "prediction-service[ml]",
     "pytest>=8.0",
+    "openpyxl>=3.1",
 ]

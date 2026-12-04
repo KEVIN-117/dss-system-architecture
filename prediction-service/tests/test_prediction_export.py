@@ -3,22 +3,29 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import os
 import re
 import tempfile
 import unittest
 from pathlib import Path
+from datetime import datetime
 from unittest.mock import patch
 
+from openpyxl import load_workbook
 from fastapi.testclient import TestClient
 
 import training.population_publication as publication_module
 from csv_export import BOM, csv_cell, csv_line, neutralize_formula
 from inference import InferenceFailure, Principal, ProgramContext
+import main
 from main import app
-from training.population_publication import ExportTooLarge, PopulationPublicationService
+from training.population_publication import EXPORT_COLUMNS, ExportTooLarge, PopulationPublicationService
 from training.prediction_publication_store import PredictionPublicationStore
+from training.publication_xlsx import build_xlsx
 
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+HEADERS = ["Estudiante", "Programa", "Clase predicha", "Probabilidad del evento", "Versión del modelo", "Generada"]
 HEADER = "Estudiante,Programa,Clase predicha,Probabilidad del evento,Versión del modelo,Generada\r\n"
 
 
@@ -136,13 +143,13 @@ class ExportServiceTests(unittest.TestCase):
                          ["beto", "'=cmd|' /C calc'!A0", "carla", "dani,el", "ana"])
 
     def test_success_is_audited_with_actor_filters_and_row_count(self):
-        self._csv(q="a", filters="q=a")
+        self._csv(q="a", filters="search=yes")
         started, row = self._audit()
         self.assertEqual((started["outcome"], started["row_count"], started["started_export_id"]), ("STARTED", 0, None))
         self.assertEqual(row["started_export_id"], started["export_id"])
         self.assertEqual((row["outcome"], row["row_count"], row["actor_subject"], row["actor_username"]),
                          ("SUCCESS", 4, "actor-1", "ana.rector"))
-        self.assertEqual((row["program_ref"], row["closure_id"], row["filters"]), ("P01", "42", "q=a"))
+        self.assertEqual((row["program_ref"], row["closure_id"], row["filters"]), ("P01", "42", "format=csv; search=yes"))
         self.assertEqual(row["event_code"], "PROGRAM_DROPOUT_NEXT_EXPECTED_CLOSURE")
 
     def test_without_the_export_permission_it_is_forbidden_even_with_read_access(self):
@@ -231,6 +238,210 @@ class ExportServiceTests(unittest.TestCase):
             self.assertEqual(publication_module.export_max_rows(), 10_000)
 
 
+def _sheet_rows(content: bytes) -> list[tuple]:
+    workbook = load_workbook(io.BytesIO(content))
+    return list(workbook.active.iter_rows(values_only=True))
+
+
+class XlsxExportServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = _published_store(self.tmp.name)
+        self.service = PopulationPublicationService(self.store, Identity(), Data(), Policy(), None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _audit(self):
+        with self.store._connect() as c:
+            return [dict(row) for row in c.execute("SELECT * FROM prediction_export_audit ORDER BY occurred_at").fetchall()]
+
+    def _xlsx(self, **kwargs) -> bytes:
+        export = self.service.export("valid-token", "P01", "42", export_format="xlsx", **kwargs)
+        return b"".join(export.stream())
+
+    def test_rows_and_order_match_the_csv(self):
+        kwargs = {"sort": (("event_probability", "desc"),), "predicted_classes": ["POSITIVE_EVENT"]}
+        xlsx_rows = _sheet_rows(self._xlsx(**kwargs))
+        csv_text = b"".join(self.service.export("valid-token", "P01", "42", **kwargs).stream()).decode("utf-8")
+        csv_rows = list(csv.reader(io.StringIO(csv_text[1:], newline="")))
+        self.assertEqual(list(xlsx_rows[0]), HEADERS)
+        self.assertEqual([row[0] for row in xlsx_rows[1:]], [row[0] for row in csv_rows[1:]])
+        self.assertEqual([row[0] for row in xlsx_rows[1:]], ["ana", "dani,el", "carla"])
+
+    def test_probability_is_a_number_and_generated_is_a_bolivia_date(self):
+        rows = _sheet_rows(self._xlsx(sort=(("event_probability", "asc"),)))
+        first = rows[1]
+        self.assertIsInstance(first[3], float)
+        self.assertEqual(first[3], 0.1)
+        self.assertIsInstance(first[5], datetime)
+        self.assertEqual(first[5], datetime(2026, 11, 3, 6, 1))  # 10:01 UTC is 06:01 in Bolivia (UTC-4)
+        self.assertEqual(first[4], "1")
+
+    def test_formula_like_text_is_stored_as_text_not_as_a_formula(self):
+        content = build_xlsx(EXPORT_COLUMNS_FOR_TESTS, [
+            {"subject_ref": "=1+1", "program_ref": "+SUM(A1)", "predicted_class": "@x", "event_probability": 0.5,
+             "model_version": "-1", "generated_at": "2026-11-03T10:01:00+00:00"}])
+        cells = load_workbook(io.BytesIO(content)).active[2]
+        self.assertEqual([cell.value for cell in cells[:3]], ["'=1+1", "'+SUM(A1)", "'@x"])
+        self.assertEqual(cells[3].value, 0.5)
+        for cell in (*cells[:3], cells[4]):
+            self.assertEqual(cell.data_type, "s")
+        self.assertNotIn(b"<f>", _raw_sheet(content))
+
+    def test_formula_like_subject_from_the_store_stays_text(self):
+        rows = _sheet_rows(self._xlsx())
+        self.assertEqual(rows[1][0], "'=cmd|' /C calc'!A0")
+        self.assertEqual(load_workbook(io.BytesIO(self._xlsx())).active["A2"].data_type, "s")
+
+    def test_null_values_are_empty_cells(self):
+        content = build_xlsx(EXPORT_COLUMNS_FOR_TESTS, [
+            {"subject_ref": "x", "program_ref": None, "predicted_class": None, "event_probability": None,
+             "model_version": None, "generated_at": None}])
+        self.assertEqual(_sheet_rows(content)[1], ("x", None, None, None, None, None))
+
+    def test_generated_at_without_zone_is_utc_and_unparseable_is_neutralized_text(self):
+        def generated(value):
+            row = {"subject_ref": "x", "generated_at": value}
+            return _sheet_rows(build_xlsx(EXPORT_COLUMNS_FOR_TESTS, [row]))[1][5]
+
+        self.assertEqual(generated("2026-11-03T10:01:00"), datetime(2026, 11, 3, 6, 1))
+        self.assertEqual(generated("2026-11-03T10:01:00Z"), datetime(2026, 11, 3, 6, 1))
+        self.assertEqual(generated("ayer"), "ayer")
+        self.assertEqual(generated("=1+1"), "'=1+1")
+
+    def test_success_is_audited_with_format_first_and_linked(self):
+        self._xlsx(q="a", predicted_classes=["POSITIVE_EVENT"], filters="search=yes; predicted_class=POSITIVE_EVENT")
+        started, row = self._audit()
+        self.assertEqual((started["outcome"], started["started_export_id"]), ("STARTED", None))
+        self.assertEqual((row["outcome"], row["row_count"], row["started_export_id"]),
+                         ("SUCCESS", 3, started["export_id"]))
+        self.assertTrue(started["filters"].startswith("format=xlsx"))
+        self.assertTrue(row["filters"].startswith("format=xlsx; search=yes"))
+
+    def test_csv_audit_also_starts_with_the_format(self):
+        b"".join(self.service.export("valid-token", "P01", "42").stream())
+        self.assertEqual([row["filters"] for row in self._audit()], ["format=csv", "format=csv"])
+
+    def test_a_user_filter_cannot_impersonate_the_format(self):
+        self._xlsx(filters="format=csv")
+        self.assertTrue(all(row["filters"].startswith("format=xlsx") for row in self._audit()))
+
+    def test_over_the_cap_raises_before_building_the_workbook(self):
+        with patch.object(publication_module, "build_xlsx", side_effect=AssertionError("must not build")), \
+                self.assertRaises(ExportTooLarge):
+            self.service.export("valid-token", "P01", "42", export_format="xlsx", max_rows=4)
+        self.assertEqual([row["outcome"] for row in self._audit()], ["STARTED", "FAILURE"])
+
+    def test_a_generation_failure_is_a_503_with_one_linked_failure_and_no_file(self):
+        with patch.object(publication_module, "build_xlsx", side_effect=RuntimeError("boom")), \
+                self.assertRaises(InferenceFailure) as error:
+            self.service.export("valid-token", "P01", "42", export_format="xlsx")
+        self.assertEqual((error.exception.status_code, error.exception.code), (503, "EXPORT_GENERATION_FAILED"))
+        started, failure = self._audit()
+        self.assertEqual([started["outcome"], failure["outcome"]], ["STARTED", "FAILURE"])
+        self.assertEqual(failure["started_export_id"], started["export_id"])
+        self.assertEqual(failure["failure_reason"], "RuntimeError")
+
+    def test_a_read_failure_is_a_503_with_one_linked_failure(self):
+        real = self.store.get
+        calls = []
+
+        def flaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) > 1:  # the size probe works; the first page fails
+                raise RuntimeError("db down")
+            return real(*args, **kwargs)
+
+        with patch.object(self.store, "get", side_effect=flaky), self.assertRaises(InferenceFailure) as error:
+            self.service.export("valid-token", "P01", "42", export_format="xlsx")
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertEqual([row["outcome"] for row in self._audit()], ["STARTED", "FAILURE"])
+
+    def test_a_disconnect_while_sending_is_one_failure_and_never_a_success(self):
+        export = self.service.export("valid-token", "P01", "42", export_format="xlsx")
+        stream = export.stream()
+        next(stream)
+        stream.close()
+        outcomes = [row["outcome"] for row in self._audit()]
+        self.assertEqual(outcomes, ["STARTED", "FAILURE"])
+
+    def test_a_completed_send_records_exactly_one_success(self):
+        self._xlsx()
+        self.assertEqual([row["outcome"] for row in self._audit()], ["STARTED", "SUCCESS"])
+
+    def test_error_text_never_reaches_the_audit_or_the_logs(self):
+        real = self.store.get
+        calls = []
+
+        def leaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) > 1:
+                raise RuntimeError(f"invalid input for q={kwargs.get('q')}")
+            return real(*args, **kwargs)
+
+        for fmt in ("csv", "xlsx"):
+            calls.clear()
+            with self.subTest(fmt=fmt), patch.object(self.store, "get", side_effect=leaky), \
+                    self.assertLogs(publication_module.logger, level="DEBUG") as logs:
+                try:
+                    export = self.service.export("valid-token", "P01", "42", export_format=fmt, q="a")
+                    b"".join(export.stream())
+                except (InferenceFailure, RuntimeError):
+                    pass
+        self.assertNotIn("q=a", " ".join(logs.output))
+        failures = [row for row in self._audit() if row["outcome"] == "FAILURE"]
+        self.assertEqual(len(failures), 2)
+        self.assertEqual({row["failure_reason"] for row in failures}, {"RuntimeError"})
+
+
+EXPORT_COLUMNS_FOR_TESTS = EXPORT_COLUMNS
+
+
+def _raw_sheet(content: bytes) -> bytes:
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        return archive.read("xl/worksheets/sheet1.xml")
+
+
+def _access_record(path: str) -> logging.LogRecord:
+    """A record shaped like uvicorn's access log: msg ``%s - "%s %s HTTP/%s" %d`` and these args."""
+    return logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                             ("127.0.0.1:50000", "GET", path, "1.1", 200), None)
+
+
+class AccessLogRedactionTests(unittest.TestCase):
+    def _line(self, path: str) -> str:
+        record = _access_record(path)
+        self.assertTrue(main.SearchTextRedactor().filter(record))
+        return record.getMessage()
+
+    def test_the_value_of_q_is_masked_and_the_rest_of_the_line_is_kept(self):
+        self.assertEqual(
+            self._line("/v1/prediction-publications/export?program_ref=P01&q=ana%20x&format=xlsx"),
+            '127.0.0.1:50000 - "GET /v1/prediction-publications/export?program_ref=P01&q=***&format=xlsx HTTP/1.1" 200')
+        self.assertIn("?q=***&", self._line("/v1/prediction-publications/current?q=ana&limit=5"))
+        self.assertTrue(self._line("/v1/x?a=1&q=").endswith('a=1&q=*** HTTP/1.1" 200'))
+
+    def test_the_percent_encoded_parameter_name_is_masked_too(self):
+        line = self._line("/v1/x?a=1&%71=ana&%71%3D=b")
+        self.assertNotIn("ana", line)
+        self.assertIn("a=1&%71=***", line)
+
+    def test_other_parameters_and_lookalikes_are_untouched(self):
+        for path in ("/v1/x?sort=a,q=b", "/v1/x?aq=1&query=2", "/v1/jobs/q=5", "/v1/x"):
+            with self.subTest(path=path):
+                self.assertEqual(self._line(path), f'127.0.0.1:50000 - "GET {path} HTTP/1.1" 200')
+
+    def test_it_is_installed_once_when_the_app_starts(self):
+        access = logging.getLogger("uvicorn.access")
+        for existing in [f for f in access.filters if isinstance(f, main.SearchTextRedactor)]:
+            access.removeFilter(existing)
+        with TestClient(app), TestClient(app):
+            pass
+        self.assertEqual(len([f for f in access.filters if isinstance(f, main.SearchTextRedactor)]), 1)
+
+
 class ExportApiTests(unittest.TestCase):
     PATH = "/v1/prediction-publications/export?program_ref=P01&cut_id=42"
     AUTH = {"Authorization": "Bearer valid-token"}
@@ -308,6 +519,128 @@ class ExportApiTests(unittest.TestCase):
     def test_filename_stamp_has_the_documented_shape(self):
         response = self.client.get(self.PATH, headers=self.AUTH)
         self.assertTrue(re.search(r"predicciones-\d{8}-\d{4}\.csv", response.headers["content-disposition"]))
+
+    def test_xlsx_is_an_attachment_with_the_same_rows_as_the_csv(self):
+        query = "&sort=event_probability,desc&predicted_class=POSITIVE_EVENT"
+        response = self.client.get(self.PATH + query + "&format=xlsx", headers=self.AUTH)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], XLSX_TYPE)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertRegex(response.headers["content-disposition"],
+                         r'^attachment; filename="predicciones-\d{8}-\d{4}\.xlsx"$')
+        csv_response = self.client.get(self.PATH + query, headers=self.AUTH)
+        csv_rows = list(csv.reader(io.StringIO(csv_response.content.decode("utf-8-sig"), newline="")))
+        xlsx_rows = _sheet_rows(response.content)
+        self.assertEqual([row[0] for row in xlsx_rows], [row[0] for row in csv_rows])
+        self.assertEqual([row[0] for row in xlsx_rows[1:]], ["ana", "dani,el", "carla"])
+
+    def test_xlsx_audit_has_started_and_success_with_the_format(self):
+        self.client.get(self.PATH + "&format=xlsx", headers=self.AUTH)
+        rows = self._audit()
+        self.assertEqual(sorted(r["outcome"] for r in rows), ["STARTED", "SUCCESS"])
+        success = next(r for r in rows if r["outcome"] == "SUCCESS")
+        self.assertEqual(success["row_count"], 5)
+        self.assertTrue(success["filters"].startswith("format=xlsx"))
+
+    def test_xlsx_requires_authentication(self):
+        self.assertEqual(self.client.get(self.PATH + "&format=xlsx").status_code, 401)
+
+    def test_xlsx_without_the_export_permission_is_forbidden(self):
+        app.state.publication_service.identity = Identity(("RECTOR",), ("analytics:read",))
+        self.assertEqual(self.client.get(self.PATH + "&format=xlsx", headers=self.AUTH).status_code, 403)
+
+    def test_xlsx_outside_the_program_scope_is_forbidden(self):
+        app.state.publication_service.identity = Identity(("DIRECTOR",), ("prediction:export",))
+        response = self.client.get(self.PATH + "&format=xlsx", headers=self.AUTH)
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn(XLSX_TYPE, response.headers["content-type"])
+
+    def test_xlsx_over_the_cap_is_422(self):
+        with patch.dict(os.environ, {"PREDICTION_EXPORT_MAX_ROWS": "3"}):
+            response = self.client.get(self.PATH + "&format=xlsx", headers=self.AUTH)
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["code"], "EXPORT_LIMIT_EXCEEDED")
+
+    def test_xlsx_generation_failure_is_503_without_a_file(self):
+        with patch.object(publication_module, "build_xlsx", side_effect=RuntimeError("boom")):
+            response = self.client.get(self.PATH + "&format=xlsx", headers=self.AUTH)
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn(XLSX_TYPE, response.headers["content-type"])
+        self.assertEqual([r["outcome"] for r in self._audit() if r["outcome"] != "STARTED"], ["FAILURE"])
+
+    def test_unknown_format_is_422_and_nothing_is_audited(self):
+        for value in ("pdf", "XLSX", ""):
+            with self.subTest(value=value):
+                self.assertEqual(self.client.get(self.PATH + f"&format={value}", headers=self.AUTH).status_code, 422)
+        self.assertEqual(self._audit(), [])
+
+    def test_without_format_the_csv_is_byte_identical_to_the_previous_output(self):
+        expected = (BOM + HEADER +
+                    "'=cmd|' /C calc'!A0,P01,NEGATIVE_EVENT,0.3,1,2026-11-03T10:01:00+00:00\r\n"
+                    "ana,P01,POSITIVE_EVENT,0.9,1,2026-11-03T10:01:00+00:00\r\n"
+                    "beto,P01,NEGATIVE_EVENT,0.1,1,2026-11-03T10:01:00+00:00\r\n"
+                    "carla,P01,POSITIVE_EVENT,0.6,1,2026-11-03T10:01:00+00:00\r\n"
+                    '"dani,el",P01,POSITIVE_EVENT,0.75,1,2026-11-03T10:01:00+00:00\r\n').encode("utf-8")
+        plain = self.client.get(self.PATH, headers=self.AUTH)
+        explicit = self.client.get(self.PATH + "&format=csv", headers=self.AUTH)
+        self.assertEqual(plain.content, expected)
+        self.assertEqual(explicit.content, expected)
+        self.assertEqual(plain.headers["content-type"], "text/csv; charset=utf-8")
+
+    def test_a_database_error_echoing_the_search_text_does_not_leak_it(self):
+        real = self.store.get
+        calls = []
+
+        def leaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) > 1:
+                raise RuntimeError(f"bad parameter {kwargs['q']}")
+            return real(*args, **kwargs)
+
+        for fmt in ("csv", "xlsx"):
+            calls.clear()
+            with self.subTest(fmt=fmt), patch.object(self.store, "get", side_effect=leaky), \
+                    self.assertLogs(level=logging.DEBUG) as logs:
+                self.client.get(self.PATH + f"&format={fmt}&q=zzq9", headers=self.AUTH)
+            self.assertNotIn("zzq9", " ".join(line for line in logs.output if ":httpx:" not in line))
+        for row in self._audit():
+            self.assertNotIn("zzq9", " ".join(str(value) for value in row.values()))
+
+    def test_the_failure_logs_keep_the_frames_but_not_the_message(self):
+        real = self.store.get
+        # (format, call that fails): the size probe is call 1 (logged by the endpoint), the first page call 2
+        # (logged by the service only for the workbook, which is built before the response exists).
+        for fmt, fail_at in (("csv", 1), ("xlsx", 1), ("xlsx", 2)):
+            calls = []
+
+            def leaky(*args, _calls=calls, _fail_at=None, **kwargs):
+                _calls.append(1)
+                if len(_calls) == _fail_at:
+                    raise RuntimeError(f"bad parameter {kwargs['q']}")
+                return real(*args, **kwargs)
+
+            with self.subTest(fmt=fmt, fail_at=fail_at), \
+                    patch.object(self.store, "get", side_effect=lambda *a, _l=leaky, _f=fail_at, **k: _l(*a, _fail_at=_f, **k)), \
+                    self.assertLogs(level=logging.ERROR) as logs:
+                self.client.get(self.PATH + f"&format={fmt}&q=ana", headers=self.AUTH)
+            text = "\n".join(line for line in logs.output if ":httpx:" not in line)
+            self.assertNotIn("bad parameter ana", text)  # the source line is in a frame; the value is not
+            self.assertIn("RuntimeError", text)
+            self.assertIn("test_prediction_export.py", text)  # a frame: the file of the failing call
+            self.assertIn("leaky", text)
+
+    def test_the_search_text_is_neither_audited_nor_logged(self):
+        for fmt in ("csv", "xlsx"):
+            with self.subTest(fmt=fmt), self.assertLogs(level=logging.DEBUG) as logs:
+                response = self.client.get(self.PATH + f"&format={fmt}&q=ana", headers=self.AUTH)
+            self.assertEqual(response.status_code, 200)
+            # The test client's own request log (httpx) is not the service's.
+            self.assertNotIn("zzq9", " ".join(line for line in logs.output if ":httpx:" not in line))
+        audit = self._audit()
+        self.assertTrue(audit)
+        for row in audit:
+            self.assertNotIn("zzq9", " ".join(str(value) for value in row.values()))
+            self.assertIn("search=yes", row["filters"])
 
 
 if __name__ == "__main__":
