@@ -108,7 +108,7 @@ class PredictionPublicationApiTests(unittest.TestCase):
 
 class _Principal:
     subject = "actor-1"
-    permissions = frozenset()
+    permissions = frozenset({"prediction:results:read", "analytics:read", "analytics:global"})
     roles = frozenset()
 
 

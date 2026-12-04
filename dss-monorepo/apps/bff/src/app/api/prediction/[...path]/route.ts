@@ -116,6 +116,12 @@ async function handle(
     const forbidden = requirePermissions(authentication.value, ['prediction:export']);
     if (forbidden) return withCors(request, forbidden);
   }
+  // EXP-011: seeing the risk of a student needs its own permission, on top of the academic scope that
+  // Prediction Service checks. The export also keeps prediction:export (two calls: a list accepts either).
+  if (isPrediction || isBatchItem || isPublicationQuery || isPublicationExport) {
+    const forbidden = requirePermissions(authentication.value, ['prediction:results:read']);
+    if (forbidden) return withCors(request, forbidden);
+  }
   // Forecasts are program aggregates; Prediction Service narrows them to the caller's academic scope.
   if (isForecastQuery) {
     const forbidden = requirePermissions(authentication.value, ['prediction:forecast:read', 'prediction:train']);

@@ -8,6 +8,7 @@ import { randomUuid } from '@dss-monorepo/academic-analytics/random-uuid';
 import { useAuth } from '@dss-monorepo/auth';
 import {
   DataTable,
+  InsufficientPermission,
   type DataTableProps,
   type DataTableState,
   type DataTableUrlState,
@@ -116,6 +117,11 @@ function predictionBffUrl(path: string): string {
 
 /** The table state lives in the URL (`useSearchParams`), which needs a Suspense boundary. */
 export default function PredictionsPage() {
+  const { hasPermission } = useAuth();
+  // EXP-011: without the permission the content never mounts, so none of its effects asks for data.
+  if (!hasPermission('prediction:results:read')) {
+    return <InsufficientPermission portalName="Rectoría" />;
+  }
   return (
     <Suspense fallback={null}>
       <PredictionsContent />

@@ -73,6 +73,7 @@ class PredictionService:
     def predict(self, access_token: str, subject_ref: str, program_ref: str, cut_id: str,
                 event_type: str = "program_dropout", course_ref: str | None = None) -> dict[str, Any]:
         principal = self.identity.authenticate(access_token)
+        require_results_read(principal)
         context = self.data.resolve_context(program_ref, cut_id)
         self.authorization.authorize(principal, context)
         try:
@@ -86,6 +87,7 @@ class PredictionService:
             raise InferenceFailure("DATA_UNAVAILABLE", 503, "The active model bundle is unavailable.") from exc
         features = self.data.load_features(subject_ref, context, bundle.manifest, event_type, course_ref)
         scored = score_bundle(bundle, features)
+        hidden = not has_global_scope(principal)
         return {
             "contract_version": "1.0",
             "prediction_id": uuid4(),
@@ -96,9 +98,9 @@ class PredictionService:
             "course_ref": course_ref,
             "task_kind": scored["task_kind"],
             "predicted_class": scored["predicted_class"],
-            "event_probability": scored["event_probability"],
-            "predicted_value": scored["predicted_value"],
-            "prediction_interval": scored["prediction_interval"],
+            "event_probability": None if hidden else scored["event_probability"],
+            "predicted_value": None if hidden else scored["predicted_value"],
+            "prediction_interval": None if hidden else scored["prediction_interval"],
             "unit": scored.get("unit"),
             "model": {"model_id": bundle.model_id, "version": bundle.version},
             "academic_cut": {"cut_id": context.cut_id},
@@ -110,6 +112,18 @@ ANALYTICS_READ = "analytics:read"
 ANALYTICS_GLOBAL = "analytics:global"
 ANALYTICS_FACULTY = "analytics:faculty"
 ANALYTICS_CAREER = "analytics:career"
+#: EXP-011: seeing the risk of a student at all.
+PREDICTION_RESULTS_READ = "prediction:results:read"
+#: Without the global scope a result row carries only these fields: the risk level, never the number behind it.
+RESTRICTED_RESULT_FIELDS: tuple[str, ...] = ("subject_ref", "program_ref", "predicted_class")
+
+
+def require_results_read(principal: Principal) -> None:
+    """Deny the principal that lacks ``prediction:results:read`` (EXP-011); the academic scope is checked apart."""
+    if PREDICTION_RESULTS_READ not in principal.permissions:
+        raise InferenceFailure("INSUFFICIENT_SCOPE", 403, "The account cannot read prediction results.")
+
+
 def authorize_program_context(principal: Principal, context: ProgramContext) -> None:
     """Authorize one requested program against the principal's permissions and academic contexts.
 

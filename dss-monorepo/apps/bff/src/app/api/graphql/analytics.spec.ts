@@ -34,7 +34,7 @@ const academicContext = {
 const auth = {
   token: 'validated-access-token',
   roles: ['DIRECTOR'] as const,
-  permissions: ['analytics:read', 'analytics:career'],
+  permissions: ['analytics:read', 'analytics:career', 'prediction:results:read'],
   user: {
     id: academicContext.userId,
     username: 'director', firstName: 'Ana', lastName: 'Pérez',
@@ -173,6 +173,17 @@ describe('BFF analytic GraphQL resolvers', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('rejects publication reads without prediction:results:read, even with analytics scope (EXP-011)', async () => {
+    vi.stubEnv('PREDICTION_SERVICE_URL', 'http://prediction-service:8000');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const withoutResults = { ...auth, permissions: ['analytics:read', 'analytics:career', 'prediction:export'] };
+
+    await expect(resolver().predictionPublication({}, { programRef: '025', cutId: '2020-2' }, ctx(withoutResults)))
+      .rejects.toMatchObject({ extensions: { code: 'FORBIDDEN', http: { status: 403 } } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('derives director scope only from Auth Service contexts', () => {
     expect(deriveAcademicScope(auth.permissions, [academicContext])).toEqual({ kind: 'career', contexts: [academicContext] });
     expect(() => deriveAcademicScope(auth.permissions, [])).toThrowError(/career context is required/i);
@@ -190,7 +201,7 @@ describe('BFF analytic GraphQL resolvers', () => {
   it('returns validated identity and academic scopes without accepting client scope arguments', async () => {
     const viewer = await resolver().viewer({}, {}, ctx()) as Record<string, unknown>;
     expect(viewer).toMatchObject({
-      id: auth.user.id, username: 'director', roles: ['DIRECTOR'], permissions: ['analytics:read', 'analytics:career'],
+      id: auth.user.id, username: 'director', roles: ['DIRECTOR'], permissions: auth.permissions,
     });
     expect(viewer.academicScope).toEqual({ kind: 'career', facultyIds: [12], careerIds: ['025'] });
   });

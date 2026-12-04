@@ -27,7 +27,7 @@ from training.population_publication import (
     ExportTooLarge,
     PopulationPublicationService,
 )
-from training.prediction_publication_store import PredictionPublicationStore
+from training.prediction_publication_store import InvalidResultsQuery, PredictionPublicationStore
 from training.publication_xlsx import build_xlsx
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -36,7 +36,7 @@ HEADER = "Estudiante,Programa,Clase predicha,Probabilidad del evento,Versión de
 
 
 class Identity:
-    def __init__(self, roles=("RECTOR",), permissions=("prediction:export",)):
+    def __init__(self, roles=("RECTOR",), permissions=("prediction:export", "prediction:results:read", "analytics:read", "analytics:global")):
         self.principal = Principal("actor-1", frozenset(roles), (), frozenset(permissions), "ana.rector")
 
     def authenticate(self, token):
@@ -165,8 +165,31 @@ class ExportServiceTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 403)
         self.assertEqual([row["outcome"] for row in self._audit()], ["DENIED"])
 
+    def test_without_the_results_permission_it_is_forbidden_and_audited_as_denied(self):
+        self.service.identity = Identity(("RECTOR",), ("prediction:export", "analytics:read", "analytics:global"))
+        with patch.object(self.store, "get", side_effect=AssertionError("rows must not be read")):
+            with self.assertRaises(InferenceFailure) as error:
+                self.service.export("valid-token", "P01", "42")
+        self.assertEqual(error.exception.status_code, 403)
+        self.assertEqual([row["outcome"] for row in self._audit()], ["DENIED"])
+
+    def test_without_global_scope_the_file_has_only_student_program_and_class(self):
+        self.service.identity = Identity(("RECTOR",), ("prediction:export", "prediction:results:read", "analytics:read",
+                                                       "analytics:faculty"))
+        rows = self._rows(self._csv())
+        self.assertEqual(rows[0], HEADERS[:3])
+        self.assertTrue(all(len(row) == 3 for row in rows))
+        self.assertEqual(rows[2], ["ana", "P01", "POSITIVE_EVENT"])
+
+    def test_sorting_by_probability_without_global_scope_is_refused_before_the_started_row(self):
+        self.service.identity = Identity(("RECTOR",), ("prediction:export", "prediction:results:read", "analytics:read",
+                                                       "analytics:faculty"))
+        with self.assertRaises(InvalidResultsQuery):
+            self.service.export("valid-token", "P01", "42", sort=(("event_probability", "asc"),))
+        self.assertEqual(self._audit(), [])
+
     def test_academic_scope_is_authorized_before_reading_rows(self):
-        self.service.identity = Identity(("DIRECTOR",), ("prediction:export",))
+        self.service.identity = Identity(("DIRECTOR",), ("prediction:export", "prediction:results:read"))
         with patch.object(self.store, "get", side_effect=AssertionError("rows must not be read")):
             with self.assertRaises(InferenceFailure) as error:
                 self.service.export("valid-token", "P01", "42")
@@ -599,7 +622,7 @@ class ExportApiTests(unittest.TestCase):
         self.assertEqual(response.json()["code"], "INSUFFICIENT_SCOPE")
 
     def test_scope_outside_the_program_is_forbidden(self):
-        app.state.publication_service.identity = Identity(("DIRECTOR",), ("prediction:export",))
+        app.state.publication_service.identity = Identity(("DIRECTOR",), ("prediction:export", "prediction:results:read"))
         self.assertEqual(self.client.get(self.PATH, headers=self.AUTH).status_code, 403)
 
     def test_over_the_cap_is_422_with_a_spanish_message_and_no_csv(self):
@@ -703,7 +726,7 @@ class ExportApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(self.PATH + "&format=xlsx", headers=self.AUTH).status_code, 403)
 
     def test_xlsx_outside_the_program_scope_is_forbidden(self):
-        app.state.publication_service.identity = Identity(("DIRECTOR",), ("prediction:export",))
+        app.state.publication_service.identity = Identity(("DIRECTOR",), ("prediction:export", "prediction:results:read"))
         response = self.client.get(self.PATH + "&format=xlsx", headers=self.AUTH)
         self.assertEqual(response.status_code, 403)
         self.assertNotIn(XLSX_TYPE, response.headers["content-type"])

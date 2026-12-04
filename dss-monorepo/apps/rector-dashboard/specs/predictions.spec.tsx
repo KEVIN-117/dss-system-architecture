@@ -51,6 +51,7 @@ async function fillScope() {
 describe('Rector prediction publication states', () => {
   beforeEach(() => {
     auth.permissions.clear();
+    auth.permissions.add('prediction:results:read');
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -68,6 +69,22 @@ describe('Rector prediction publication states', () => {
     cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('does not request any data nor show the table without prediction:results:read (EXP-011)', async () => {
+    auth.permissions.clear();
+    auth.permissions.add('prediction:export');
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse({}) as Response);
+    render(<PredictionsPage />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('alert').textContent).toContain('No tienes acceso a esta sección');
+    expect(screen.queryByLabelText('Programa')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Consultar' })).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('shows an explicit empty state when no complete publication exists', async () => {
@@ -203,6 +220,7 @@ describe('Rector prediction results table (server mode)', () => {
       disconnect() { /* noop */ }
     });
     auth.permissions.clear();
+    auth.permissions.add('prediction:results:read');
   });
   afterEach(() => {
     cleanup();

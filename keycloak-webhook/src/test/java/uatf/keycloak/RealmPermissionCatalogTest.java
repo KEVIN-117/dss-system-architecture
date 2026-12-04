@@ -38,6 +38,8 @@ class RealmPermissionCatalogTest {
     private static final String PREDICTION_EXPORT = "prediction:export";
     // EXP-005 (iam-024): reports and OLAP exports, granted to the same academic authorities.
     private static final String REPORTS_EXPORT = "reports:export";
+    // EXP-011 (iam-025): the risk of each student, granted to the same academic authorities.
+    private static final String PREDICTION_RESULTS_READ = "prediction:results:read";
     private static final List<String> DECANO = concat(DIRECTOR, "analytics:faculty", "pipelines:read");
     private static final List<String> RECTOR = concat(DECANO, "analytics:global", "connectors:read");
     private static final List<String> SUPERADMIN = List.of(
@@ -54,9 +56,12 @@ class RealmPermissionCatalogTest {
             "DECANO", "portal:decano", "DIRECTOR", "portal:director");
 
     private static final Map<String, List<String>> EXPECTED_PERMISSIONS = Map.of(
-            "DIRECTOR", concat(DIRECTOR, SYSTEM_ROLE_PORTALS.get("DIRECTOR"), PREDICTION_EXPORT, REPORTS_EXPORT),
-            "DECANO", concat(DECANO, SYSTEM_ROLE_PORTALS.get("DECANO"), PREDICTION_EXPORT, REPORTS_EXPORT),
-            "RECTOR", concat(RECTOR, SYSTEM_ROLE_PORTALS.get("RECTOR"), PREDICTION_EXPORT, REPORTS_EXPORT),
+            "DIRECTOR", concat(DIRECTOR, SYSTEM_ROLE_PORTALS.get("DIRECTOR"), PREDICTION_EXPORT, REPORTS_EXPORT,
+                    PREDICTION_RESULTS_READ),
+            "DECANO", concat(DECANO, SYSTEM_ROLE_PORTALS.get("DECANO"), PREDICTION_EXPORT, REPORTS_EXPORT,
+                    PREDICTION_RESULTS_READ),
+            "RECTOR", concat(RECTOR, SYSTEM_ROLE_PORTALS.get("RECTOR"), PREDICTION_EXPORT, REPORTS_EXPORT,
+                    PREDICTION_RESULTS_READ),
             "SUPERADMIN", concat(SUPERADMIN, SYSTEM_ROLE_PORTALS.get("SUPERADMIN"), "iam:users:export", "iam:audit:export"));
 
     /** Clients whose business roles were retired in IAM-019; the clients themselves stay. */
@@ -204,7 +209,8 @@ class RealmPermissionCatalogTest {
     @Test
     void migrationScriptDeclaresTheSameCatalogAsTheExport() throws Exception {
         // iam-002 creates the base catalog; iam-021 (TBL-103.4) adds the CSV export permissions (iam-022 assigns them);
-        // iam-024 (EXP-005) creates reports:export and assigns it.
+        // iam-024 (EXP-005) creates reports:export and assigns it; iam-025 (EXP-011) does the same with
+        // prediction:results:read.
         Map<String, String> scripted = new java.util.TreeMap<>();
         Pattern entry = Pattern.compile("^\\s*\"([^|\"]+)\\|([^\"]+)\"\\s*$");
         for (String name : List.of("iam-002-permission-catalog.sh", "iam-021-export-permissions.sh")) {
@@ -215,11 +221,12 @@ class RealmPermissionCatalogTest {
                 }
             }
         }
-        scripted.putAll(reportsExportPermission());
+        scripted.putAll(migrationPermission("iam-024-reports-export-permission.sh"));
+        scripted.putAll(migrationPermission("iam-025-prediction-results-permission.sh"));
         Map<String, String> exported = new java.util.TreeMap<>();
         realm().path("roles").path("client").path(CATALOG)
                 .forEach(p -> exported.put(p.path("name").asText(), p.path("description").asText()));
-        assertEquals(exported, scripted, "iam-002, iam-021 and iam-024 migrations must match the realm export");
+        assertEquals(exported, scripted, "iam-002, iam-021, iam-024 and iam-025 migrations must match the realm export");
     }
 
     /**
@@ -345,9 +352,9 @@ class RealmPermissionCatalogTest {
         }
     }
 
-    /** The permission iam-024 creates, read from its PERMISSION and DESCRIPTION variables. */
-    private static Map<String, String> reportsExportPermission() throws Exception {
-        Path script = Path.of("..", "infra", "keycloak", "migrations", "iam-024-reports-export-permission.sh");
+    /** The permission a migration creates, read from its PERMISSION and DESCRIPTION variables. */
+    private static Map<String, String> migrationPermission(String scriptName) throws Exception {
+        Path script = Path.of("..", "infra", "keycloak", "migrations", scriptName);
         Pattern permission = Pattern.compile("^PERMISSION=\"([^\"]+)\"$");
         Pattern description = Pattern.compile("^DESCRIPTION=\"([^\"]+)\"$");
         String name = null;
@@ -361,8 +368,8 @@ class RealmPermissionCatalogTest {
                 text = d.group(1);
             }
         }
-        assertNotNull(name, "iam-024 must declare PERMISSION");
-        assertNotNull(text, "iam-024 must declare DESCRIPTION");
+        assertNotNull(name, scriptName + " must declare PERMISSION");
+        assertNotNull(text, scriptName + " must declare DESCRIPTION");
         return Map.of(name, text);
     }
 
@@ -379,5 +386,33 @@ class RealmPermissionCatalogTest {
             }
         }
         assertEquals(new java.util.TreeMap<>(EXPORT_GRANTS), scripted, "iam-022 and iam-024 must match the realm export");
+    }
+
+    /** EXP-011: the risk of each student is held by the three academic authorities and by nobody else. */
+    @Test
+    void predictionResultsPermissionIsGroupedByTheAcademicRolesOnlyAndIam025MatchesTheExport() throws Exception {
+        JsonNode realm = realm();
+        assertTrue(catalogPermissions(realm).contains(PREDICTION_RESULTS_READ), "the permission must be in the catalog");
+        Set<String> holders = new TreeSet<>();
+        for (JsonNode role : realm.path("roles").path("realm")) {
+            if (names(role.path("composites").path("client").path(CATALOG)).contains(PREDICTION_RESULTS_READ)) {
+                holders.add(role.path("name").asText());
+            }
+        }
+        assertEquals(Set.of("RECTOR", "DECANO", "DIRECTOR"), holders);
+        for (JsonNode user : realm.path("users")) {
+            assertFalse(names(user.path("clientRoles").path(CATALOG)).contains(PREDICTION_RESULTS_READ),
+                    user.path("username").asText() + " must get it through a role");
+        }
+        Pattern entry = Pattern.compile("^\\s*\"([A-Z_]+)\\|" + Pattern.quote(PREDICTION_RESULTS_READ) + "\"\\s*$");
+        Set<String> scripted = new TreeSet<>();
+        for (String line : Files.readAllLines(Path.of("..", "infra", "keycloak", "migrations",
+                "iam-025-prediction-results-permission.sh"))) {
+            var matcher = entry.matcher(line);
+            if (matcher.matches()) {
+                scripted.add(matcher.group(1));
+            }
+        }
+        assertEquals(holders, scripted, "iam-025 must grant it to the same roles as the realm export");
     }
 }

@@ -46,11 +46,16 @@ function PortalFrameContent({ children }: { children: ReactNode }) {
       href: '/',
       icon: <LayoutDashboard aria-hidden="true" />,
     },
-    {
-      title: 'Predicciones',
-      href: '/predictions',
-      icon: <BrainCircuit aria-hidden="true" />,
-    },
+    // EXP-011: the risk of each student needs prediction:results:read.
+    ...(hasPermission('prediction:results:read')
+      ? [
+          {
+            title: 'Predicciones',
+            href: '/predictions',
+            icon: <BrainCircuit aria-hidden="true" />,
+          },
+        ]
+      : []),
     // PRED-108: program forecasts, for holders of prediction:forecast:read.
     ...(hasPermission('prediction:forecast:read')
       ? [
