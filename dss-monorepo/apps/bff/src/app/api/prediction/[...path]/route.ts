@@ -117,8 +117,9 @@ async function handle(
     if (forbidden) return withCors(request, forbidden);
   }
   // EXP-011: seeing the risk of a student needs its own permission, on top of the academic scope that
-  // Prediction Service checks. The export also keeps prediction:export (two calls: a list accepts either).
-  if (isPrediction || isBatchItem || isPublicationQuery || isPublicationExport) {
+  // Prediction Service checks. The export is not checked here: Prediction Service rejects it with 403 and
+  // audits the attempt as DENIED, which a cut in the BFF would leave unrecorded.
+  if (isPrediction || isBatchItem || isPublicationQuery) {
     const forbidden = requirePermissions(authentication.value, ['prediction:results:read']);
     if (forbidden) return withCors(request, forbidden);
   }

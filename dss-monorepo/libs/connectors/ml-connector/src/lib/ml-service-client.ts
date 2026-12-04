@@ -319,9 +319,11 @@ function isPredictionResponse(value: unknown): value is PredictionResponse {
     ? value.predicted_class === undefined || value.predicted_class === null
     : value.predicted_class === 'POSITIVE_EVENT' ||
       value.predicted_class === 'NEGATIVE_EVENT';
+  // EXP-011: without the global scope the service sends the numbers as null, regression included.
   const valueOk = regression
-    ? typeof value.predicted_value === 'number' &&
-      Number.isFinite(value.predicted_value)
+    ? value.predicted_value === null ||
+      (typeof value.predicted_value === 'number' &&
+        Number.isFinite(value.predicted_value))
     : value.predicted_value === undefined || value.predicted_value === null;
   return (
     (value.task_kind === undefined ||

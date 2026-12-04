@@ -91,7 +91,7 @@ class IntegrationIdentity:
             from inference import InferenceFailure
             raise InferenceFailure("INVALID_TOKEN", 401, "The access token is invalid or expired.")
         return Principal("faker-integration-test", frozenset({"RECTOR"}), (),
-                         frozenset({"analytics:read", "analytics:global"}))
+                         frozenset({"analytics:read", "analytics:global", "prediction:results:read"}))
 
 
 def _sample(database_url: str) -> tuple[str, str, str, str, str]:

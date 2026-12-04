@@ -115,6 +115,25 @@ describe('Rector prediction publication states', () => {
     expect(within(document.querySelector('tbody') as HTMLElement).getByText('Sin riesgo previsto')).toBeTruthy();
   });
 
+  it('renders a row reduced to student, program and class without an invalid date (EXP-011)', async () => {
+    mockBffResponses({ payload: { data: { predictionPublication: { publication: {
+      batch_id: 'batch-4', status: 'PUBLISHED', program_ref: 'P01', closure_id: 42,
+      model_id: 'faker-model', model_version: 'test-v1', result_count: 1, result_offset: 0,
+      results: [{ subject_ref: '90003', program_ref: 'P01', predicted_class: 'POSITIVE_EVENT' }],
+    } } } } });
+    render(<PredictionsPage />);
+    await fillScope();
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
+
+    const body = await waitFor(() => {
+      const element = document.querySelector('tbody') as HTMLElement;
+      expect(within(element).getByText('90003')).toBeTruthy();
+      return element;
+    });
+    expect(body.textContent).not.toContain('Invalid Date');
+    expect(within(body).getByText('—')).toBeTruthy();
+  });
+
   it('reads and renders the publication of the selected objective (PRED-108)', async () => {
     mockBffResponses({ payload: { data: { predictionPublication: { publication: {
       batch_id: 'batch-3', status: 'PUBLISHED', program_ref: 'P01', closure_id: 42,

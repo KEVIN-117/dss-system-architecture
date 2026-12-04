@@ -18,17 +18,18 @@ import { useTableUrlState } from '@dss-monorepo/next-table-state';
 import { ObjectiveSelector } from './objective-selector';
 import { describeResult, objectiveFor, type PredictionEventType } from './objectives';
 
+/** Without the global scope (EXP-011) a row carries only student, program and class: the rest may be absent. */
 type PredictionResult = {
   subject_ref: string;
   program_ref: string;
-  closure_id: string | number;
+  closure_id?: string | number;
   predicted_class: 'POSITIVE_EVENT' | 'NEGATIVE_EVENT' | null;
-  event_probability: number | null;
+  event_probability?: number | null;
   predicted_value?: number | null;
   prediction_interval?: Record<string, { lower: number; upper: number }> | null;
-  model_id: string;
-  model_version: string;
-  generated_at: string;
+  model_id?: string;
+  model_version?: string;
+  generated_at?: string;
 };
 
 type Publication = {
@@ -107,6 +108,13 @@ function dispositionFilename(header: string | null): string | null {
     }
   }
   return /filename="?([^";]+)"?/i.exec(header)?.[1]?.trim() ?? null;
+}
+
+/** Local date and time, or a dash when the row has none (or an unreadable one). */
+function formatGenerated(value: string | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
 }
 
 function predictionBffUrl(path: string): string {
@@ -379,9 +387,9 @@ function PredictionsContent() {
         id: 'generated_at',
         accessorFn: (row) => row.generated_at,
         enableSorting: false,
-        meta: { label: 'Generada', mobile: 'meta', csv: (row) => row.generated_at },
+        meta: { label: 'Generada', mobile: 'meta', csv: (row) => row.generated_at ?? '—' },
         cell: ({ row }) => (
-          <span className="text-muted-foreground">{new Date(row.original.generated_at).toLocaleString()}</span>
+          <span className="text-muted-foreground">{formatGenerated(row.original.generated_at)}</span>
         ),
       },
     ];
