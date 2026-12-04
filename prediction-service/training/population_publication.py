@@ -30,6 +30,8 @@ EXPORT_COLUMNS: tuple[tuple[str, str], ...] = (
     ("Generada", "generated_at"),
 )
 DEFAULT_EXPORT_MAX_ROWS = 10_000
+#: The workbook is built in memory and a sheet holds 1,048,575 rows: XLSX has its own, lower ceiling.
+XLSX_MAX_ROWS = 100_000
 EXPORT_PAGE_SIZE = 500
 XLSX_CHUNK_SIZE = 64 * 1024
 
@@ -178,6 +180,8 @@ class PopulationPublicationService:
         text, and a failure reason is the exception class only: database errors can echo query parameters.
         """
         limit = max_rows if max_rows is not None else export_max_rows()
+        if export_format == "xlsx":
+            limit = min(limit, XLSX_MAX_ROWS)
         audited_filters = "; ".join(part for part in (f"format={export_format}", filters) if part)
         principal = self.identity.authenticate(access_token)
         event_code = _population_event_code(event_type)
@@ -243,16 +247,16 @@ class PopulationPublicationService:
                 offset += len(rows)
 
         # Exactly one terminal row per STARTED: the generator (threadpool) and ``close`` (event loop) race for it.
+        # The claim is taken once and never released, and the audit write happens outside any lock: closing an
+        # abandoned generator while ``close`` audits re-enters ``finish`` in the same thread and must return.
         terminal = threading.Lock()
-        progress = {"written": 0, "done": False}
+        progress = {"written": 0}
 
         def finish(outcome: str, reason: str | None = None) -> None:
-            with terminal:
-                if progress["done"]:
-                    return
-                progress["done"] = True
-                # Completing the record never hides the export's own outcome; the STARTED row stays as evidence.
-                audit(outcome, progress["written"], reason, started_id=started_id)
+            if not terminal.acquire(blocking=False):
+                return
+            # Completing the record never hides the export's own outcome; the STARTED row stays as evidence.
+            audit(outcome, progress["written"], reason, started_id=started_id)
 
         def close() -> None:
             finish("FAILURE", "ClientDisconnect")

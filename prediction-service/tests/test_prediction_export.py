@@ -8,20 +8,25 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from datetime import datetime
 from unittest.mock import patch
 
-from openpyxl import load_workbook
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
+import main
 import training.population_publication as publication_module
 from csv_export import BOM, csv_cell, csv_line, neutralize_formula
 from inference import InferenceFailure, Principal, ProgramContext
-import main
 from main import app
-from training.population_publication import EXPORT_COLUMNS, ExportTooLarge, PopulationPublicationService
+from training.population_publication import (
+    EXPORT_COLUMNS,
+    ExportTooLarge,
+    PopulationPublicationService,
+)
 from training.prediction_publication_store import PredictionPublicationStore
 from training.publication_xlsx import build_xlsx
 
@@ -244,6 +249,13 @@ def _sheet_rows(content: bytes) -> list[tuple]:
     return list(workbook.active.iter_rows(values_only=True))
 
 
+def _csv_rows_as_cells(csv_rows: list[list[str]]) -> list[tuple]:
+    """CSV rows (text) as the workbook stores them: number as float, date as naive Bolivia time (UTC-4)."""
+    return [(row[0], row[1], row[2], float(row[3]), row[4],
+             datetime.fromisoformat(row[5]).astimezone(timezone(timedelta(hours=-4))).replace(tzinfo=None))
+            for row in csv_rows]
+
+
 class XlsxExportServiceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -267,7 +279,7 @@ class XlsxExportServiceTests(unittest.TestCase):
         csv_text = b"".join(self.service.export("valid-token", "P01", "42", **kwargs).stream()).decode("utf-8")
         csv_rows = list(csv.reader(io.StringIO(csv_text[1:], newline="")))
         self.assertEqual(list(xlsx_rows[0]), HEADERS)
-        self.assertEqual([row[0] for row in xlsx_rows[1:]], [row[0] for row in csv_rows[1:]])
+        self.assertEqual(xlsx_rows[1:], _csv_rows_as_cells(csv_rows[1:]))
         self.assertEqual([row[0] for row in xlsx_rows[1:]], ["ana", "dani,el", "carla"])
 
     def test_probability_is_a_number_and_generated_is_a_bolivia_date(self):
@@ -367,6 +379,50 @@ class XlsxExportServiceTests(unittest.TestCase):
         outcomes = [row["outcome"] for row in self._audit()]
         self.assertEqual(outcomes, ["STARTED", "FAILURE"])
 
+    def test_close_from_inside_the_audit_write_does_not_deadlock(self):
+        """A generator closed while ``close`` is auditing (e.g. by the garbage collector) re-enters the finish."""
+        export = self.service.export("valid-token", "P01", "42")
+        stream = export.stream()
+        next(stream)
+        real = self.store.record_export_audit
+
+        def audit_and_close_the_generator(entry):
+            if entry["outcome"] == "FAILURE":
+                stream.close()
+            real(entry)
+
+        outcome: list[BaseException | None] = []
+
+        def run():
+            try:
+                with patch.object(self.store, "record_export_audit", side_effect=audit_and_close_the_generator):
+                    export.close()
+                outcome.append(None)
+            except BaseException as exc:  # noqa: BLE001
+                outcome.append(exc)
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(5)
+        self.assertFalse(worker.is_alive(), "close() deadlocked")
+        self.assertEqual(outcome, [None])
+        self.assertEqual([row["outcome"] for row in self._audit()], ["STARTED", "FAILURE"])
+
+    def test_xlsx_has_its_own_row_ceiling_below_the_configured_cap(self):
+        with patch.object(publication_module, "XLSX_MAX_ROWS", 4):
+            with self.assertRaises(ExportTooLarge) as error:
+                self.service.export("valid-token", "P01", "42", export_format="xlsx", max_rows=10_000)
+            self.assertEqual(str(error.exception), "La exportación supera el máximo de 4 filas; aplica más filtros.")
+            self.assertEqual([row["outcome"] for row in self._audit()], ["STARTED", "FAILURE"])
+            # The CSV keeps the configured cap.
+            export = self.service.export("valid-token", "P01", "42", max_rows=10_000)
+            self.assertEqual(len(_csv_lines(b"".join(export.stream()))), 6)
+            # Under the ceiling the workbook is built as usual, and a lower configured cap still wins.
+            self.assertEqual(len(_sheet_rows(self._xlsx(q="a", max_rows=10_000))), 5)
+            with self.assertRaises(ExportTooLarge) as error:
+                self.service.export("valid-token", "P01", "42", export_format="xlsx", max_rows=2, q="a")
+            self.assertIn("máximo de 2 filas", str(error.exception))
+
     def test_closing_an_export_that_was_never_sent_records_one_linked_failure(self):
         for fmt in ("csv", "xlsx"):
             with self.subTest(fmt=fmt):
@@ -445,6 +501,10 @@ class XlsxExportServiceTests(unittest.TestCase):
             self.assertEqual(failures[0]["failure_reason"], "RuntimeError")
             for row in self._audit():
                 self.assertNotIn("carla", " ".join(str(value) for value in row.values()))
+
+
+def _csv_lines(content: bytes) -> list[str]:
+    return [line for line in content.decode("utf-8-sig").split("\r\n") if line]
 
 
 EXPORT_COLUMNS_FOR_TESTS = EXPORT_COLUMNS
@@ -583,7 +643,8 @@ class ExportApiTests(unittest.TestCase):
         csv_response = self.client.get(self.PATH + query, headers=self.AUTH)
         csv_rows = list(csv.reader(io.StringIO(csv_response.content.decode("utf-8-sig"), newline="")))
         xlsx_rows = _sheet_rows(response.content)
-        self.assertEqual([row[0] for row in xlsx_rows], [row[0] for row in csv_rows])
+        self.assertEqual(xlsx_rows[0], tuple(csv_rows[0]))
+        self.assertEqual(xlsx_rows[1:], _csv_rows_as_cells(csv_rows[1:]))
         self.assertEqual([row[0] for row in xlsx_rows[1:]], ["ana", "dani,el", "carla"])
 
     def test_xlsx_audit_has_started_and_success_with_the_format(self):
@@ -625,6 +686,14 @@ class ExportApiTests(unittest.TestCase):
                     failure = next(row for row in new if row["outcome"] == "FAILURE")
                     started = next(row for row in new if row["outcome"] == "STARTED")
                     self.assertEqual(failure["started_export_id"], started["export_id"])
+
+    def test_xlsx_above_its_row_ceiling_is_422_with_the_real_ceiling_and_csv_is_not(self):
+        with patch.object(publication_module, "XLSX_MAX_ROWS", 3):
+            response = self.client.get(self.PATH + "&format=xlsx", headers=self.AUTH)
+            self.assertEqual(response.status_code, 422)
+            self.assertEqual(response.json()["code"], "EXPORT_LIMIT_EXCEEDED")
+            self.assertIn("máximo de 3 filas", response.json()["detail"])
+            self.assertEqual(self.client.get(self.PATH, headers=self.AUTH).status_code, 200)
 
     def test_xlsx_requires_authentication(self):
         self.assertEqual(self.client.get(self.PATH + "&format=xlsx").status_code, 401)

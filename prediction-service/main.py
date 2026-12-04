@@ -22,6 +22,7 @@ import shutil
 import zipfile
 from fastapi import FastAPI, File, Header, HTTPException, Query, UploadFile
 import anyio
+from starlette.types import Receive, Scope, Send
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -70,19 +71,20 @@ class SearchTextRedactor(logging.Filter):
         return True
 
 
-class _AuditedStreamingResponse(StreamingResponse):  # type: ignore[misc]
+class _AuditedStreamingResponse(StreamingResponse):
     """Streaming response that always lets the export close its audit record.
 
     When the client is gone before the first byte, Starlette cancels the response without starting the body
-    generator (and does not run ``background``), so the generator's own error handling never runs. ``close`` is
-    idempotent: it writes the FAILURE only if no terminal row exists yet.
+    generator, so the generator's own error handling never runs. ``background`` is not a way out: with ASGI 2.4 or
+    later Starlette raises ``ClientDisconnect`` before running it (uvicorn declares 2.3 today, where it does run).
+    ``close`` is idempotent: it writes the FAILURE only if no terminal row exists yet.
     """
 
     def __init__(self, *args: Any, on_close: Callable[[], None], **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._on_close = on_close
 
-    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
             await super().__call__(scope, receive, send)
         finally:

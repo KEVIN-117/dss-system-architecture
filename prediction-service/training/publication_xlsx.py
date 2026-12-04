@@ -9,7 +9,7 @@ import io
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, SupportsFloat
 
 import xlsxwriter
 
@@ -21,7 +21,7 @@ _NUMBER_FIELDS = frozenset({"event_probability"})
 _DATE_FIELDS = frozenset({"generated_at"})
 
 
-def _bolivia_time(value: Any) -> datetime | None:
+def _bolivia_time(value: object) -> datetime | None:
     """``generated_at`` as a naive UTC-4 datetime (Excel has no zones); a value without zone is UTC."""
     if isinstance(value, datetime):
         moment = value
@@ -37,8 +37,8 @@ def _bolivia_time(value: Any) -> datetime | None:
     return moment.astimezone(BOLIVIA).replace(tzinfo=None)
 
 
-def _number(value: Any) -> float | None:
-    if isinstance(value, bool):
+def _number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, str | SupportsFloat):
         return None
     try:
         number = float(value)
