@@ -1,16 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { StudentRiskList } from './student-risk-list';
 
-const auth = vi.hoisted(() => ({ permissions: new Set<string>(), query: '' }));
+const auth = vi.hoisted(() => ({ permissions: new Set<string>() }));
 
 vi.mock('@dss-monorepo/auth', () => ({
   useAuth: () => ({ hasPermission: (permission: string) => auth.permissions.has(permission) }),
 }));
 // The table state lives in the URL; this stands in for the Next router.
-vi.mock('next/navigation', async () => (await import('./navigation-mock')).navigationMock('/riesgo', { query: auth.query }));
+vi.mock('next/navigation', async () => (await import('./navigation-mock')).navigationMock('/riesgo'));
 
 function json(payload: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => payload } as Response;
@@ -57,13 +58,15 @@ async function open(ui: ReactNode = <StudentRiskList portalName="Decanato" />) {
     await Promise.resolve();
   });
 }
+function UrlSort() {
+  return <output data-testid="url-sort">{useSearchParams().get('sort')}</output>;
+}
 const consult = () => fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
 
 describe('StudentRiskList (EXP-006)', () => {
   beforeEach(() => {
     auth.permissions.clear();
     auth.permissions.add('prediction:results:read');
-    auth.query = '';
     vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://bff.test');
     vi.stubGlobal('fetch', vi.fn());
     vi.stubGlobal('ResizeObserver', class {
@@ -124,9 +127,15 @@ describe('StudentRiskList (EXP-006)', () => {
   });
 
   it('never sends the probability sort, even when the URL asks for it', async () => {
-    auth.query = 'sort=event_probability.desc';
     mockServer();
-    await open();
+    useRouter().replace('/riesgo?sort=event_probability.desc');
+    await open(
+      <>
+        <StudentRiskList portalName="Decanato" />
+        <UrlSort />
+      </>,
+    );
+    expect(screen.getByTestId('url-sort').textContent).toBe('event_probability.desc');
     consult();
     await screen.findByText('90001');
 
