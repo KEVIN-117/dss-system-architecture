@@ -28,6 +28,7 @@ import { ActiveFilters, type ActiveFilterTag } from './active-filters';
 import { ColumnSortButton, toAriaSort } from './column-header';
 import { downloadCsv, toCsv, type CsvColumn } from './csv';
 import { FilterRow } from './filter-row';
+import { downloadXlsx, type XlsxColumn } from './xlsx';
 import {
   activeColumnFilters,
   isDateRange,
@@ -130,6 +131,7 @@ export function DataTable<T>({
   const [showFilterRow, setShowFilterRow] = React.useState(showColumnFilters);
   const defaultSort = defaultState?.sorting?.[0];
   const [exporting, setExporting] = React.useState<'csv' | 'xlsx' | null>(null);
+  const [exportError, setExportError] = React.useState(false);
   const mounted = React.useRef(true);
   React.useEffect(() => {
     mounted.current = true;
@@ -275,7 +277,9 @@ export function DataTable<T>({
   }, [state.globalFilter, state.columnFilters]);
 
   const canExport = Boolean(exportCsv) && (!server || Boolean(exportCsv && exportCsv.onServerExport));
-  const canExportXlsx = server && Boolean(exportXlsx);
+  const canExportXlsx = server
+    ? typeof exportXlsx === 'object'
+    : exportXlsx === true && Boolean(exportCsv);
   /** Runs a server export; a returned promise keeps `kind` as the busy export until it settles either way. */
   const runServerExport = (kind: 'csv' | 'xlsx', result: void | Promise<unknown>) => {
     if (result && typeof (result as Promise<unknown>).then === 'function') {
@@ -286,9 +290,43 @@ export function DataTable<T>({
       (result as Promise<unknown>).then(done, done);
     }
   };
+  /** Rows (filtered and sorted, every page) and columns (visible, exportable) shared by the CSV and Excel files. */
+  const exportSelection = () => ({
+    rows: table.getPrePaginationRowModel().rows,
+    columns: visibleColumns.filter((c) => {
+      const csv = c.columnDef.meta?.csv;
+      return csv !== false && (c.accessorFn != null || typeof csv === 'function');
+    }),
+  });
   const handleExportXlsx = () => {
     if (!exportXlsx) return;
-    runServerExport('xlsx', exportXlsx.onServerExport(state));
+    if (server) {
+      if (typeof exportXlsx === 'object') runServerExport('xlsx', exportXlsx.onServerExport(state));
+      return;
+    }
+    if (!exportCsv) return;
+    const { rows, columns: selected } = exportSelection();
+    const xlsxColumns: XlsxColumn<Row<T>>[] = selected.map((c) => {
+      const meta = c.columnDef.meta;
+      return {
+        header: meta?.label ?? c.id,
+        get: (row) => {
+          if (meta?.xlsx) return meta.xlsx(row.original);
+          const value = row.getValue(c.id);
+          if (typeof value === 'number' && !meta?.csv) return value;
+          return typeof meta?.csv === 'function' ? meta.csv(row.original) : cellToCsv(value);
+        },
+      };
+    });
+    setExportError(false);
+    setExporting('xlsx');
+    downloadXlsx(exportCsv.filename.replace(/\.csv$/i, ''), rows, xlsxColumns)
+      .catch(() => {
+        if (mounted.current) setExportError(true);
+      })
+      .finally(() => {
+        if (mounted.current) setExporting(null);
+      });
   };
   const handleExport = () => {
     if (!exportCsv) return;
@@ -296,20 +334,16 @@ export function DataTable<T>({
       runServerExport('csv', exportCsv.onServerExport?.(state));
       return;
     }
-    const csvColumns: CsvColumn<Row<T>>[] = visibleColumns
-      .filter((c) => {
-        const csv = c.columnDef.meta?.csv;
-        return csv !== false && (c.accessorFn != null || typeof csv === 'function');
-      })
-      .map((c) => {
-        const csv = c.columnDef.meta?.csv;
-        return {
-          header: c.columnDef.meta?.label ?? c.id,
-          get: (row) =>
-            typeof csv === 'function' ? csv(row.original) : cellToCsv(row.getValue(c.id)),
-        };
-      });
-    downloadCsv(exportCsv.filename, toCsv(table.getPrePaginationRowModel().rows, csvColumns));
+    const { rows, columns: selected } = exportSelection();
+    const csvColumns: CsvColumn<Row<T>>[] = selected.map((c) => {
+      const csv = c.columnDef.meta?.csv;
+      return {
+        header: c.columnDef.meta?.label ?? c.id,
+        get: (row) =>
+          typeof csv === 'function' ? csv(row.original) : cellToCsv(row.getValue(c.id)),
+      };
+    });
+    downloadCsv(exportCsv.filename, toCsv(rows, csvColumns));
   };
 
   const showSkeleton = loading && (!server || data.length === 0);
@@ -414,6 +448,11 @@ export function DataTable<T>({
         exporting={exporting}
         actions={toolbarActions}
       />
+      {exportError ? (
+        <p role="alert" className="px-4 py-2 text-sm text-destructive">
+          No se pudo generar el archivo de Excel. Inténtalo de nuevo o recarga la página.
+        </p>
+      ) : null}
       <ActiveFilters tags={tags} onClearAll={clearAll} />
       <DataTableHighlightContext.Provider value={highlight}>
         <div

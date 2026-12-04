@@ -222,6 +222,7 @@ function MeasureTable({
           measure.label,
           (row) => row.values[measure.name] ?? null,
           (value) => formatValue(value, measure.format),
+          { percent: measure.format === 'percent' ? 'fraction' : undefined },
         ),
       ),
     ];

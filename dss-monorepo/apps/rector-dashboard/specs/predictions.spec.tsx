@@ -191,6 +191,9 @@ describe('Rector prediction results table (server mode)', () => {
     await screen.findByText('S000');
   }
 
+  // The download tests replace these by assignment, which `vi.restoreAllMocks()` does not undo.
+  const originalUrl = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+
   beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://localhost:3006');
     vi.stubGlobal('fetch', vi.fn());
@@ -204,6 +207,9 @@ describe('Rector prediction results table (server mode)', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    URL.createObjectURL = originalUrl.create;
+    URL.revokeObjectURL = originalUrl.revoke;
   });
 
   it('reads the first page with the table defaults and takes the total from filtered_count', async () => {

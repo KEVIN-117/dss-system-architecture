@@ -4,9 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataTable } from './data-table';
 import type { DataTableProps, DataTableState } from './types';
 import { COLUMNS, ROWS, stubBrowserApis, type AuditRow } from './test-utils';
+import { readXlsx } from './xlsx-test-utils';
+
+const library = vi.hoisted(() => ({ failWrite: false }));
+vi.mock('write-excel-file/universal', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('write-excel-file/universal')>();
+  return {
+    ...actual,
+    default: ((...args: Parameters<typeof actual.default>) => {
+      if (library.failWrite) throw new Error('write failed');
+      return actual.default(...args);
+    }) as typeof actual.default,
+  };
+});
 
 beforeEach(() => {
   stubBrowserApis();
+  library.failWrite = false;
 });
 afterEach(() => {
   cleanup();
@@ -211,10 +225,168 @@ describe('Excel export button', () => {
     expect(csvButton().disabled).toBe(false);
   });
 
-  it('shows no Excel button in client mode (browser generation is out of scope)', () => {
-    setup({ exportCsv: { filename: 'x' }, exportXlsx: { onServerExport: vi.fn() } });
+  it('shows no Excel button in client mode with a server handler, nor in server mode with `true`', () => {
+    const { unmount } = setup({ exportCsv: { filename: 'x' }, exportXlsx: { onServerExport: vi.fn() } });
     expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
     expect(csvButton()).toBeTruthy();
+    unmount();
+    setup({ ...serverBase, exportCsv: { filename: 'x', onServerExport: vi.fn() }, exportXlsx: true });
+    expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
+  });
+});
+
+describe('Excel export in client mode', () => {
+  const xlsxButton = () => screen.getByRole('button', { name: 'Exportar Excel' }) as HTMLButtonElement;
+  const csvButton = () => screen.getByRole('button', { name: 'Exportar CSV' }) as HTMLButtonElement;
+  let blobs: Blob[];
+  let downloads: string[];
+  const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+
+  beforeEach(() => {
+    blobs = [];
+    downloads = [];
+    URL.createObjectURL = (blob: Blob | MediaSource) => {
+      blobs.push(blob as Blob);
+      return 'blob:test';
+    };
+    URL.revokeObjectURL = () => undefined;
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+  });
+  afterEach(() => {
+    URL.createObjectURL = original.create;
+    URL.revokeObjectURL = original.revoke;
+    vi.restoreAllMocks();
+  });
+
+  const filtered = ROWS.filter((r) => r.actor === 'admin.dss');
+  const clientProps = {
+    exportCsv: { filename: 'auditoria.csv' },
+    exportXlsx: true as const,
+    defaultState: {
+      pageSize: 10,
+      columnFilters: [{ id: 'actor', value: 'admin.dss' }],
+      sorting: [{ id: 'at', desc: true }],
+    },
+  };
+
+  it('downloads every filtered row in screen order with the visible columns (C1)', async () => {
+    setup(clientProps);
+    expect(bodyRows()).toHaveLength(10);
+    fireEvent.click(xlsxButton());
+    await vi.waitFor(() => expect(downloads).toEqual(['auditoria.xlsx']));
+    const sheet = await readXlsx(blobs[0]);
+    expect(sheet[0].map((c) => c.value)).toEqual(['Fecha', 'Actor', 'Acción', 'Resultado']);
+    expect(sheet).toHaveLength(filtered.length + 1);
+    expect(filtered.length).toBeGreaterThan(10);
+    const expected = [...filtered].reverse().map((r) => r.at.toISOString());
+    expect(sheet.slice(1).map((r) => r[0].value)).toEqual(expected);
+    expect(sheet.slice(1).every((r) => r[1].value === 'admin.dss')).toBe(true);
+  });
+
+  it('leaves out hidden columns', async () => {
+    setup({ ...clientProps, defaultState: { ...clientProps.defaultState, columnVisibility: { outcome: false } } });
+    fireEvent.click(xlsxButton());
+    await vi.waitFor(() => expect(blobs).toHaveLength(1));
+    expect((await readXlsx(blobs[0]))[0].map((c) => c.value)).toEqual(['Fecha', 'Actor', 'Acción']);
+  });
+
+  it('writes a numeric value as a number and uses meta.xlsx when present (C2)', async () => {
+    const columns: ColumnDef<Period>[] = [
+      { id: 'name', accessorKey: 'name', meta: { label: 'Nombre' } },
+      { id: 'total', accessorKey: 'total', meta: { label: 'Total' } },
+      {
+        id: 'share',
+        accessorKey: 'total',
+        meta: {
+          label: 'Parte',
+          csv: (r) => `${r.total} %`,
+          xlsx: (r) => ({ value: r.total / 100, format: '0.0%' }),
+        },
+      },
+    ];
+    setupPeriods({ columns, exportCsv: { filename: 'p' }, exportXlsx: true });
+    fireEvent.click(xlsxButton());
+    await vi.waitFor(() => expect(blobs).toHaveLength(1));
+    const sheet = await readXlsx(blobs[0]);
+    expect(sheet[1][1]).toMatchObject({ type: 'number', value: 10 });
+    expect(sheet[1][2]).toMatchObject({ type: 'number', value: 0.1, format: '0.0%' });
+  });
+
+  it('keeps the CSV text for a value the column formats itself', async () => {
+    const columns: ColumnDef<Period>[] = [
+      { id: 'name', accessorKey: 'name', meta: { label: 'Nombre' } },
+      { id: 'total', accessorKey: 'total', meta: { label: 'Total', csv: (r) => `${r.total},0` } },
+    ];
+    setupPeriods({ columns, exportCsv: { filename: 'p' }, exportXlsx: true });
+    fireEvent.click(xlsxButton());
+    await vi.waitFor(() => expect(blobs).toHaveLength(1));
+    expect((await readXlsx(blobs[0]))[1][1]).toMatchObject({ type: 'text', value: '10,0' });
+  });
+
+  it('neutralizes a text that starts like a formula (C4)', async () => {
+    setupPeriods({
+      data: [{ id: 'p1', name: '@SUM(A1)', year: 2026, total: 1 }],
+      exportCsv: { filename: 'p' },
+      exportXlsx: true,
+    });
+    fireEvent.click(xlsxButton());
+    await vi.waitFor(() => expect(blobs).toHaveLength(1));
+    expect((await readXlsx(blobs[0]))[1][0]).toMatchObject({ type: 'text', value: "'@SUM(A1)" });
+  });
+
+  it('shows no Excel button without a CSV filename to name the file', () => {
+    setup({ exportXlsx: true });
+    expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
+  });
+
+  it('shows the busy state while the file is generated and disables the CSV button', async () => {
+    setup(clientProps);
+    fireEvent.click(xlsxButton());
+    expect(xlsxButton().getAttribute('aria-busy')).toBe('true');
+    expect(csvButton().disabled).toBe(true);
+    await vi.waitFor(() => expect(xlsxButton().getAttribute('aria-busy')).toBeNull());
+    expect(csvButton().disabled).toBe(false);
+  });
+
+  it.each([
+    ['the writer fails', () => (library.failWrite = true)],
+    [
+      'the file cannot be created',
+      () => {
+        URL.createObjectURL = () => {
+          throw new Error('quota');
+        };
+      },
+    ],
+  ])('announces the failure and lets the user retry when %s (C6)', async (_label, breakIt) => {
+    breakIt();
+    setup(clientProps);
+    fireEvent.click(xlsxButton());
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(
+      'No se pudo generar el archivo de Excel. Inténtalo de nuevo o recarga la página.',
+    );
+    expect(xlsxButton().disabled).toBe(false);
+    expect(xlsxButton().getAttribute('aria-busy')).toBeNull();
+    expect(downloads).toEqual([]);
+
+    library.failWrite = false;
+    URL.createObjectURL = (blob: Blob | MediaSource) => {
+      blobs.push(blob as Blob);
+      return 'blob:test';
+    };
+    fireEvent.click(xlsxButton());
+    await vi.waitFor(() => expect(downloads).toEqual(['auditoria.xlsx']));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('leaves the CSV export and the toolbar of a table without the option unchanged (C7)', () => {
+    setup({ exportCsv: { filename: 'auditoria.csv' } });
+    expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
+    fireEvent.click(csvButton());
+    expect(downloads).toEqual(['auditoria.csv']);
   });
 });
 

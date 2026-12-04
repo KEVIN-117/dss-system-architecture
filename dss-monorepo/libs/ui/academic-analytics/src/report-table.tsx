@@ -1,6 +1,6 @@
 'use client';
 
-import { DataTable, type DataTableProps } from '@dss-monorepo/design-system';
+import { DataTable, type DataTableProps, type XlsxValue } from '@dss-monorepo/design-system';
 
 /** A DataTable column definition, taken from the design system so this lib needs no TanStack dependency. */
 export type ReportColumn<T> = DataTableProps<T>['columns'][number];
@@ -28,14 +28,29 @@ export function textColumn<T>(
  * Measure column. The BFF sends masked cells as `null`, which `get` returns as `null`: they render with
  * `format` (the placeholder), are exported as the placeholder, and sort after every real value in both
  * directions. The accessor hands TanStack `undefined` for them, the only value `sortUndefined` handles.
+ *
+ * The Excel cell holds the raw number, not the formatted text: a masked or non finite value is the placeholder.
+ * `percent: true` marks a column of percentage points (0 to 100, as `45.3` for 45,3 %); `percent: 'fraction'` one
+ * that already holds fractions (0 to 1). Both are written as a fraction with a percent format.
  */
 export function numberColumn<T>(
   id: string,
   label: string,
   get: (row: T) => number | null,
   format: (value: number | null) => string,
-  options: { cellClassName?: (row: T) => string | undefined } = {},
+  options: {
+    cellClassName?: (row: T) => string | undefined;
+    percent?: true | 'fraction';
+  } = {},
 ): ReportColumn<T> {
+  const xlsx = (row: T): XlsxValue => {
+    const value = get(row);
+    if (value === null || !Number.isFinite(value)) return MASKED_PLACEHOLDER;
+    if (!options.percent) return value;
+    // toPrecision drops the float noise of the division (45.3 / 100 is 0.45299999999999996).
+    const fraction = options.percent === 'fraction' ? value : Number((value / 100).toPrecision(15));
+    return { value: fraction, format: '0.0%' };
+  };
   return {
     id,
     accessorFn: (row) => get(row) ?? undefined,
@@ -48,6 +63,7 @@ export function numberColumn<T>(
       // Search covers the dimension columns; a number typed in the box must not hit measure cells.
       searchable: false,
       csv: (row) => format(get(row)),
+      xlsx,
     },
     cell: ({ row }) => (
       <span className={['tabular-nums', options.cellClassName?.(row.original)].filter(Boolean).join(' ')}>
@@ -59,7 +75,7 @@ export function numberColumn<T>(
 
 /**
  * Client-mode DataTable over rows the BFF already returned (and masked): search on the dimension (label)
- * columns only, column sorting, 10 rows per page and CSV of the filtered + sorted rows.
+ * columns only, column sorting, 10 rows per page and CSV or Excel of the filtered + sorted rows.
  */
 export function ReportTable<T extends { id: string }>({
   caption,
@@ -75,7 +91,7 @@ export function ReportTable<T extends { id: string }>({
   columns: ReportColumn<T>[];
   rows: T[];
   empty: string;
-  /** CSV file name, without extension. */
+  /** CSV file name, without extension; the Excel file reuses it. */
   filename: string;
   /** `false` for short fixed tables. */
   search?: boolean;
@@ -93,6 +109,7 @@ export function ReportTable<T extends { id: string }>({
       search={search ? { placeholder: 'Buscar en la tabla' } : false}
       showColumnFilters={false}
       exportCsv={{ filename }}
+      exportXlsx
       emptyMessage={empty}
       hidePaginationWhenSinglePage={hidePaginationWhenSinglePage}
     />
