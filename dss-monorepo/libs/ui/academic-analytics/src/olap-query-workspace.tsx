@@ -34,6 +34,7 @@ import {
   FilterModal,
   MDXModal,
   MemberSelectionModal,
+  neutralizeFormula,
   OrderModal,
   QueryCanvas,
   Select,
@@ -1001,7 +1002,7 @@ export function OlapQueryWorkspace({ embedded = false, role, renderExplorer, onO
     const lines = displayResult.cellset.map((row) =>
       row
         .map((cell) => {
-          const val = (cell.value ?? '').replace(/"/g, '""');
+          const val = neutralizeCsvCell(cell.value ?? '').replace(/"/g, '""');
           return `"${val}"`;
         })
         .join(','),
@@ -1569,6 +1570,13 @@ export function OlapQueryWorkspace({ embedded = false, role, renderExplorer, onO
       )}
     </Container>
   );
+}
+
+/** A formatted number with a sign (`-12.5`, `+1,234`, `-3.5%`) cannot run as a formula. */
+const SIGNED_NUMBER = /^[+-]\d[\d.,]*%?$/;
+
+function neutralizeCsvCell(value: string): string {
+  return SIGNED_NUMBER.test(value) ? value : neutralizeFormula(value);
 }
 
 const MEMBER_LIST_LIMIT = 500;

@@ -99,7 +99,11 @@ vi.mock('@dss-monorepo/olap-data-access', async () => {
 });
 
 // Light stand-ins: they expose just the props the workspace wires up.
-vi.mock('@dss-monorepo/design-system', () => ({
+vi.mock('@dss-monorepo/design-system', async (importOriginal) => {
+  const { neutralizeFormula } = await importOriginal<typeof import('@dss-monorepo/design-system')>();
+  return {
+  // The real function: the export must be protected by what the design system ships.
+  neutralizeFormula,
   Button: ({ children, ...p }: React.ComponentProps<'button'>) => (
     <button {...p}>{children}</button>
   ),
@@ -242,7 +246,8 @@ vi.mock('@dss-monorepo/design-system', () => ({
         </button>
       </div>
     ) : null,
-}));
+  };
+});
 
 const cellsetOf = (label: string) => ({
   cellset: [[{ value: label, type: 'ROW_HEADER_HEADER' }], [{ value: 'x', type: 'ROW_HEADER' }]],
@@ -587,6 +592,80 @@ describe('OlapQueryWorkspace', () => {
           expressions: ['5', '[Measures].[Tasa de reprobación]'],
         },
       ]);
+    });
+  });
+
+  describe('CSV export', () => {
+    const cell = (value: string, type = 'DATA_CELL') => ({ value, type });
+
+    /** Runs a preset, clicks "Exportar a CSV" and returns the exported Blob and anchor. */
+    async function exportCsv(cellset: { value: string; type: string }[][]) {
+      mocks.executeQuery.mockResolvedValue({ cellset });
+      const blobs: Blob[] = [];
+      URL.createObjectURL = vi.fn((blob: Blob) => {
+        blobs.push(blob);
+        return 'blob:x';
+      });
+      URL.revokeObjectURL = vi.fn();
+      let download = '';
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, 'click')
+        .mockImplementation(function (this: HTMLAnchorElement) {
+          download = this.download;
+        });
+      await openWorkspace();
+      await applyPreset('evolucion-tasa-reprobacion');
+      fireEvent.click(await screen.findByTitle('Exportar a CSV'));
+      click.mockRestore();
+      expect(blobs).toHaveLength(1);
+      // jsdom's Blob has no arrayBuffer(); FileReader keeps the raw bytes, BOM included.
+      const bytes = await new Promise<Uint8Array>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+        reader.readAsArrayBuffer(blobs[0]);
+      });
+      return {
+        blob: blobs[0],
+        download,
+        hasBom: bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf,
+        // TextDecoder drops the BOM by default; keeping it makes a lost BOM visible.
+        text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes),
+      };
+    }
+
+    it('C1: neutralizes a label that looks like a formula, keeping the quote doubling', async () => {
+      const { text } = await exportCsv([[cell('=HYPERLINK("http://x")', 'COLUMN_HEADER')]]);
+      expect(text.replace('﻿', '')).toBe('"\'=HYPERLINK(""http://x"")"');
+    });
+
+    it('C2: prefixes every formula trigger, in headers and values alike', async () => {
+      const triggers = ['=1', '+A1', '-1+1', '@SUM(A1)', '\tx', '\rx'];
+      const { text } = await exportCsv([
+        triggers.map((value) => cell(value, 'COLUMN_HEADER')),
+        triggers.map((value) => cell(value)),
+      ]);
+      const expected = triggers.map((value) => `"'${value}"`).join(',');
+      expect(text.replace('﻿', '')).toBe(`${expected}\r\n${expected}`);
+    });
+
+    it('C3: leaves signed numbers untouched and neutralizes signed non-numbers', async () => {
+      const { text } = await exportCsv([
+        [cell('-12.5'), cell('+1,234'), cell('-3.5%'), cell('-1+1'), cell('+A1')],
+      ]);
+      expect(text.replace('﻿', '')).toBe('"-12.5","+1,234","-3.5%","\'-1+1","\'+A1"');
+    });
+
+    it('C4: keeps separator, quotes, BOM, CRLF without a trailing one and file name', async () => {
+      const { text, hasBom, download, blob } = await exportCsv([
+        [cell('Carrera', 'COLUMN_HEADER'), cell('Dice "hola", ok', 'COLUMN_HEADER')],
+        [cell('Sistemas', 'ROW_HEADER'), cell('1,234')],
+      ]);
+      expect(hasBom).toBe(true);
+      expect(text.startsWith('﻿')).toBe(true);
+      expect(text.slice(1)).toBe('"Carrera","Dice ""hola"", ok"\r\n"Sistemas","1,234"');
+      expect(text.endsWith('\r\n')).toBe(false);
+      expect(blob.type).toBe('text/csv;charset=utf-8;');
+      expect(download).toMatch(/^saiku-analisis-\d{4}-\d{2}-\d{2}\.csv$/);
     });
   });
 });
