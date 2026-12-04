@@ -7,6 +7,7 @@ import { invalidQuery } from './list-query';
  * type, sort, search and filters as the publication read (allowlists of prediction-service and of the
  * GraphQL `predictionPublication` query), without `limit`/`offset`: the export is not paged.
  */
+const FORMATS = new Set(['csv', 'xlsx']);
 const EVENT_TYPES = new Set(['program_dropout', 'student_backlog', 'student_gpa']);
 const SORT_FIELDS = new Set(['event_probability', 'predicted_class', 'subject_ref', 'program_ref']);
 const MAX_SORTS = 3;
@@ -31,6 +32,14 @@ export function readPredictionExportQuery(request: Request): PredictionExportQue
   if (!CUT_ID.test(cutId)) errors.push('cut_id no es válido.');
   params.set('program_ref', programRef);
   params.set('cut_id', cutId);
+
+  // `format` is optional (CSV by default) but, when present, exactly once and either `csv` or `xlsx`.
+  const formats = source.getAll('format');
+  if (formats.length > 1) errors.push('format no puede repetirse.');
+  else if (formats.length === 1) {
+    if (FORMATS.has(formats[0])) params.set('format', formats[0]);
+    else errors.push('format no es válido.');
+  }
 
   const eventType = source.get('event_type');
   if (eventType !== null) {

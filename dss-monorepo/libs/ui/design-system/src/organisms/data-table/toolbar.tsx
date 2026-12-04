@@ -29,7 +29,9 @@ interface Props<T> {
   onQuickFilter: (columnId: string, value: string) => void;
   onColumnVisibility: (columnId: string, visible: boolean) => void;
   onExport?: () => void;
-  exporting?: boolean;
+  onExportXlsx?: () => void;
+  /** The export in progress: its button shows the spinner and the other one is disabled. */
+  exporting?: 'csv' | 'xlsx' | null;
   actions?: React.ReactNode;
 }
 
@@ -47,7 +49,8 @@ export function Toolbar<T>({
   onQuickFilter,
   onColumnVisibility,
   onExport,
-  exporting = false,
+  onExportXlsx,
+  exporting = null,
   actions,
 }: Props<T>) {
   const hideable = table
@@ -163,10 +166,25 @@ export function Toolbar<T>({
           variant="outline"
           size="lg"
           iconLeft={<Download aria-hidden="true" />}
-          loading={exporting}
+          loading={exporting === 'csv'}
+          disabled={exporting === 'xlsx'}
           onClick={onExport}
         >
           Exportar CSV
+        </Button>
+      ) : null}
+
+      {onExportXlsx ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          iconLeft={<Download aria-hidden="true" />}
+          loading={exporting === 'xlsx'}
+          disabled={exporting === 'csv'}
+          onClick={onExportXlsx}
+        >
+          Exportar Excel
         </Button>
       ) : null}
     </div>

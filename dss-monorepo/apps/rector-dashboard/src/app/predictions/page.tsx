@@ -274,9 +274,9 @@ function PredictionsContent() {
     void readCurrent(tableState, true);
   }, [publication?.status, loading, loadedKey, queryKey, readCurrent, tableState]);
 
-  /** CSV of the whole filtered publication (not just this page), through the BFF export route. */
-  const exportCsv = useCallback(
-    async (requested: DataTableState) => {
+  /** CSV or Excel of the whole filtered publication (not just this page), through the BFF export route. */
+  const exportPublication = useCallback(
+    async (requested: DataTableState, format: 'csv' | 'xlsx') => {
       setExportError('');
       try {
         const { sort, q, predictedClass } = resultQuery(requested);
@@ -284,6 +284,7 @@ function PredictionsContent() {
         for (const item of sort) params.append('sort', `${item.field},${item.direction === 'DESC' ? 'desc' : 'asc'}`);
         if (q) params.set('q', q);
         for (const value of predictedClass ?? []) params.append('predicted_class', value);
+        if (format === 'xlsx') params.set('format', format);
         const response = await fetch(predictionBffUrl(`v1/prediction-publications/export?${params}`), {
           credentials: 'include',
           cache: 'no-store',
@@ -308,7 +309,7 @@ function PredictionsContent() {
         const anchor = document.createElement('a');
         anchor.href = url;
         anchor.download =
-          dispositionFilename(response.headers.get('Content-Disposition')) ?? `predicciones-${programRef.trim()}.csv`;
+          dispositionFilename(response.headers.get('Content-Disposition')) ?? `predicciones-${programRef.trim()}.${format}`;
         anchor.style.display = 'none';
         document.body.appendChild(anchor);
         anchor.click();
@@ -633,7 +634,12 @@ function PredictionsContent() {
                       loading={loading}
                       search={{ placeholder: 'Buscar estudiante', label: 'Buscar estudiante' }}
                       exportCsv={
-                        canExport ? { filename: 'predicciones', onServerExport: (next) => exportCsv(next) } : false
+                        canExport
+                          ? { filename: 'predicciones', onServerExport: (next) => exportPublication(next, 'csv') }
+                          : false
+                      }
+                      exportXlsx={
+                        canExport ? { onServerExport: (next) => exportPublication(next, 'xlsx') } : false
                       }
                       emptyMessage="Esta publicación no tiene resultados."
                     />

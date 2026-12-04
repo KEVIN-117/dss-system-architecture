@@ -126,6 +126,98 @@ describe('export busy state', () => {
   });
 });
 
+describe('Excel export button', () => {
+  const serverBase = { mode: 'server', data: ROWS.slice(0, 3), totalRows: 3 } as const;
+  const csvButton = () => screen.getByRole('button', { name: 'Exportar CSV' }) as HTMLButtonElement;
+  const xlsxButton = () => screen.getByRole('button', { name: 'Exportar Excel' }) as HTMLButtonElement;
+
+  it('shows the button next to the CSV one and calls its own handler with the state', () => {
+    const onCsv = vi.fn();
+    const onXlsx = vi.fn();
+    setup({
+      ...serverBase,
+      exportCsv: { filename: 'x', onServerExport: onCsv },
+      exportXlsx: { onServerExport: onXlsx },
+    });
+    expect(csvButton().nextElementSibling).toBe(xlsxButton());
+    fireEvent.click(xlsxButton());
+    expect(onXlsx).toHaveBeenCalledTimes(1);
+    expect(onCsv).not.toHaveBeenCalled();
+    expect(onXlsx.mock.calls[0][0]).toHaveProperty('sorting');
+  });
+
+  it('shows the busy state on the pressed button and disables the other one, then recovers on success', async () => {
+    let release: () => void = () => undefined;
+    const onXlsx = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
+    setup({
+      ...serverBase,
+      exportCsv: { filename: 'x', onServerExport: vi.fn() },
+      exportXlsx: { onServerExport: onXlsx },
+    });
+    fireEvent.click(xlsxButton());
+    expect(xlsxButton().getAttribute('aria-busy')).toBe('true');
+    expect(xlsxButton().disabled).toBe(true);
+    expect(csvButton().disabled).toBe(true);
+    expect(csvButton().getAttribute('aria-busy')).toBeNull();
+    await act(async () => release());
+    expect(xlsxButton().getAttribute('aria-busy')).toBeNull();
+    expect(xlsxButton().disabled).toBe(false);
+    expect(csvButton().disabled).toBe(false);
+  });
+
+  it('disables the Excel button while the CSV export is pending, then recovers on rejection', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const onCsv = vi.fn(() => new Promise<void>((_, reject) => (fail = reject)));
+    setup({
+      ...serverBase,
+      exportCsv: { filename: 'x', onServerExport: onCsv },
+      exportXlsx: { onServerExport: vi.fn() },
+    });
+    fireEvent.click(csvButton());
+    expect(csvButton().getAttribute('aria-busy')).toBe('true');
+    expect(xlsxButton().disabled).toBe(true);
+    expect(xlsxButton().getAttribute('aria-busy')).toBeNull();
+    await act(async () => fail(new Error('boom')));
+    expect(csvButton().disabled).toBe(false);
+    expect(xlsxButton().disabled).toBe(false);
+  });
+
+  it('recovers both buttons when the Excel export rejects', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const onXlsx = vi.fn(() => new Promise<void>((_, reject) => (fail = reject)));
+    setup({
+      ...serverBase,
+      exportCsv: { filename: 'x', onServerExport: vi.fn() },
+      exportXlsx: { onServerExport: onXlsx },
+    });
+    fireEvent.click(xlsxButton());
+    await act(async () => fail(new Error('boom')));
+    expect(xlsxButton().disabled).toBe(false);
+    expect(csvButton().disabled).toBe(false);
+  });
+
+  it('works without the CSV button', () => {
+    setup({ ...serverBase, exportXlsx: { onServerExport: vi.fn() } });
+    expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
+    expect(xlsxButton().disabled).toBe(false);
+  });
+
+  it.each([
+    ['without exportXlsx', {}],
+    ['with exportXlsx: false', { exportXlsx: false as const }],
+  ])('leaves the toolbar unchanged %s', (_label, extra) => {
+    setup({ ...serverBase, exportCsv: { filename: 'x', onServerExport: vi.fn() }, ...extra });
+    expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
+    expect(csvButton().disabled).toBe(false);
+  });
+
+  it('shows no Excel button in client mode (browser generation is out of scope)', () => {
+    setup({ exportCsv: { filename: 'x' }, exportXlsx: { onServerExport: vi.fn() } });
+    expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
+    expect(csvButton()).toBeTruthy();
+  });
+});
+
 describe('sticky header, footer and pagination', () => {
   it('wraps the table in a bounded scroll container with a sticky header', () => {
     setup({ stickyHeader: true, maxHeight: '20rem' });

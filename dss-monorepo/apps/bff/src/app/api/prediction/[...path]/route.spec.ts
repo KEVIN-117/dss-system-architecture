@@ -358,6 +358,122 @@ describe('Prediction BFF route', () => {
       expect(response.headers.get('cache-control')).toBe('no-store');
     });
 
+    describe('Excel format (EXP-003)', () => {
+      const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const BYTES = [0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0x10, 0x80];
+
+      function xlsxUpstream() {
+        return new Response(new Uint8Array(BYTES), {
+          status: 200,
+          headers: {
+            'Content-Type': XLSX,
+            'Content-Disposition': 'attachment; filename="predicciones-20261130-1200.xlsx"',
+          },
+        });
+      }
+
+      it('answers 401 without a session, before calling Prediction Service', async () => {
+        authenticateRequest.mockResolvedValue({
+          authenticated: false,
+          response: NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
+        });
+        const upstream = vi.fn();
+        vi.stubGlobal('fetch', upstream);
+
+        const response = await GET(new Request(`${EXPORT}?program_ref=P01&cut_id=42&format=xlsx`), context);
+
+        expect(response.status).toBe(401);
+        expect(upstream).not.toHaveBeenCalled();
+      });
+
+      it('answers 403 with format=xlsx when prediction:export is missing, without calling upstream', async () => {
+        authenticateRequest.mockResolvedValue(authentication);
+        requirePermissions.mockReturnValueOnce(NextResponse.json({ error: 'Forbidden' }, { status: 403 }) as never);
+        const upstream = vi.fn();
+        vi.stubGlobal('fetch', upstream);
+
+        const response = await GET(new Request(`${EXPORT}?program_ref=P01&cut_id=42&format=xlsx`), context);
+
+        expect(response.status).toBe(403);
+        expect(requirePermissions).toHaveBeenCalledWith(authentication.value, ['prediction:export']);
+        expect(upstream).not.toHaveBeenCalled();
+      });
+
+      it('forwards format=xlsx with the xlsx Accept and streams the body through with its headers', async () => {
+        process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+        authenticateRequest.mockResolvedValue(authentication);
+        const source = xlsxUpstream();
+        const upstream = vi.fn().mockResolvedValue(source);
+        vi.stubGlobal('fetch', upstream);
+
+        const response = await GET(
+          new Request(`${EXPORT}?program_ref=P01&cut_id=42&format=xlsx&sort=event_probability,desc&q=ana`),
+          context,
+        );
+
+        const [url, options] = upstream.mock.calls[0] as [URL, RequestInit];
+        expect(url.searchParams.get('format')).toBe('xlsx');
+        expect(url.searchParams.get('q')).toBe('ana');
+        expect(url.searchParams.getAll('sort')).toEqual(['event_probability,desc']);
+        expect(new Headers(options.headers).get('accept')).toBe(XLSX);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toBe(XLSX);
+        expect(response.headers.get('content-disposition')).toBe('attachment; filename="predicciones-20261130-1200.xlsx"');
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        // Streamed through: the BFF did not read the upstream body, and the bytes arrive intact.
+        expect(source.bodyUsed).toBe(false);
+        expect(Array.from(new Uint8Array(await response.arrayBuffer()))).toEqual(BYTES);
+      });
+
+      it('keeps asking for text/csv, without sending format, when none is requested', async () => {
+        process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+        authenticateRequest.mockResolvedValue(authentication);
+        const upstream = vi.fn().mockResolvedValue(csvUpstream());
+        vi.stubGlobal('fetch', upstream);
+
+        await GET(new Request(`${EXPORT}?program_ref=P01&cut_id=42`), context);
+
+        const [url, options] = upstream.mock.calls[0] as [URL, RequestInit];
+        expect(url.searchParams.has('format')).toBe(false);
+        expect(new Headers(options.headers).get('accept')).toBe('text/csv');
+      });
+
+      it.each(['pdf', 'XLSX', '', 'xlsx&format=csv', 'csv&format=xlsx', 'xlsx&format=xlsx', 'csv&format='])(
+        'rejects format=%s with 400 INVALID_QUERY without calling upstream',
+        async (format) => {
+          process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+          authenticateRequest.mockResolvedValue(authentication);
+          const upstream = vi.fn();
+          vi.stubGlobal('fetch', upstream);
+
+          const response = await GET(new Request(`${EXPORT}?program_ref=P01&cut_id=42&format=${format}`), context);
+
+          expect(response.status).toBe(400);
+          expect(await response.json()).toMatchObject({ code: 'INVALID_QUERY' });
+          expect(upstream).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        [403, { code: 'INSUFFICIENT_SCOPE', detail: 'The account cannot export predictions.' }, 'Export forbidden'],
+        [422, { code: 'EXPORT_LIMIT_EXCEEDED', detail: 'La exportación supera el máximo de 10000 filas.' }, 'Export rejected'],
+        [503, { code: 'EXPORT_AUDIT_UNAVAILABLE', detail: 'No se pudo registrar la auditoría.' }, 'Export audit unavailable'],
+        [503, { code: 'EXPORT_GENERATION_FAILED', detail: 'No se pudo generar el archivo Excel; inténtalo más tarde.' }, 'Export generation failed'],
+      ])('maps an upstream %s %s to the usual error JSON for xlsx', async (status, problem, error) => {
+        process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+        authenticateRequest.mockResolvedValue(authentication);
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...problem, status }), {
+          status, headers: { 'Content-Type': 'application/problem+json' },
+        })));
+
+        const response = await GET(new Request(`${EXPORT}?program_ref=P01&cut_id=42&format=xlsx`), context);
+
+        expect(response.status).toBe(status);
+        expect(await response.json()).toEqual({ error, ...problem });
+        expect(response.headers.get('cache-control')).toBe('no-store');
+      });
+    });
+
     it('reports an upstream failure as a bad gateway', async () => {
       process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
       authenticateRequest.mockResolvedValue(authentication);
