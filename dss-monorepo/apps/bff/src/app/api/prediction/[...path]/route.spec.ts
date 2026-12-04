@@ -474,6 +474,52 @@ describe('Prediction BFF route', () => {
       });
     });
 
+    describe('CORS exposure of the filename', () => {
+      const PORTAL = 'http://localhost:3001';
+
+      it.each([
+        ['csv', ''],
+        ['xlsx', '&format=xlsx'],
+      ])('exposes Content-Disposition to an allowed origin on the %s export', async (_format, query) => {
+        vi.stubEnv('BFF_ALLOWED_ORIGINS', PORTAL);
+        try {
+          process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+          authenticateRequest.mockResolvedValue(authentication);
+          vi.stubGlobal('fetch', vi.fn().mockResolvedValue(csvUpstream()));
+
+          const response = await GET(
+            new Request(`${EXPORT}?program_ref=P01&cut_id=42${query}`, { headers: { Origin: PORTAL } }),
+            context,
+          );
+
+          expect(response.status).toBe(200);
+          expect(response.headers.get('access-control-allow-origin')).toBe(PORTAL);
+          expect(response.headers.get('access-control-expose-headers')).toBe('Content-Disposition');
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
+
+      it('does not expose it to an origin that is not allowed', async () => {
+        vi.stubEnv('BFF_ALLOWED_ORIGINS', PORTAL);
+        try {
+          process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
+          authenticateRequest.mockResolvedValue(authentication);
+          vi.stubGlobal('fetch', vi.fn().mockResolvedValue(csvUpstream()));
+
+          const response = await GET(
+            new Request(`${EXPORT}?program_ref=P01&cut_id=42`, { headers: { Origin: 'http://evil.example' } }),
+            context,
+          );
+
+          expect(response.headers.get('access-control-expose-headers')).toBeNull();
+          expect(response.headers.get('access-control-allow-origin')).toBeNull();
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
+    });
+
     it('reports an upstream failure as a bad gateway', async () => {
       process.env.PREDICTION_SERVICE_URL = 'http://prediction-service:8000';
       authenticateRequest.mockResolvedValue(authentication);
