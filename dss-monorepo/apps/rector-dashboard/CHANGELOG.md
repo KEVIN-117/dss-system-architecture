@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.15.1...rector-dashboard-v1.16.0) (2026-12-04)
+
+
+### Features
+
+* **rector-dashboard:** exportar las predicciones a Excel (EXP-003) ([#647](https://github.com/KEVIN-117/dss-system-architecture/issues/647)) ([f078036](https://github.com/KEVIN-117/dss-system-architecture/commit/f078036f4b3fa5ede880c8d57910eeaba3e30074))
+
 ## [1.15.1](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.15.0...rector-dashboard-v1.15.1) (2026-12-01)
 
 
