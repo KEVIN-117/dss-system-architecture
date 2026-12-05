@@ -10,8 +10,26 @@ vi.mock('@dss-monorepo/auth', () => ({
   useAuth: () => ({ hasPermission: (permission: string) => auth.permissions.has(permission) }),
 }));
 
-// The state lives in the URL; this stands in for the Next router.
-vi.mock('next/navigation', async () => (await import('../predictions/navigation-mock')).navigationMock('/pronosticos'));
+const nav = vi.hoisted(() => ({ push: vi.fn<(url: string) => void>(), replace: vi.fn<(url: string) => void>() }));
+
+// The state lives in the URL; this stands in for the Next router. push and replace are spied apart.
+vi.mock('next/navigation', async () => {
+  const mock = (await import('../predictions/navigation-mock')).navigationMock('/pronosticos', {
+    push: (url) => {
+      nav.push(url);
+      mock.useRouter().replace(url);
+    },
+  });
+  const base = mock.useRouter();
+  const router = {
+    ...base,
+    replace: (url: string) => {
+      nav.replace(url);
+      base.replace(url);
+    },
+  };
+  return { ...mock, useRouter: () => router };
+});
 
 vi.mock('@dss-monorepo/charts', () => ({
   ForecastBandChart: ({ points }: { points: unknown[] }) => <div data-testid="forecast-chart">{points.length} puntos</div>,
@@ -102,6 +120,8 @@ const rowOf = (name: string) => within(table()).getByRole('link', { name }).clos
 
 function open(scope: 'global' | 'faculty' | 'career', url = '/pronosticos') {
   act(() => useRouter().replace(url));
+  nav.push.mockClear();
+  nav.replace.mockClear();
   return render(
     <>
       <ForecastPanel scope={scope} />
@@ -151,6 +171,8 @@ describe('ForecastPanel', () => {
     fireEvent.click(within(table()).getByRole('link', { name: 'Facultad de Tecnología' }));
 
     await waitFor(() => expect(query()).toContain('facultad=1'));
+    expect(nav.push).toHaveBeenCalledWith(expect.stringContaining('facultad=1'));
+    expect(nav.replace).not.toHaveBeenCalled();
     expect(tableLinks()).toEqual(['Ingeniería de Sistemas (SIS)', 'Ingeniería Industrial (IND)']);
     expect(screen.queryByText('Medicina (MED)')).toBeNull();
 
@@ -235,6 +257,54 @@ describe('ForecastPanel', () => {
     await screen.findByRole('table');
     expect(tableLinks()).toContain('Facultad de Tecnología');
     await waitFor(() => expect(query()).not.toContain('99'));
+    expect(nav.replace).toHaveBeenCalled();
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('drops a faculty outside the scope of the dean without showing its data', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1]] });
+    open('faculty', '/pronosticos?facultad=2');
+
+    await screen.findByRole('table');
+    await waitFor(() => expect(query()).not.toContain('facultad'));
+    expect(nav.replace).toHaveBeenCalled();
+    expect(nav.push).not.toHaveBeenCalled();
+    expect(tableLinks()).toEqual(['Ingeniería de Sistemas (SIS)', 'Ingeniería Industrial (IND)']);
+    expect(screen.queryByText(/Económicas/)).toBeNull();
+    expect(screen.queryByText(/Administración/)).toBeNull();
+  });
+
+  it('drops a program outside the response of the director without showing its data', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1]] });
+    open('career', '/pronosticos?programa=ADM');
+
+    await screen.findByRole('table');
+    await waitFor(() => expect(query()).not.toContain('programa'));
+    expect(nav.replace).toHaveBeenCalled();
+    expect(nav.push).not.toHaveBeenCalled();
+    expect(tableLinks()).toEqual(['Ingeniería de Sistemas (SIS)', 'Ingeniería Industrial (IND)']);
+    expect(screen.queryByText(/Administración/)).toBeNull();
+    expect(screen.queryByTestId('forecast-chart')).toBeNull();
+  });
+
+  it('does not put the faculty in the URL when the dean goes back from a career', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1]] });
+    open('faculty', '/pronosticos?programa=SIS');
+
+    const crumbs = within(await screen.findByRole('navigation', { name: 'Ruta de navegación' }));
+    const link = await crumbs.findByRole('link', { name: 'Facultad de Tecnología' });
+    expect(link.getAttribute('href')).not.toContain('facultad');
+
+    fireEvent.click(link);
+    await waitFor(() => expect(query()).not.toContain('programa'));
+    expect(query()).not.toContain('facultad');
+  });
+
+  it('counts the faculties in the chart description without exceeding the rows', async () => {
+    stubBff();
+    open('global');
+
+    expect(await screen.findByText(/Las 3 facultades con mayor proyección/)).toBeTruthy();
   });
 
   it('caps the comparison chart at ten bars while the table lists every row', async () => {
@@ -251,8 +321,15 @@ describe('ForecastPanel', () => {
     stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1]] });
     open('faculty');
 
-    expect(await screen.findByText('Suma de las proyecciones de sus carreras; las bandas no se suman')).toBeTruthy();
+    expect(await screen.findByText('Suma de las proyecciones de sus 2 carreras; las bandas no se suman')).toBeTruthy();
     expect(screen.getAllByTestId('kpi')[1].textContent).not.toContain('Banda');
+  });
+
+  it('says how many careers enter the aggregate when some have no points', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1], run('EXTRA', FT, { points: [] })] });
+    open('faculty');
+
+    expect(await screen.findByText('Suma de las proyecciones de 2 de 3 carreras; las bandas no se suman')).toBeTruthy();
   });
 
   it('shows a specific empty state for each missing piece', async () => {
@@ -267,6 +344,13 @@ describe('ForecastPanel', () => {
     const b = open('global', '/pronosticos?facultad=1');
     expect(await screen.findByText('Ninguna carrera de esta facultad tiene periodos pronosticados.')).toBeTruthy();
     b.unmount();
+
+    // (b) too: the careers only have history, so nothing is projected
+    const onlyHistory = pointsFrom(100).filter((point) => point.kind === 'HISTORY');
+    stubBff({ listing: [run('SIS', FT, { points: onlyHistory }), run('IND', FT, { points: onlyHistory })] });
+    const b2 = open('global', '/pronosticos?facultad=1');
+    expect(await screen.findByText('Ninguna carrera de esta facultad tiene periodos pronosticados.')).toBeTruthy();
+    b2.unmount();
 
     // (c) a career without projected periods
     const history = pointsFrom(100).filter((point) => point.kind === 'HISTORY');

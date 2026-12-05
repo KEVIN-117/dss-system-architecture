@@ -167,39 +167,18 @@ export async function listProgramForecasts(
   return parseProgramForecasts(await getJson(`v1/forecasts?${query}`, signal));
 }
 
-/** History and projection of one program. */
-export async function getProgramForecast(series: ForecastSeriesCode, programRef: string, cadence: ForecastCadence,
-  signal?: AbortSignal): Promise<ProgramForecast> {
-  const query = new URLSearchParams({ series, program_ref: programRef, cadence });
-  const parsed = parseProgramForecast(await getJson(`v1/forecasts?${query}`, signal));
-  if (!parsed) throw new ForecastRequestError('No se pudieron cargar los pronósticos.', 0);
-  return parsed;
-}
-
-/** Program names and faculty ids within the caller's scope; best effort. */
-export async function getProgramCatalog(signal?: AbortSignal): Promise<{
-  names: Record<string, string>;
-  faculties: Record<string, number>;
-}> {
+/** Program names within the caller's scope; best effort (names fall back to the program code). */
+export async function getProgramCatalog(signal?: AbortSignal): Promise<{ names: Record<string, string> }> {
   const payload = await getJson('v1/academic-options', signal);
   const names: Record<string, string> = {};
-  const faculties: Record<string, number> = {};
   const programs = isObject(payload) && Array.isArray(payload['programs']) ? payload['programs'] : [];
   for (const program of programs) {
     if (!isObject(program)) continue;
     const ref = text(program['program_ref']);
     if (ref === null) continue;
     names[ref] = text(program['name']) ?? ref;
-    const faculty = finiteNumber(program['faculty_id']);
-    if (faculty !== null) faculties[ref] = faculty;
   }
-  return { names, faculties };
-}
-
-/** Program names within the caller's scope; best effort (names fall back to the program code). */
-export async function getProgramNames(signal?: AbortSignal): Promise<Record<string, string>> {
-  const { names } = await getProgramCatalog(signal);
-  return names;
+  return { names };
 }
 
 /** Submit a scoped forecast job for the selected series, cadence and horizon. */
@@ -268,11 +247,19 @@ export function forecastHighlights(points: ForecastBandPoint[]): {
 const periodKey = (point: Pick<ForecastBandPoint, 'year' | 'period'>) => `${point.year}-${point.period}`;
 const byPeriod = (a: ForecastBandPoint, b: ForecastBandPoint) => a.year - b.year || a.period - b.period;
 
+export interface FacultyAggregate {
+  points: ForecastBandPoint[];
+  /** Careers that enter the sum (the ones with points). */
+  included: number;
+  /** Careers of the faculty. */
+  total: number;
+}
+
 /**
  * Faculty series: the sum of its careers on the periods every career has. A period is a projection when any
  * career projects it, and it carries no band (prediction bands cannot be added). Careers without points are ignored.
  */
-export function aggregateFaculty(runs: readonly ProgramForecast[]): ForecastBandPoint[] {
+export function aggregateFaculty(runs: readonly ProgramForecast[]): FacultyAggregate {
   const usable = runs.filter((run) => (run.points?.length ?? 0) > 0);
   const periods = new Map<string, { point: ForecastBandPoint; count: number }>();
   for (const run of usable) {
@@ -298,10 +285,11 @@ export function aggregateFaculty(runs: readonly ProgramForecast[]): ForecastBand
       });
     }
   }
-  return [...periods.values()]
+  const points = [...periods.values()]
     .filter((entry) => entry.count === usable.length)
     .map((entry) => entry.point)
     .sort(byPeriod);
+  return { points, included: usable.length, total: runs.length };
 }
 
 /** Name of the faculty of a run: its name, else the abbreviation, else ``Facultad <id>``; ``Sin facultad`` without id. */
@@ -383,7 +371,7 @@ export function rankingRows(
     'programs' in item
       ? rowFrom(
           { id: item.key, label: item.name, kind: 'faculty', programCount: item.programs.length, mape: null },
-          aggregateFaculty(item.programs),
+          aggregateFaculty(item.programs).points,
         )
       : rowFrom(
           {

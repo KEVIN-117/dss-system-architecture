@@ -2,6 +2,7 @@
 
 import { BaseChart } from './base-chart';
 import type { ChartOptionFactory } from '../core/types';
+import { escapeHtml } from '../saiku/sparkline';
 
 /** One bar of the comparison: the projection of the next period and the last observed value as a mark. */
 export interface ForecastRankingItem {
@@ -46,7 +47,7 @@ export function ForecastRankingChart({
         const item = shown[first?.dataIndex ?? 0];
         if (!item) return '';
         return [
-          item.label,
+          escapeHtml(item.label),
           `Proyección: ${item.projected === null ? '—' : integer(item.projected)}`,
           `Último observado: ${item.lastObserved === null ? '—' : integer(item.lastObserved)}`,
         ].join('<br/>');

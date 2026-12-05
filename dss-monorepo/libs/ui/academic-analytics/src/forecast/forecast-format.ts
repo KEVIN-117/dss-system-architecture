@@ -12,5 +12,8 @@ export const signedPercent = (value: number) => `${value > 0 ? '+' : ''}${percen
 
 export const NO_VALUE = '—';
 
-/** Shown under a faculty aggregate: bands are not additive. */
-export const AGGREGATE_NOTE = 'Suma de las proyecciones de sus carreras; las bandas no se suman';
+/** Shown under a faculty aggregate: ``included`` of ``total`` careers enter the sum, and bands are not additive. */
+export const aggregateNote = (included: number, total: number) =>
+  included === total
+    ? `Suma de las proyecciones de sus ${total} carreras; las bandas no se suman`
+    : `Suma de las proyecciones de ${included} de ${total} carreras; las bandas no se suman`;

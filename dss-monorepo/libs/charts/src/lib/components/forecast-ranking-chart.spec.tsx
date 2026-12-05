@@ -5,6 +5,8 @@ import { ForecastRankingChart, type ForecastRankingItem } from './forecast-ranki
 
 type Factory = (theme: Record<string, unknown>, width: number, height: number) => Record<string, unknown>;
 
+const captured = vi.hoisted(() => ({ option: null as Record<string, unknown> | null }));
+
 vi.mock('./base-chart', () => ({
   BaseChart: ({ option, empty, ariaLabel }: { option: Factory; empty?: boolean; ariaLabel?: string }) => {
     const theme = {
@@ -13,6 +15,7 @@ vi.mock('./base-chart', () => ({
       gridLine: '#ddd',
       alpha: (color: string, opacity: number) => `${color}/${opacity}`,
     };
+    captured.option = option(theme, 800, 380);
     return (
       <pre data-testid="base-chart" data-empty={String(Boolean(empty))} aria-label={ariaLabel}>
         {JSON.stringify(option(theme, 800, 380))}
@@ -52,6 +55,17 @@ describe('ForecastRankingChart', () => {
     render(<ForecastRankingChart items={items(3)} />);
 
     expect(readOption().yAxis.data).toEqual(['Facultad 3', 'Facultad 2', 'Facultad 1']);
+  });
+
+  it('escapes the labels in the tooltip, which ECharts inserts as HTML', () => {
+    const hostile = '<img src=x onerror=alert(1)>';
+    render(<ForecastRankingChart items={[{ label: hostile, projected: 10, lastObserved: 8 }]} />);
+
+    const tooltip = captured.option?.['tooltip'] as { formatter: (params: unknown) => string };
+    const html = tooltip.formatter([{ dataIndex: 0 }]);
+
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 
   it('marks the chart empty without items', () => {

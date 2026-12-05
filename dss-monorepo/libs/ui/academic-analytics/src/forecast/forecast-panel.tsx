@@ -40,7 +40,7 @@ import {
   type ProgramForecast,
   type RankingRow,
 } from './forecast-data';
-import { AGGREGATE_NOTE } from './forecast-format';
+import { aggregateNote } from './forecast-format';
 import {
   DEFAULT_CADENCE,
   DEFAULT_SERIES,
@@ -57,6 +57,12 @@ const HORIZONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 /** Bars of the comparison chart; the table below lists every row. */
 const TOP_N = 10;
 
+/** "La carrera" for one row, "Las 3 carreras" for several. */
+function topLabel(count: number, faculties: boolean): string {
+  if (count === 1) return faculties ? 'La facultad' : 'La carrera';
+  return `Las ${count} ${faculties ? 'facultades' : 'carreras'}`;
+}
+
 const SCOPE_NOTE: Record<AcademicScopeKind, string | null> = {
   global: null,
   faculty: 'Solo ves los programas de tu facultad.',
@@ -72,6 +78,12 @@ interface Crumb {
   /** Parameters to change when the crumb is a link; the last crumb is the current page. */
   updates: Record<string, string | null>;
 }
+
+/** Parameters that open a row: a faculty, or a career. */
+const rowUpdates = (row: RankingRow): Record<string, string | null> =>
+  row.kind === 'faculty'
+    ? { [FORECAST_PARAMS.faculty]: row.id, [FORECAST_PARAMS.program]: null }
+    : { [FORECAST_PARAMS.program]: row.id };
 
 const isPlainClick = (event: MouseEvent) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -207,14 +219,29 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
     [view, groups, programName],
   );
   const aggregate = useMemo(
-    () => (view.level === 'programs' && scope !== 'career' ? aggregateFaculty(view.runs) : []),
+    () => (view.level === 'programs' && scope !== 'career' ? aggregateFaculty(view.runs) : null),
     [view, scope],
   );
+  // The institution note counts the careers of every faculty listed.
+  const facultiesNote = useMemo(() => {
+    const parts = groups.map((group) => aggregateFaculty(group.programs));
+    return aggregateNote(
+      parts.reduce((sum, part) => sum + part.included, 0),
+      parts.reduce((sum, part) => sum + part.total, 0),
+    );
+  }, [groups]);
 
   const crumbs = useMemo<Crumb[]>(() => {
     const list: Crumb[] = [];
+    // Only the rector keeps the faculty in the URL; the dean and the director are fixed to their scope.
     const facultyCrumb: Crumb | null = view.faculty
-      ? { label: view.faculty.name, updates: { [FORECAST_PARAMS.faculty]: view.faculty.key, [FORECAST_PARAMS.program]: null } }
+      ? {
+          label: view.faculty.name,
+          updates:
+            scope === 'global'
+              ? { [FORECAST_PARAMS.faculty]: view.faculty.key, [FORECAST_PARAMS.program]: null }
+              : { [FORECAST_PARAMS.program]: null },
+        }
       : null;
     if (scope === 'global') {
       list.push({ label: 'Institución', updates: { [FORECAST_PARAMS.faculty]: null, [FORECAST_PARAMS.program]: null } });
@@ -234,20 +261,10 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
   ];
   const showFacultyFilter = scope === 'global' && groups.length > 0;
   const showProgramFilter = scope === 'career' && runs.length > 1;
-  const noProjection = view.level === 'programs' && view.runs.every((run) => !(run.points ?? []).length);
+  const noProjection = view.level === 'programs' && !view.runs.some((run) => run.points?.some((point) => point.kind === 'FORECAST'));
 
-  const rowHref = (row: RankingRow) =>
-    hrefFor(
-      row.kind === 'faculty'
-        ? { [FORECAST_PARAMS.faculty]: row.id, [FORECAST_PARAMS.program]: null }
-        : { [FORECAST_PARAMS.program]: row.id },
-    );
-  const openRow = (row: RankingRow) =>
-    go(
-      row.kind === 'faculty'
-        ? { [FORECAST_PARAMS.faculty]: row.id, [FORECAST_PARAMS.program]: null }
-        : { [FORECAST_PARAMS.program]: row.id },
-    );
+  const rowHref = useCallback((row: RankingRow) => hrefFor(rowUpdates(row)), [hrefFor]);
+  const openRow = useCallback((row: RankingRow) => go(rowUpdates(row)), [go]);
 
   const levelLabel = view.level === 'faculties' ? 'facultad' : 'carrera';
   const noun = seriesInfo.noun;
@@ -395,10 +412,10 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
       {view.level !== 'program' && runs.length > 0 ? (
         <>
           {view.level === 'programs' && scope !== 'career' ? (
-            aggregate.length > 0 ? (
+            aggregate && aggregate.points.length > 0 ? (
               <>
-                <ForecastKpis points={aggregate} cadence={cadence} withBand={false} />
-                <p className="text-xs text-muted-foreground">{AGGREGATE_NOTE}</p>
+                <ForecastKpis points={aggregate.points} cadence={cadence} withBand={false} />
+                <p className="text-xs text-muted-foreground">{aggregateNote(aggregate.included, aggregate.total)}</p>
               </>
             ) : null
           ) : null}
@@ -415,7 +432,7 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
           ) : (
             <ChartFrame
               title={`Proyección de ${noun} por ${levelLabel}`}
-              description={`Las ${TOP_N} ${view.level === 'faculties' ? 'facultades' : 'carreras'} con mayor proyección del próximo periodo; la marca es el último valor observado.`}
+              description={`${topLabel(Math.min(TOP_N, rows.length), view.level === 'faculties')} con mayor proyección del próximo periodo; la marca es el último valor observado.`}
               empty={rows.every((row) => row.projected === null) ? { title: 'Sin datos para graficar' } : undefined}
             >
               <ForecastRankingChart
@@ -434,7 +451,7 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
             onOpen={openRow}
           />
 
-          {view.level === 'faculties' ? <p className="text-xs text-muted-foreground">{AGGREGATE_NOTE}</p> : null}
+          {view.level === 'faculties' ? <p className="text-xs text-muted-foreground">{facultiesNote}</p> : null}
         </>
       ) : null}
     </PageContainer>

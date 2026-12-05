@@ -30,7 +30,7 @@ describe('aggregateFaculty', () => {
     const sis = run('SIS', [history(2024, 1, 100), history(2024, 2, 110), projected(2025, 1, 120)]);
     const ind = run('IND', [history(2024, 2, 50), projected(2025, 1, 60), projected(2025, 2, 70, 2)]);
 
-    const aggregate = aggregateFaculty([sis, ind]);
+    const aggregate = aggregateFaculty([sis, ind]).points;
 
     expect(aggregate.map((point) => [point.year, point.period, point.kind, point.value])).toEqual([
       [2024, 2, 'HISTORY', 160],
@@ -43,14 +43,25 @@ describe('aggregateFaculty', () => {
     const sis = run('SIS', [history(2025, 1, 100)]);
     const ind = run('IND', [projected(2025, 1, 60)]);
 
-    expect(aggregateFaculty([sis, ind]).map((point) => point.kind)).toEqual(['FORECAST']);
+    expect(aggregateFaculty([sis, ind]).points.map((point) => point.kind)).toEqual(['FORECAST']);
   });
 
   it('ignores careers without points instead of emptying the faculty', () => {
     const sis = run('SIS', [history(2024, 1, 100), projected(2025, 1, 120)]);
     const empty = run('IND', []);
 
-    expect(aggregateFaculty([sis, empty]).map((point) => point.value)).toEqual([100, 120]);
+    const aggregate = aggregateFaculty([sis, empty]);
+
+    expect(aggregate.points.map((point) => point.value)).toEqual([100, 120]);
+    expect(aggregate).toMatchObject({ included: 1, total: 2 });
+  });
+
+  it('reports how many careers enter the sum', () => {
+    const sis = run('SIS', [history(2024, 1, 100)]);
+    const ind = run('IND', [history(2024, 1, 50)]);
+
+    expect(aggregateFaculty([sis, ind])).toMatchObject({ included: 2, total: 2 });
+    expect(aggregateFaculty([])).toMatchObject({ points: [], included: 0, total: 0 });
   });
 });
 
