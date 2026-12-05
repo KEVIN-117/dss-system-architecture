@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.16.0...director-dashboard-v1.17.0) (2026-12-05)
+
+
+### Features
+
+* **academic-analytics:** mostrar el pronóstico por facultad y carrera según el rol (PRED-111) ([#695](https://github.com/KEVIN-117/dss-system-architecture/issues/695)) ([f1dcd03](https://github.com/KEVIN-117/dss-system-architecture/commit/f1dcd037a2e7447dcc8d425b2d54ae9bb37a7079))
+
 ## [1.16.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.15.0...director-dashboard-v1.16.0) (2026-12-05)
 
 

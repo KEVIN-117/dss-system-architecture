@@ -12,7 +12,7 @@
   "dss-monorepo/apps/docs-portal": "1.23.0",
   "dss-monorepo/apps/rector-dashboard": "1.20.0",
   "dss-monorepo/apps/decano-dashboard": "1.13.0",
-  "dss-monorepo/apps/director-dashboard": "1.16.0",
+  "dss-monorepo/apps/director-dashboard": "1.17.0",
   "dss-monorepo/apps/landing": "1.4.0",
   "dss-monorepo/apps/olap-workspace": "1.10.0"
 }
