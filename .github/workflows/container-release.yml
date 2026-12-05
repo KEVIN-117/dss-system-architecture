@@ -312,6 +312,12 @@ jobs:
       dss_olap_workspace_minor: ${{ steps.release.outputs['dss-monorepo/apps/olap-workspace--minor'] || steps.manifest.outputs.dss_olap_workspace_minor }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history so the mirror step can read the commits of main.
+          fetch-depth: 0
+          # The PAT is never written to .git/config: only the git commands
+          # that need it receive it, through an auth header.
+          persist-credentials: false
       - name: Read current component versions
         id: manifest
         shell: bash
@@ -343,6 +349,57 @@ jobs:
         env:
           RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
         run: test -n "$RELEASE_PLEASE_TOKEN" || { echo "Configure the RELEASE_PLEASE_TOKEN Actions secret so Release Please PR checks are triggered" >&2; exit 1; }
+      - name: Sync with the current main
+        # Pushes only: workflow_dispatch and pull requests never mirror (CD-006).
+        # Mirrors are created on top of the current main, not on github.sha.
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          basic="$(printf 'x-access-token:%s' "$RELEASE_PLEASE_TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          git -c core.hooksPath=/dev/null -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" fetch origin +refs/heads/main:refs/remotes/origin/main
+          git checkout -B main origin/main
+      - name: Set up DSS monorepo
+        if: github.event_name == 'push'
+        uses: ./.github/actions/setup-dss-monorepo
+        with:
+          nx-cache-scope: release-please
+      - name: Create mirror commits for library changes
+        id: mirror
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          graph="$RUNNER_TEMP/nx-graph.json"
+          (cd dss-monorepo && NX_DAEMON=false bunx nx graph --file="$graph")
+          node dss-monorepo/tools/release/mirror-lib-commits.mjs --graph "$graph"
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
+            echo "No mirror commits needed"
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Push mirror commits to main
+        if: github.event_name == 'push' && steps.mirror.outputs.pending == 'true'
+        shell: bash
+        env:
+          RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          basic="$(printf 'x-access-token:%s' "$RELEASE_PLEASE_TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          # Hooks off: setup steps ran before and could have written .git/hooks.
+          authed_git() { git -c core.hooksPath=/dev/null -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" "$@"; }
+          if ! authed_git push --no-verify origin HEAD:main; then
+            # Another push reached main meanwhile: replay the mirrors on top and retry once.
+            authed_git pull --rebase origin main
+            authed_git push --no-verify origin HEAD:main
+          fi
       - name: Run release-please
         id: release
         uses: googleapis/release-please-action@v4
