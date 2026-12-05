@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any, Mapping
@@ -162,7 +163,8 @@ class DwPredictionDataProvider:
             raise InferenceFailure("DATA_UNAVAILABLE", 503, "The read-only prediction DW connection is not configured.")
         sql = """
             SELECT DISTINCT p.id_programa, p.id_facultad, p.programa,
-                   c.closure_id::text, c.gestion, c.periodo, c.effective_at, p.regimen
+                   c.closure_id::text, c.gestion, c.periodo, c.effective_at, p.regimen,
+                   p.facultad, p.facultad_abreviatura
             FROM dw.dim_programa p
             JOIN dw.fact_retencion_desercion f ON f.programa_sk=p.programa_sk
             JOIN etl_control.academic_period_closure c ON c.closure_id=f.closure_id
@@ -179,7 +181,8 @@ class DwPredictionDataProvider:
         except Exception as exc:
             raise InferenceFailure("DATA_UNAVAILABLE", 503, "Available academic programs and cuts could not be loaded.") from exc
         contexts: list[tuple[ProgramContext, str]] = []
-        for program_code, faculty_id, program_name, closure, year, period, effective_at, regime in rows:
+        for (program_code, faculty_id, program_name, closure, year, period, effective_at, regime,
+             faculty_name, faculty_abbreviation) in rows:
             if faculty_id is None:
                 continue
             academic_period = int(period)
@@ -192,6 +195,8 @@ class DwPredictionDataProvider:
                 academic_period=academic_period,
                 effective_at=effective_at.astimezone(timezone.utc).isoformat(),
                 cadence=cadence_for(regime, academic_period),
+                faculty_name=faculty_name,
+                faculty_abbreviation=faculty_abbreviation,
             ), program_name or program_code))
         return contexts
 
@@ -400,6 +405,15 @@ _INELIGIBILITY_DETAIL = {
 }
 
 
+@dataclass(frozen=True)
+class ProgramFaculty:
+    """Faculty of a DW program, as published in ``dw.dim_programa``."""
+
+    faculty_id: int
+    name: str | None
+    abbreviation: str | None
+
+
 class DwProgramDirectory:
     """Faculty of each DW program, used to scope program forecasts (PRED-108)."""
 
@@ -423,6 +437,25 @@ class DwProgramDirectory:
         except Exception as exc:
             raise InferenceFailure("DATA_UNAVAILABLE", 503, "The DW program catalog is unavailable.") from exc
         return {str(program): int(faculty) for program, faculty in rows}
+
+    def describe(self, program_refs: list[str]) -> dict[str, ProgramFaculty]:
+        """Faculty (id, name, abbreviation) of each known program, in a single query; unknown ones are omitted."""
+        if not program_refs:
+            return {}
+        if not self.database_url:
+            raise InferenceFailure("DATA_UNAVAILABLE", 503, "The read-only prediction DW connection is not configured.")
+        sql = """
+            SELECT id_programa, id_facultad, facultad, facultad_abreviatura
+            FROM dw.dim_programa
+            WHERE member_type = 'STANDARD' AND id_programa = ANY(%s) AND id_facultad IS NOT NULL
+        """
+        try:
+            with psycopg.connect(self.database_url, connect_timeout=5, options="-c default_transaction_read_only=on") as connection:
+                rows = connection.execute(sql, (list(program_refs),)).fetchall()
+        except Exception as exc:
+            raise InferenceFailure("DATA_UNAVAILABLE", 503, "The DW program catalog is unavailable.") from exc
+        return {str(program): ProgramFaculty(int(faculty), name, abbreviation)
+                for program, faculty, name, abbreviation in rows}
 
     def programs_for_cadence(self, cadence: str) -> dict[str, int]:
         """Map every standard DW program of ``cadence`` (ANUAL/SEMESTRAL) to its faculty."""

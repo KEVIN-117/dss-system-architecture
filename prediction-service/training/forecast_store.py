@@ -139,8 +139,13 @@ class ForecastStore:
         return {"year": row["year"], "period": row["period"], "kind": row["point_kind"], "horizon": row["horizon"],
                 "value": row["value"], "interval": interval}
 
-    def list_latest(self, series_code: str, cadence: str | None = None) -> list[dict[str, Any]]:
-        """Latest run summary of every program forecast for a series (no points)."""
+    def list_latest(self, series_code: str, cadence: str | None = None,
+                    include_points: bool = False) -> list[dict[str, Any]]:
+        """Latest run of every program forecast for a series.
+
+        Without ``include_points`` only the run summary is returned; with it every run carries its
+        ``points`` (history and projection), read for all runs with a single extra query.
+        """
         ph = self._ph
         where = f"series_code={ph}" + (f" AND cadence={ph}" if cadence else "")
         args: list[Any] = [series_code] + ([cadence] if cadence else [])
@@ -150,4 +155,17 @@ class ForecastStore:
                f"ORDER BY r.program_ref")
         with self._connect() as c:
             rows = c.execute(sql, args).fetchall()
-        return [self._decode(row) for row in rows]
+            runs = [self._decode(row) for row in rows]
+            point_rows: list[Any] = []
+            if include_points and runs:
+                marks = ",".join([ph] * len(runs))
+                point_rows = c.execute(
+                    f"SELECT * FROM {self._points} WHERE run_id IN ({marks}) ORDER BY run_id, year, period",
+                    [run["run_id"] for run in runs]).fetchall()
+        if include_points:
+            by_run: dict[str, list[dict[str, Any]]] = {run["run_id"]: [] for run in runs}
+            for point in point_rows:
+                by_run[str(point["run_id"])].append(self._point(dict(point)))
+            for run in runs:
+                run["points"] = by_run[run["run_id"]]
+        return runs

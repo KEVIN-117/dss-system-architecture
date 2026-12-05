@@ -33,6 +33,8 @@ class ProgramContext:
     academic_period: int
     effective_at: str
     cadence: str = "SEMESTRAL"
+    faculty_name: str | None = None
+    faculty_abbreviation: str | None = None
 
 
 @dataclass(frozen=True)

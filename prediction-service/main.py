@@ -10,8 +10,8 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
-from collections.abc import Callable
-from typing import Any, Literal
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
 
 from io import BytesIO
@@ -48,7 +48,11 @@ from inference_adapters import (
     DwPredictionDataProvider,
     DwProgramDirectory,
     KeycloakIdentityProvider,
+    ProgramFaculty,
 )
+
+if TYPE_CHECKING:
+    from training.forecast_store import ForecastStore
 
 logger = logging.getLogger(__name__)
 
@@ -587,7 +591,10 @@ def _publication_error(exc: InferenceFailure, request_id: str) -> JSONResponse:
 @app.get(
     "/v1/academic-options",
     summary="Listar opciones académicas autorizadas",
-    description="Devuelve programas y cortes procesados visibles según los roles y facultades del token.",
+    description=(
+        "Devuelve programas y cortes procesados visibles según los roles y facultades del token. Cada programa "
+        "trae faculty_id, faculty_name y faculty_abbreviation (null si el DW no los tiene)."
+    ),
     responses={
         401: COMMON_ERROR_RESPONSES[401],
         403: COMMON_ERROR_RESPONSES[403],
@@ -1689,18 +1696,54 @@ def _authenticate_forecast_reader(authorization: str | None) -> Principal:
     return principal
 
 
-def _programs_in_forecast_scope(principal: Principal, program_refs: list[str]) -> set[str] | None:
+def _forecast_scope_is_unrestricted(principal: Principal) -> bool:
+    """ML operators (prediction:train) and the global analytics scope read every program."""
+    return access_policy.has_permission(principal, access_policy.PREDICTION_TRAIN) or has_global_scope(principal)
+
+
+def _programs_in_forecast_scope(principal: Principal, program_refs: list[str],
+                                catalog: Mapping[str, ProgramFaculty] | None = None) -> set[str] | None:
     """Programs of ``program_refs`` the caller may read; ``None`` means no restriction.
 
     ML operators (prediction:train) and the global analytics scope read every program. Academic
     authorities (prediction:forecast:read) see only programs inside their faculty or career
-    contexts, with the same rule as prediction publications (PRED-108).
+    contexts, with the same rule as prediction publications (PRED-108). ``catalog`` is the faculty
+    of each program when the caller already has it; otherwise it is read from the DW.
     """
-    if access_policy.has_permission(principal, access_policy.PREDICTION_TRAIN) or has_global_scope(principal):
+    if _forecast_scope_is_unrestricted(principal):
         return None
-    directory = getattr(app.state, "program_directory", None) or DwProgramDirectory()
-    faculties = directory.faculties(sorted(set(program_refs)))
+    if catalog is None:
+        directory = getattr(app.state, "program_directory", None) or DwProgramDirectory()
+        faculties = directory.faculties(sorted(set(program_refs)))
+    else:
+        faculties = {ref: faculty.faculty_id for ref, faculty in catalog.items()}
     return {ref for ref in program_refs if program_in_scope(principal, faculties.get(ref), ref)}
+
+
+def _list_forecasts(store: ForecastStore, principal: Principal, series: str, cadence: str | None,
+                    include_points: bool, request_id: str) -> list[dict[str, Any]]:
+    """Latest forecast of every visible program, with the faculty of each one when the catalog is known."""
+    runs = store.list_latest(series, cadence, include_points=include_points)
+    refs = sorted({run["program_ref"] for run in runs})
+    directory = getattr(app.state, "program_directory", None) or DwProgramDirectory()
+    catalog: Mapping[str, ProgramFaculty] = {}
+    try:
+        catalog = directory.describe(refs)
+    except InferenceFailure:
+        if not _forecast_scope_is_unrestricted(principal):
+            raise
+        logger.warning("Forecast faculty catalog unavailable; listing without faculty request_id=%s", request_id)
+    visible = _programs_in_forecast_scope(principal, refs, catalog)
+    runs = [run for run in runs if visible is None or run["program_ref"] in visible]
+    for run in runs:
+        faculty = catalog.get(run["program_ref"])
+        if faculty is not None:
+            run["faculty_id"] = faculty.faculty_id
+            run["faculty_name"] = faculty.name
+            run["faculty_abbreviation"] = faculty.abbreviation
+    logger.info("Forecast listing request_id=%s series=%s cadence=%s include_points=%s programs=%d",
+                request_id, series, cadence, include_points, len(runs))
+    return runs
 
 
 @app.post(
@@ -1778,8 +1821,11 @@ def submit_forecast_job(
     description=(
         "Requiere prediction:train o prediction:forecast:read. Con program_ref devuelve el último pronóstico del "
         "programa con su historia y proyección (bandas del 80 % y 95 %), el modelo elegido y su backtest; sin "
-        "program_ref devuelve el resumen del último pronóstico de cada programa de la serie. Los lectores sin "
-        "prediction:train ni alcance global solo ven los programas de su facultad o carrera (403 fuera de alcance)."
+        "program_ref devuelve el resumen del último pronóstico de cada programa de la serie, con faculty_id, "
+        "faculty_name y faculty_abbreviation (se omiten si el catálogo del DW no está disponible y el lector no "
+        "tiene restricción de alcance). Con include_points=true cada elemento trae además su historia y proyección "
+        "(points), en una sola consulta. Los lectores sin prediction:train ni alcance global solo ven los programas "
+        "de su facultad o carrera (403 fuera de alcance)."
     ),
     responses={401: COMMON_ERROR_RESPONSES[401], 403: COMMON_ERROR_RESPONSES[403], 404: COMMON_ERROR_RESPONSES[404]},
 )
@@ -1787,6 +1833,7 @@ def get_forecasts(
     series: str = Query(pattern=r"^(APPLICATIONS_BY_PROGRAM|ADMITTED_BY_PROGRAM|ENROLLED_BY_PROGRAM)$"),
     program_ref: str | None = Query(default=None, min_length=1, max_length=16),
     cadence: str | None = Query(default=None, pattern=r"^(ANUAL|SEMESTRAL)$"),
+    include_points: bool = Query(default=False),
     authorization: str | None = Header(default=None, alias="Authorization"),
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> Any:
@@ -1800,9 +1847,7 @@ def get_forecasts(
     store = ForecastStore()
     try:
         if program_ref is None:
-            runs = store.list_latest(series, cadence)
-            visible = _programs_in_forecast_scope(principal, [run["program_ref"] for run in runs])
-            runs = [run for run in runs if visible is None or run["program_ref"] in visible]
+            runs = _list_forecasts(store, principal, series, cadence, include_points, request_id)
             return JSONResponse({"series": series, "forecasts": runs}, headers={"Cache-Control": "no-store"})
         # Scope first, so an out-of-scope caller cannot learn whether a forecast exists.
         visible = _programs_in_forecast_scope(principal, [program_ref])
