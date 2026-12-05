@@ -19,7 +19,15 @@ Usa gh para todo lo de GitHub (issues, ramas vinculadas, PR, CI, review) y git s
       - Usa solo evidencia real: los comandos y resultados que reportó project-explorer
         y los criterios de aceptación de docs/specs/$ARGUMENTS.md. No inventes resultados.
       - Incluye `Closes #<número>`.
-   2. `gh pr create --title "$ARGUMENTS: <título>" --body-file /tmp/pr-$ARGUMENTS.md`
+   2. `gh pr create --title "<tipo>(<alcance>): <título> (<ID>)" --body-file /tmp/pr-$ARGUMENTS.md`
+      (`<ID>` es `$ARGUMENTS`). El check "PR title" rechaza títulos que no tengan este formato.
+      - `<tipo>` según el Tipo del issue: Feature → `feat`; Bug → `fix`; Seguridad → `fix`;
+        Tech-debt → `refactor` (o `chore`/`ci`/`build`/`test` si el cambio es de herramientas,
+        CI, build o solo tests); Spike → `docs`.
+      - `<alcance>`: el componente principal tocado, preferentemente el `component` de
+        `.github/release-please-config.json` o el proyecto de Nx.
+      - Nota: el título del PR es el commit de `main` (squash) y release-please solo libera
+        con `feat`/`fix`/`perf` (o breaking change).
    3. Usa project-explorer para seguir la CI (`gh pr checks`, `gh run watch`).
 6. Usa code-reviewer sobre el PR (`gh pr diff`). Si pide cambios, vuelve a 3 solo con esos
    hallazgos (máx. 2 vueltas; si no se resuelve, detente y repórtame).

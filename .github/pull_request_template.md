@@ -1,3 +1,5 @@
+<!-- Título del PR (con squash es el commit de main y lo lee release-please): <tipo>(<alcance>): <título> (<ID>). Tipos: feat, fix, perf, revert, docs, style, chore, refactor, test, build, ci, deps. Ejemplo: feat(design-system): tamaño de página libre (TBL-109) -->
+
 ## 📝 Descripción
 
 <!-- ¿Qué cambia este PR y por qué? Explica el contexto en pocas líneas. -->
