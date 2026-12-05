@@ -25,7 +25,7 @@ Usa gh para todo lo de GitHub (issues, ramas vinculadas, PR, CI, review) y git s
         Tech-debt → `refactor` (o `chore`/`ci`/`build`/`test` si el cambio es de herramientas,
         CI, build o solo tests); Spike → `docs`.
       - `<alcance>`: el componente principal tocado, preferentemente el `component` de
-        `.github/release-please-config.json` o el proyecto de Nx. Uno solo y en minúsculas
+        `.github/release-please-config.json` o el proyecto de Nx sin el prefijo `@dss-monorepo/` (`bff`, no `@dss-monorepo/bff`). Uno solo y en minúsculas
         (el check rechaza `Admin-portal` o `bff, keycloak`).
       - Nota: el título del PR es el commit de `main` (squash) y release-please solo libera
         con `feat`/`fix`/`perf`/`revert`/`deps` (o breaking change).
