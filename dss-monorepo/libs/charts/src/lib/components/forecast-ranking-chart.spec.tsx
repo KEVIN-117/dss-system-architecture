@@ -1,0 +1,62 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { ForecastRankingChart, type ForecastRankingItem } from './forecast-ranking-chart';
+
+type Factory = (theme: Record<string, unknown>, width: number, height: number) => Record<string, unknown>;
+
+vi.mock('./base-chart', () => ({
+  BaseChart: ({ option, empty, ariaLabel }: { option: Factory; empty?: boolean; ariaLabel?: string }) => {
+    const theme = {
+      chartColors: ['#111', '#222', '#333'],
+      mutedForeground: '#666',
+      gridLine: '#ddd',
+      alpha: (color: string, opacity: number) => `${color}/${opacity}`,
+    };
+    return (
+      <pre data-testid="base-chart" data-empty={String(Boolean(empty))} aria-label={ariaLabel}>
+        {JSON.stringify(option(theme, 800, 380))}
+      </pre>
+    );
+  },
+}));
+
+afterEach(cleanup);
+
+const items = (count: number): ForecastRankingItem[] =>
+  Array.from({ length: count }, (_, index) => ({
+    label: `Facultad ${index + 1}`,
+    projected: 1000 - index * 10,
+    lastObserved: 900 - index * 10,
+  }));
+
+interface Option {
+  yAxis: { data: string[] };
+  series: Array<{ name: string; type: string; data: unknown[] }>;
+}
+
+const readOption = (): Option => JSON.parse(screen.getByTestId('base-chart').textContent ?? '{}') as Option;
+
+describe('ForecastRankingChart', () => {
+  it('draws at most N bars', () => {
+    render(<ForecastRankingChart items={items(12)} limit={10} />);
+
+    const option = readOption();
+    const bars = option.series.find((entry) => entry.type === 'bar');
+    expect(bars?.data).toHaveLength(10);
+    expect(option.yAxis.data).toHaveLength(10);
+    expect(option.series.find((entry) => entry.type === 'scatter')?.data).toHaveLength(10);
+  });
+
+  it('keeps every item when there are fewer than N', () => {
+    render(<ForecastRankingChart items={items(3)} />);
+
+    expect(readOption().yAxis.data).toEqual(['Facultad 3', 'Facultad 2', 'Facultad 1']);
+  });
+
+  it('marks the chart empty without items', () => {
+    render(<ForecastRankingChart items={[]} />);
+
+    expect(screen.getByTestId('base-chart').getAttribute('data-empty')).toBe('true');
+  });
+});

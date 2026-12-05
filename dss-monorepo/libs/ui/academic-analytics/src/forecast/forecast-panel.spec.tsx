@@ -1,16 +1,22 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ForecastPanel } from './forecast-panel';
 
+const auth = vi.hoisted(() => ({ permissions: new Set<string>() }));
+
 vi.mock('@dss-monorepo/auth', () => ({
-  useAuth: () => ({ hasPermission: () => true }),
+  useAuth: () => ({ hasPermission: (permission: string) => auth.permissions.has(permission) }),
 }));
+
+// The state lives in the URL; this stands in for the Next router.
+vi.mock('next/navigation', async () => (await import('../predictions/navigation-mock')).navigationMock('/pronosticos'));
 
 vi.mock('@dss-monorepo/charts', () => ({
   ForecastBandChart: ({ points }: { points: unknown[] }) => <div data-testid="forecast-chart">{points.length} puntos</div>,
-  ForecastStackedChart: ({ seriesList }: { seriesList: unknown[] }) => (
-    <div data-testid="forecast-stacked-chart">{seriesList.length} carreras</div>
+  ForecastRankingChart: ({ items, limit }: { items: unknown[]; limit?: number }) => (
+    <div data-testid="forecast-ranking-chart" data-limit={limit}>{items.length} filas</div>
   ),
   forecastPeriodLabel: (point: { year: number; period: number }, cadence?: string | null) =>
     cadence === 'ANUAL' ? String(point.year) : `${point.year}-${point.period}`,
@@ -28,36 +34,54 @@ vi.mock('@dss-monorepo/design-system/page', async (importOriginal) => ({
 
 const BFF = 'http://bff.test';
 
-const SIS_POINTS = [
-  { year: 2023, period: 1, kind: 'HISTORY', horizon: null, value: 120, interval: null },
-  { year: 2024, period: 1, kind: 'HISTORY', horizon: null, value: 132, interval: null },
-  { year: 2025, period: 1, kind: 'FORECAST', horizon: 1, value: 140, interval: { '0.8': { lower: 130, upper: 150 }, '0.95': { lower: 124, upper: 156 } } },
-  { year: 2026, period: 1, kind: 'FORECAST', horizon: 2, value: 147, interval: { '0.8': { lower: 133, upper: 161 }, '0.95': { lower: 125, upper: 169 } } },
-];
+const FT = { faculty_id: 1, faculty_name: 'Facultad de Tecnología', faculty_abbreviation: 'FT' };
+const FCE = { faculty_id: 2, faculty_name: 'Facultad de Ciencias Económicas', faculty_abbreviation: 'FCE' };
+const FS = { faculty_id: 3, faculty_name: 'Facultad de Salud', faculty_abbreviation: 'FS' };
 
-function run(programRef: string, extra: Record<string, unknown> = {}) {
+const NAMES: Record<string, string> = {
+  SIS: 'Ingeniería de Sistemas',
+  IND: 'Ingeniería Industrial',
+  ADM: 'Administración de Empresas',
+  MED: 'Medicina',
+};
+
+/** History 2024-1 and 2024-2, projection 2025-1 and 2025-2 (with 80 % band) from a base count. */
+function pointsFrom(base: number) {
+  return [
+    { year: 2024, period: 1, kind: 'HISTORY', horizon: null, value: base, interval: null },
+    { year: 2024, period: 2, kind: 'HISTORY', horizon: null, value: base + 10, interval: null },
+    { year: 2025, period: 1, kind: 'FORECAST', horizon: 1, value: base + 20, interval: { '0.8': { lower: base + 15, upper: base + 25 } } },
+    { year: 2025, period: 2, kind: 'FORECAST', horizon: 2, value: base + 30, interval: { '0.8': { lower: base + 22, upper: base + 38 } } },
+  ];
+}
+
+function run(programRef: string, faculty: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   return {
     run_id: `run-${programRef}`, series_code: 'APPLICATIONS_BY_PROGRAM', program_ref: programRef, cadence: 'SEMESTRAL',
-    horizon: 2, model_kind: 'linear_trend', history_points: 2, created_at: '2026-11-24T10:00:00Z', ...extra,
+    horizon: 2, model_kind: 'linear_trend', history_points: 2, created_at: '2026-11-24T10:00:00Z',
+    ...faculty, points: pointsFrom(100), ...extra,
   };
 }
+
+const RECTOR_LISTING = [
+  run('SIS', FT, { points: pointsFrom(100) }),
+  run('IND', FT, { points: pointsFrom(50) }),
+  run('ADM', FCE, { points: pointsFrom(300) }),
+  run('MED', FS, { points: pointsFrom(200) }),
+];
 
 function json(body: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
 }
 
-/** Routes the BFF facade by path and query; ``listing`` and ``detail`` vary per test. */
-function stubBff({ listing = [run('SIS'), run('MED')], detail = (ref: string) => json(run(ref, { points: SIS_POINTS })) }: {
-  listing?: unknown[];
-  detail?: (programRef: string) => Promise<Response>;
-} = {}) {
-  const fetchMock = vi.fn((input: RequestInfo | URL, _init?: RequestInit) => {
+function stubBff({ listing = RECTOR_LISTING, status = 200 }: { listing?: unknown[]; status?: number } = {}) {
+  const fetchMock = vi.fn<typeof fetch>((input) => {
     const url = new URL(String(input));
     if (url.pathname.endsWith('/v1/academic-options')) {
-      return json({ programs: [{ program_ref: 'SIS', name: 'Ingeniería de Sistemas' }], cuts: [] });
+      return json({ programs: Object.entries(NAMES).map(([program_ref, name]) => ({ program_ref, name })), cuts: [] });
     }
-    const programRef = url.searchParams.get('program_ref');
-    return programRef ? detail(programRef) : json({ series: url.searchParams.get('series'), forecasts: listing });
+    if (status !== 200) return json({ code: 'ERROR' }, status);
+    return json({ series: url.searchParams.get('series'), forecasts: listing });
   });
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
@@ -67,8 +91,35 @@ function forecastCalls(fetchMock: ReturnType<typeof stubBff>) {
   return fetchMock.mock.calls.map(([input]) => new URL(String(input))).filter((url) => url.pathname.endsWith('/v1/forecasts'));
 }
 
+function UrlProbe() {
+  return <output data-testid="url">{useSearchParams().toString()}</output>;
+}
+
+const query = () => screen.getByTestId('url').textContent ?? '';
+const table = () => screen.getByRole('table');
+const tableLinks = () => within(table()).getAllByRole('link').map((link) => link.textContent);
+const rowOf = (name: string) => within(table()).getByRole('link', { name }).closest('tr') as HTMLElement;
+
+function open(scope: 'global' | 'faculty' | 'career', url = '/pronosticos') {
+  act(() => useRouter().replace(url));
+  return render(
+    <>
+      <ForecastPanel scope={scope} />
+      <UrlProbe />
+    </>,
+  );
+}
+
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_BFF_URL', BFF);
+  vi.stubGlobal('ResizeObserver', class {
+    observe() { /* noop */ }
+    unobserve() { /* noop */ }
+    disconnect() { /* noop */ }
+  });
+  auth.permissions.clear();
+  auth.permissions.add('prediction:forecast:read');
+  auth.permissions.add('prediction:publish');
 });
 
 afterEach(() => {
@@ -78,52 +129,218 @@ afterEach(() => {
 });
 
 describe('ForecastPanel', () => {
-  it('lists the programs returned for the caller scope and shows the forecast of the first one', async () => {
-    const fetchMock = stubBff();
-    render(<ForecastPanel />);
+  it('shows one row per faculty for the rector, without a stacked chart', async () => {
+    stubBff();
+    open('global');
 
-    expect((await screen.findByTestId('forecast-chart')).textContent).toContain('4 puntos');
-    const program = screen.getByLabelText('Programa') as HTMLSelectElement;
-    expect(Array.from(program.options).map((option) => option.textContent)).toEqual([
-      'Ingeniería de Sistemas (SIS)',
-      'MED',
-    ]);
-    await waitFor(() => expect(screen.getAllByTestId('kpi')[1].textContent).toContain('Proyección 2025-1: 140 Banda 80 %: 130 – 150'));
-    expect(screen.getAllByTestId('kpi')[0].textContent).toContain('Último periodo observado (2024-1): 132');
-    expect(screen.getAllByTestId('kpi')[2].textContent).toContain('Modelo: Tendencia lineal');
-
-    const [listing, detail] = forecastCalls(fetchMock);
-    expect(Object.fromEntries(listing.searchParams)).toEqual({ series: 'APPLICATIONS_BY_PROGRAM', cadence: 'SEMESTRAL' });
-    expect(Object.fromEntries(detail.searchParams)).toEqual({ series: 'APPLICATIONS_BY_PROGRAM', program_ref: 'SIS', cadence: 'SEMESTRAL' });
-    expect(fetchMock.mock.calls.every(([, init]) => (init as RequestInit).credentials === 'include')).toBe(true);
-  });
-
-  it('switches to the enrolled-students series', async () => {
-    const fetchMock = stubBff();
-    render(<ForecastPanel />);
-    await screen.findByTestId('forecast-chart');
-
-    fireEvent.change(screen.getByLabelText('Serie'), { target: { value: 'ENROLLED_BY_PROGRAM' } });
-
-    await waitFor(() =>
-      expect(forecastCalls(fetchMock).some((url) => url.searchParams.get('series') === 'ENROLLED_BY_PROGRAM')).toBe(true),
-    );
-  });
-
-  it('explains that there is nothing to show when no program of the scope has a forecast', async () => {
-    stubBff({ listing: [] });
-    render(<ForecastPanel scope="career" />);
-
-    expect(await screen.findByText('No hay pronósticos de postulaciones para tu alcance')).toBeTruthy();
-    expect(screen.getByText('Solo ves tu carrera.')).toBeTruthy();
+    await screen.findByRole('table');
+    expect(tableLinks()).toEqual(['Facultad de Ciencias Económicas', 'Facultad de Salud', 'Facultad de Tecnología']);
+    // Tecnología sums SIS (110 observed, 120 projected) and IND (60, 70).
+    expect(rowOf('Facultad de Tecnología').textContent).toContain('170');
+    expect(rowOf('Facultad de Tecnología').textContent).toContain('190');
+    expect(screen.getByTestId('forecast-ranking-chart').textContent).toBe('3 filas');
+    expect(screen.queryByText(/apilada/i)).toBeNull();
     expect(screen.queryByTestId('forecast-chart')).toBeNull();
   });
 
+  it('drills into a faculty and goes back through the URL', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+
+    fireEvent.click(within(table()).getByRole('link', { name: 'Facultad de Tecnología' }));
+
+    await waitFor(() => expect(query()).toContain('facultad=1'));
+    expect(tableLinks()).toEqual(['Ingeniería de Sistemas (SIS)', 'Ingeniería Industrial (IND)']);
+    expect(screen.queryByText('Medicina (MED)')).toBeNull();
+
+    act(() => useRouter().replace('/pronosticos'));
+    await waitFor(() => expect(tableLinks()).toContain('Facultad de Salud'));
+
+    fireEvent.click(within(table()).getByRole('link', { name: 'Facultad de Salud' }));
+    await waitFor(() => expect(tableLinks()).toEqual(['Medicina (MED)']));
+    fireEvent.click(screen.getByRole('link', { name: 'Institución' }));
+    await waitFor(() => expect(query()).not.toContain('facultad'));
+    expect(tableLinks()).toContain('Facultad de Tecnología');
+  });
+
+  it('opens the dean on the careers of the faculty without the faculty filter', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1]] });
+    open('faculty');
+
+    await screen.findByRole('table');
+    expect(tableLinks()).toEqual(['Ingeniería de Sistemas (SIS)', 'Ingeniería Industrial (IND)']);
+    expect(screen.queryByLabelText('Facultad')).toBeNull();
+    expect(screen.getByText('Solo ves los programas de tu facultad.')).toBeTruthy();
+    // The aggregate of the faculty heads the page: observed 170, projected 190.
+    const kpis = screen.getAllByTestId('kpi').map((kpi) => kpi.textContent);
+    expect(kpis[0]).toContain('170');
+    expect(kpis[1]).toContain('190');
+  });
+
+  it('lists every career of a director and opens the only one directly', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1]] });
+    const first = open('career');
+
+    await screen.findByRole('table');
+    expect(tableLinks()).toEqual(['Ingeniería de Sistemas (SIS)', 'Ingeniería Industrial (IND)']);
+    expect(screen.getByLabelText('Programa')).toBeTruthy();
+    expect(screen.getByText('Solo ves tus carreras.')).toBeTruthy();
+    first.unmount();
+
+    stubBff({ listing: [RECTOR_LISTING[0]] });
+    open('career');
+
+    expect((await screen.findByTestId('forecast-chart')).textContent).toContain('4 puntos');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByLabelText('Programa')).toBeNull();
+  });
+
+  it('shows the program detail from the points of the list', async () => {
+    stubBff();
+    open('global', '/pronosticos?programa=SIS');
+
+    expect((await screen.findByTestId('forecast-chart')).textContent).toContain('4 puntos');
+    await waitFor(() => expect(screen.getAllByTestId('kpi')[1].textContent).toContain('Proyección 2025-1: 120 Banda 80 %: 115 – 125'));
+    expect(screen.getAllByTestId('kpi')[0].textContent).toContain('Último periodo observado (2024-2): 110');
+    expect(screen.getAllByTestId('kpi')[2].textContent).toContain('Modelo: Tendencia lineal');
+    const crumbs = within(screen.getByRole('navigation', { name: 'Ruta de navegación' }));
+    expect(crumbs.getByRole('link', { name: 'Institución' })).toBeTruthy();
+    expect(crumbs.getByRole('link', { name: 'Facultad de Tecnología' })).toBeTruthy();
+    expect(crumbs.getByText('Ingeniería de Sistemas (SIS)')).toBeTruthy();
+  });
+
+  it('filters by faculty through the URL and offers the filter only to the rector', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+
+    const select = screen.getByLabelText('Facultad') as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      'Todas las facultades',
+      'Facultad de Tecnología',
+      'Facultad de Ciencias Económicas',
+      'Facultad de Salud',
+    ]);
+    fireEvent.change(select, { target: { value: '3' } });
+
+    await waitFor(() => expect(query()).toContain('facultad=3'));
+    expect(tableLinks()).toEqual(['Medicina (MED)']);
+  });
+
+  it('ignores a faculty or program that did not come in the response and falls back to the level above', async () => {
+    stubBff();
+    open('global', '/pronosticos?facultad=99&programa=XXX');
+
+    await screen.findByRole('table');
+    expect(tableLinks()).toContain('Facultad de Tecnología');
+    await waitFor(() => expect(query()).not.toContain('99'));
+  });
+
+  it('caps the comparison chart at ten bars while the table lists every row', async () => {
+    const many = Array.from({ length: 12 }, (_, index) => run(`P${index}`, FT, { points: pointsFrom(100 + index) }));
+    stubBff({ listing: many });
+    open('faculty');
+
+    await screen.findByRole('table');
+    expect(screen.getByTestId('forecast-ranking-chart').getAttribute('data-limit')).toBe('10');
+    expect(within(table()).getAllByRole('link')).toHaveLength(12);
+  });
+
+  it('explains that a faculty aggregate has no band', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1]] });
+    open('faculty');
+
+    expect(await screen.findByText('Suma de las proyecciones de sus carreras; las bandas no se suman')).toBeTruthy();
+    expect(screen.getAllByTestId('kpi')[1].textContent).not.toContain('Banda');
+  });
+
+  it('shows a specific empty state for each missing piece', async () => {
+    // (a) the scope has no forecasts
+    stubBff({ listing: [] });
+    const a = open('career');
+    expect(await screen.findByText('No hay pronósticos de postulaciones para tu alcance')).toBeTruthy();
+    a.unmount();
+
+    // (b) a faculty whose careers have no forecasted periods
+    stubBff({ listing: [run('SIS', FT, { points: [] }), run('IND', FT, { points: [] })] });
+    const b = open('global', '/pronosticos?facultad=1');
+    expect(await screen.findByText('Ninguna carrera de esta facultad tiene periodos pronosticados.')).toBeTruthy();
+    b.unmount();
+
+    // (c) a career without projected periods
+    const history = pointsFrom(100).filter((point) => point.kind === 'HISTORY');
+    stubBff({ listing: [run('SIS', FT, { points: history })] });
+    const c = open('career');
+    expect(await screen.findByText('Esta carrera no tiene periodos proyectados.')).toBeTruthy();
+    c.unmount();
+
+    // (d) a backtest without evaluated folds
+    stubBff({ listing: [run('SIS', FT, { backtest: { selected: { folds: 0, mae: null, rmse: null, mape: null } } })] });
+    open('career');
+    expect(await screen.findByText('Sin cortes evaluados para calcular el error del backtest.')).toBeTruthy();
+    expect(screen.queryByText('MAE (backtest)')).toBeNull();
+  });
+
+  it('loads the forecasts with a single list request', async () => {
+    const fetchMock = stubBff();
+    open('global', '/pronosticos?programa=SIS');
+    await screen.findByTestId('forecast-chart');
+
+    fireEvent.change(screen.getByLabelText('Serie'), { target: { value: 'ENROLLED_BY_PROGRAM' } });
+    await waitFor(() => expect(forecastCalls(fetchMock)).toHaveLength(2));
+    await screen.findByTestId('forecast-chart');
+    fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    await waitFor(() => expect(forecastCalls(fetchMock)).toHaveLength(3));
+
+    const calls = forecastCalls(fetchMock);
+    expect(calls.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+      { series: 'APPLICATIONS_BY_PROGRAM', cadence: 'SEMESTRAL', include_points: 'true' },
+      { series: 'ENROLLED_BY_PROGRAM', cadence: 'SEMESTRAL', include_points: 'true' },
+      { series: 'ENROLLED_BY_PROGRAM', cadence: 'ANUAL', include_points: 'true' },
+    ]);
+    expect(query()).toContain('serie=ENROLLED_BY_PROGRAM');
+    expect(query()).toContain('cadencia=ANUAL');
+    expect(fetchMock.mock.calls.every(([, init]) => (init as RequestInit).credentials === 'include')).toBe(true);
+  });
+
+  it('normalizes an invalid series or cadence in the URL', async () => {
+    const fetchMock = stubBff();
+    open('global', '/pronosticos?serie=NOPE&cadencia=XX');
+
+    await screen.findByRole('table');
+    await waitFor(() => expect(query()).not.toContain('NOPE'));
+    expect(forecastCalls(fetchMock)[0].searchParams.get('series')).toBe('APPLICATIONS_BY_PROGRAM');
+  });
+
   it('reports a program outside the academic scope', async () => {
-    stubBff({ listing: [run('SIS')], detail: () => json({ code: 'INSUFFICIENT_SCOPE' }, 403) });
-    render(<ForecastPanel scope="faculty" />);
+    stubBff({ status: 403 });
+    open('faculty');
 
     expect(await screen.findByText(/fuera de tu alcance académico/)).toBeTruthy();
     expect(screen.getByText('Solo ves los programas de tu facultad.')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('shows the load error without data when there is no session', async () => {
+    stubBff({ status: 401 });
+    open('global');
+
+    expect(await screen.findByText('No se pudieron cargar los pronósticos.')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('keeps the generation controls only for who can publish or train', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+    expect(screen.getByRole('button', { name: 'Generar pronóstico' })).toBeTruthy();
+    expect(screen.getByLabelText('Horizonte')).toBeTruthy();
+    cleanup();
+
+    auth.permissions.delete('prediction:publish');
+    open('global');
+    await screen.findByRole('table');
+    expect(screen.queryByRole('button', { name: 'Generar pronóstico' })).toBeNull();
   });
 });
