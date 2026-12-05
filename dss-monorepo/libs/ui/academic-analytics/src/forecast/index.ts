@@ -3,7 +3,6 @@ export {
   FORECAST_SERIES,
   ForecastRequestError,
   forecastHighlights,
-  getProgramForecast,
   listProgramForecasts,
   type ForecastCadence,
   type ForecastSeriesCode,

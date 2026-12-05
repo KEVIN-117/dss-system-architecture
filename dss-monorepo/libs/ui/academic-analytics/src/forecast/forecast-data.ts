@@ -20,7 +20,7 @@ export interface ForecastBacktestSummary {
   folds?: number | null;
 }
 
-/** Latest forecast of one program; the listing omits ``points``. */
+/** Latest forecast of one program; ``points`` come with ``include_points=true``. */
 export interface ProgramForecast {
   run_id: string;
   series_code: string;
@@ -30,6 +30,9 @@ export interface ProgramForecast {
   model_kind: string;
   history_points: number;
   created_at: string;
+  faculty_id?: number | null;
+  faculty_name?: string | null;
+  faculty_abbreviation?: string | null;
   backtest?: { selected?: ForecastBacktestSummary | null } | null;
   points?: ForecastBandPoint[];
 }
@@ -54,7 +57,7 @@ function bffUrl(path: string): string {
   return `${base}/api/prediction/${path}`;
 }
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(bffUrl(path), { credentials: 'include', cache: 'no-store', signal });
@@ -66,52 +69,141 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   if (!response.ok) {
     const message =
       response.status === 403
-        ? 'El programa está fuera de tu alcance académico o tu cuenta no puede leer pronósticos.'
+        ? 'Los pronósticos están fuera de tu alcance académico o tu cuenta no puede leerlos.'
         : response.status === 404
           ? 'Aún no hay un pronóstico generado para este programa.'
           : 'No se pudieron cargar los pronósticos.';
     throw new ForecastRequestError(message, response.status);
   }
-  return (await response.json()) as T;
+  return response.json();
 }
 
-/** Latest forecast summary of every program the caller may read (Prediction Service applies the scope). */
-export async function listProgramForecasts(series: ForecastSeriesCode, cadence: ForecastCadence,
-  signal?: AbortSignal): Promise<ProgramForecast[]> {
-  const query = new URLSearchParams({ series, cadence });
-  const payload = await getJson<{ forecasts?: ProgramForecast[] }>(`v1/forecasts?${query}`, signal);
-  return Array.isArray(payload.forecasts) ? payload.forecasts : [];
-}
+type JsonObject = Record<string, unknown>;
 
-/** History and projection of one program. */
-export async function getProgramForecast(series: ForecastSeriesCode, programRef: string, cadence: ForecastCadence,
-  signal?: AbortSignal): Promise<ProgramForecast> {
-  const query = new URLSearchParams({ series, program_ref: programRef, cadence });
-  return getJson<ProgramForecast>(`v1/forecasts?${query}`, signal);
-}
+const isObject = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
+const finiteNumber = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-/** Program names and faculty ids within the caller's scope; best effort. */
-export async function getProgramCatalog(signal?: AbortSignal): Promise<{
-  names: Record<string, string>;
-  faculties: Record<string, number>;
-}> {
-  const payload = await getJson<{ programs?: { program_ref: string; name: string; faculty_id?: number }[] }>(
-    'v1/academic-options',
-    signal,
-  );
-  const names: Record<string, string> = {};
-  const faculties: Record<string, number> = {};
-  for (const program of payload.programs ?? []) {
-    names[program.program_ref] = program.name;
-    if (typeof program.faculty_id === 'number') faculties[program.program_ref] = program.faculty_id;
+function parseInterval(value: unknown): ForecastBandPoint['interval'] {
+  if (!isObject(value)) return null;
+  const interval: Record<string, { lower: number; upper: number }> = {};
+  for (const [level, band] of Object.entries(value)) {
+    if (!isObject(band)) continue;
+    const lower = finiteNumber(band['lower']);
+    const upper = finiteNumber(band['upper']);
+    if (lower !== null && upper !== null) interval[level] = { lower, upper };
   }
-  return { names, faculties };
+  return interval;
+}
+
+function parsePoint(value: unknown): ForecastBandPoint | null {
+  if (!isObject(value)) return null;
+  const year = finiteNumber(value['year']);
+  const period = finiteNumber(value['period']);
+  const amount = finiteNumber(value['value']);
+  const kind = value['kind'];
+  if (year === null || period === null || amount === null || (kind !== 'HISTORY' && kind !== 'FORECAST')) return null;
+  return { year, period, kind, horizon: finiteNumber(value['horizon']), value: amount, interval: parseInterval(value['interval']) };
+}
+
+function parseBacktest(value: unknown): ProgramForecast['backtest'] {
+  if (!isObject(value) || !isObject(value['selected'])) return null;
+  const selected = value['selected'];
+  const model = text(selected['model']);
+  return {
+    selected: {
+      ...(model === null ? {} : { model }),
+      mae: finiteNumber(selected['mae']),
+      rmse: finiteNumber(selected['rmse']),
+      mape: finiteNumber(selected['mape']),
+      folds: finiteNumber(selected['folds']),
+    },
+  };
+}
+
+const INVALID_LISTING = 'No se pudieron cargar los pronósticos.';
+
+/** One run of the BFF listing, or ``null`` when it lacks the program or the cadence, or the requested points. */
+function parseProgramForecast(value: unknown, includePoints: boolean): ProgramForecast | null {
+  if (!isObject(value)) return null;
+  const programRef = text(value['program_ref']);
+  const cadence = value['cadence'];
+  if (programRef === null || (cadence !== 'ANUAL' && cadence !== 'SEMESTRAL')) return null;
+  const rawPoints = value['points'];
+  let points: ForecastBandPoint[] | undefined;
+  if (Array.isArray(rawPoints)) {
+    const parsed = rawPoints.map(parsePoint);
+    if (parsed.some((point) => point === null)) return null;
+    points = parsed.flatMap((point) => point ?? []);
+  } else if (includePoints) {
+    return null;
+  }
+  return {
+    run_id: text(value['run_id']) ?? '',
+    series_code: text(value['series_code']) ?? '',
+    program_ref: programRef,
+    cadence,
+    horizon: finiteNumber(value['horizon']) ?? 0,
+    model_kind: text(value['model_kind']) ?? '',
+    history_points: finiteNumber(value['history_points']) ?? 0,
+    created_at: text(value['created_at']) ?? '',
+    faculty_id: finiteNumber(value['faculty_id']),
+    faculty_name: text(value['faculty_name']),
+    faculty_abbreviation: text(value['faculty_abbreviation']),
+    backtest: parseBacktest(value['backtest']),
+    ...(points ? { points } : {}),
+  };
+}
+
+/** True when ``candidate`` is a more recent run than ``current``; equal timestamps fall to the larger run id. */
+function isNewer(candidate: ProgramForecast, current: ProgramForecast): boolean {
+  if (candidate.created_at !== current.created_at) return candidate.created_at > current.created_at;
+  return candidate.run_id > current.run_id;
+}
+
+/**
+ * Runs of a ``{ forecasts: [...] }`` payload, one per program (the most recent). An envelope without the array,
+ * a malformed entry, or an entry without points when they were requested is an invalid response: it throws instead
+ * of returning a partial list.
+ */
+export function parseProgramForecasts(payload: unknown, { includePoints = false }: { includePoints?: boolean } = {}): ProgramForecast[] {
+  if (!isObject(payload) || !Array.isArray(payload['forecasts'])) throw new ForecastRequestError(INVALID_LISTING, 0);
+  const latest = new Map<string, ProgramForecast>();
+  for (const item of payload['forecasts']) {
+    const parsed = parseProgramForecast(item, includePoints);
+    if (parsed === null) throw new ForecastRequestError(INVALID_LISTING, 0);
+    const current = latest.get(parsed.program_ref);
+    if (!current || isNewer(parsed, current)) latest.set(parsed.program_ref, parsed);
+  }
+  return [...latest.values()];
+}
+
+/**
+ * Latest forecast of every program the caller may read (Prediction Service applies the scope), with history and
+ * projection when ``includePoints`` is set: one request instead of one per program.
+ */
+export async function listProgramForecasts(
+  series: ForecastSeriesCode,
+  cadence: ForecastCadence,
+  { includePoints = false, signal }: { includePoints?: boolean; signal?: AbortSignal } = {},
+): Promise<ProgramForecast[]> {
+  const query = new URLSearchParams({ series, cadence });
+  if (includePoints) query.set('include_points', 'true');
+  return parseProgramForecasts(await getJson(`v1/forecasts?${query}`, signal), { includePoints });
 }
 
 /** Program names within the caller's scope; best effort (names fall back to the program code). */
-export async function getProgramNames(signal?: AbortSignal): Promise<Record<string, string>> {
-  const { names } = await getProgramCatalog(signal);
-  return names;
+export async function getProgramCatalog(signal?: AbortSignal): Promise<{ names: Record<string, string> }> {
+  const payload = await getJson('v1/academic-options', signal);
+  const names: Record<string, string> = {};
+  const programs = isObject(payload) && Array.isArray(payload['programs']) ? payload['programs'] : [];
+  for (const program of programs) {
+    if (!isObject(program)) continue;
+    const ref = text(program['program_ref']);
+    if (ref === null) continue;
+    names[ref] = text(program['name']) ?? ref;
+  }
+  return { names };
 }
 
 /** Submit a scoped forecast job for the selected series, cadence and horizon. */
@@ -153,7 +245,18 @@ export async function submitForecastJob(input: {
 
 /** Poll a forecast job submitted from the portal. */
 export async function getForecastJob(jobId: string, signal?: AbortSignal): Promise<ForecastJobStatus> {
-  return getJson<ForecastJobStatus>(`v1/jobs/${encodeURIComponent(jobId)}`, signal);
+  const payload = await getJson(`v1/jobs/${encodeURIComponent(jobId)}`, signal);
+  const status = isObject(payload) ? payload['status'] : null;
+  if (
+    !isObject(payload) ||
+    (status !== 'QUEUED' && status !== 'RUNNING' && status !== 'SUCCEEDED' && status !== 'FAILED' && status !== 'CANCELLED')
+  ) {
+    throw new ForecastRequestError('No se pudo consultar el estado del pronóstico.', 0);
+  }
+  const error = isObject(payload['error'])
+    ? { detail: text(payload['error']['detail']) ?? undefined, title: text(payload['error']['title']) ?? undefined, code: text(payload['error']['code']) ?? undefined }
+    : null;
+  return { job_id: text(payload['job_id']) ?? jobId, status, error, result_ref: text(payload['result_ref']) };
 }
 
 /** Last observed point and first projected point of a series. */
@@ -164,4 +267,152 @@ export function forecastHighlights(points: ForecastBandPoint[]): {
   const history = points.filter((point) => point.kind === 'HISTORY');
   const projected = points.filter((point) => point.kind === 'FORECAST');
   return { lastObserved: history[history.length - 1] ?? null, nextProjected: projected[0] ?? null };
+}
+
+const periodKey = (point: Pick<ForecastBandPoint, 'year' | 'period'>) => `${point.year}-${point.period}`;
+const byPeriod = (a: ForecastBandPoint, b: ForecastBandPoint) => a.year - b.year || a.period - b.period;
+
+export interface FacultyAggregate {
+  points: ForecastBandPoint[];
+  /** Careers that enter the sum (the ones with points). */
+  included: number;
+  /** Careers of the faculty. */
+  total: number;
+}
+
+/**
+ * Faculty series: the sum of its careers on the periods every career has. A period is a projection when any
+ * career projects it, and it carries no band (prediction bands cannot be added). Careers without points are ignored.
+ */
+export function aggregateFaculty(runs: readonly ProgramForecast[]): FacultyAggregate {
+  const usable = runs.filter((run) => (run.points?.length ?? 0) > 0);
+  const periods = new Map<string, { point: ForecastBandPoint; count: number }>();
+  for (const run of usable) {
+    for (const point of run.points ?? []) {
+      const key = periodKey(point);
+      const current = periods.get(key);
+      if (!current) {
+        periods.set(key, { point: { ...point, interval: null }, count: 1 });
+        continue;
+      }
+      const forecast = current.point.kind === 'FORECAST' || point.kind === 'FORECAST';
+      const horizons = [current.point.horizon, point.horizon].filter((value): value is number => value !== null);
+      periods.set(key, {
+        count: current.count + 1,
+        point: {
+          year: point.year,
+          period: point.period,
+          kind: forecast ? 'FORECAST' : 'HISTORY',
+          horizon: forecast && horizons.length ? Math.min(...horizons) : null,
+          value: current.point.value + point.value,
+          interval: null,
+        },
+      });
+    }
+  }
+  const points = [...periods.values()]
+    .filter((entry) => entry.count === usable.length)
+    .map((entry) => entry.point)
+    .sort(byPeriod);
+  return { points, included: usable.length, total: runs.length };
+}
+
+/** Name of the faculty of a run: its name, else the abbreviation, else ``Facultad <id>``; ``Sin facultad`` without id. */
+export function facultyLabel(run: Pick<ProgramForecast, 'faculty_id' | 'faculty_name' | 'faculty_abbreviation'>): string {
+  if (run.faculty_name) return run.faculty_name;
+  if (run.faculty_abbreviation) return run.faculty_abbreviation;
+  return typeof run.faculty_id === 'number' ? `Facultad ${run.faculty_id}` : 'Sin facultad';
+}
+
+export interface FacultyGroup {
+  /** ``<faculty_id>`` or ``none`` for programs without faculty; the value of the ``facultad`` URL parameter. */
+  key: string;
+  id: number | null;
+  name: string;
+  programs: ProgramForecast[];
+}
+
+/** Groups runs by faculty, in order of appearance. */
+export function groupByFaculty(runs: readonly ProgramForecast[]): FacultyGroup[] {
+  const groups = new Map<string, FacultyGroup>();
+  for (const run of runs) {
+    const id = typeof run.faculty_id === 'number' ? run.faculty_id : null;
+    const key = id === null ? 'none' : String(id);
+    const group = groups.get(key);
+    if (group) {
+      group.programs.push(run);
+      if (run.faculty_name) group.name = run.faculty_name;
+    } else {
+      groups.set(key, { key, id, name: facultyLabel(run), programs: [run] });
+    }
+  }
+  return [...groups.values()];
+}
+
+export interface RankingRow {
+  /** ``program_ref`` of a career, ``key`` of a faculty. */
+  id: string;
+  label: string;
+  kind: 'faculty' | 'program';
+  programCount: number;
+  lastObserved: number | null;
+  lastObservedPoint: ForecastBandPoint | null;
+  projected: number | null;
+  projectedPoint: ForecastBandPoint | null;
+  /** 80 % band of the next period; only careers have one. */
+  band80: { lower: number; upper: number } | null;
+  /** Change of the projection against the same period of the previous year, as a fraction. */
+  change: number | null;
+  mape: number | null;
+  points: ForecastBandPoint[];
+}
+
+function rowFrom(
+  base: Pick<RankingRow, 'id' | 'label' | 'kind' | 'programCount' | 'mape'>,
+  points: ForecastBandPoint[],
+): RankingRow {
+  const { lastObserved, nextProjected } = forecastHighlights(points);
+  const previous = nextProjected
+    ? points.find((point) => point.year === nextProjected.year - 1 && point.period === nextProjected.period)
+    : undefined;
+  return {
+    ...base,
+    lastObserved: lastObserved?.value ?? null,
+    lastObservedPoint: lastObserved,
+    projected: nextProjected?.value ?? null,
+    projectedPoint: nextProjected,
+    band80: nextProjected?.interval?.['0.8'] ?? null,
+    change: nextProjected && previous && previous.value > 0 ? nextProjected.value / previous.value - 1 : null,
+    points,
+  };
+}
+
+/** Rows of the ranking table, largest projection first; rows without projection go last. */
+export function rankingRows(
+  items: readonly (ProgramForecast | FacultyGroup)[],
+  { programName }: { programName?: (programRef: string) => string },
+): RankingRow[] {
+  const rows = items.map((item) =>
+    'programs' in item
+      ? rowFrom(
+          { id: item.key, label: item.name, kind: 'faculty', programCount: item.programs.length, mape: null },
+          aggregateFaculty(item.programs).points,
+        )
+      : rowFrom(
+          {
+            id: item.program_ref,
+            label: programName?.(item.program_ref) ?? item.program_ref,
+            kind: 'program',
+            programCount: 1,
+            mape: item.backtest?.selected?.mape ?? null,
+          },
+          item.points ?? [],
+        ),
+  );
+  return rows.sort((a, b) => {
+    if (a.projected === null || b.projected === null) {
+      return a.projected === b.projected ? a.label.localeCompare(b.label, 'es') : a.projected === null ? 1 : -1;
+    }
+    return b.projected - a.projected || a.label.localeCompare(b.label, 'es');
+  });
 }
