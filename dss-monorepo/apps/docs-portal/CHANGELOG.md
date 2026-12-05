@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.22.0...docs-portal-v1.23.0) (2026-12-05)
+
+
+### Features
+
+* **prediction-service:** devolver pronósticos con puntos y facultad en una consulta (PRED-110) ([#693](https://github.com/KEVIN-117/dss-system-architecture/issues/693)) ([c4960ae](https://github.com/KEVIN-117/dss-system-architecture/commit/c4960aef261319fc0c9069546e3600d1c5cd3388))
+
 ## [1.22.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.21.0...docs-portal-v1.22.0) (2026-12-05)
 
 
