@@ -4,11 +4,12 @@ import { describe, it } from 'node:test';
 import {
   appsToMirror,
   isMirrorCommit,
+  isReleasable,
   isReleaseCommit,
   mirrorMessage,
   mirroredShas,
-  parseCommit,
   parseConventional,
+  plan,
   touchedLibs,
 } from './lib-dependents.mjs';
 
@@ -41,7 +42,8 @@ function buildGraph(extraDeps = {}) {
     '@dss-monorepo/landing': node('app', 'apps/landing'),
     '@dss-monorepo/docs-portal': node('app', 'apps/docs-portal'),
     '@dss-monorepo/olap-workspace': node('app', 'apps/olap-workspace'),
-    '@dss-monorepo/landing-e2e': node('e2e', 'apps/landing-e2e'),
+    // As in the real graph: e2e projects are apps that are not in appRoots.
+    '@dss-monorepo/landing-e2e': node('app', 'apps/landing-e2e'),
     'academic-analytics': node('lib', 'libs/ui/academic-analytics'),
     '@dss-monorepo/design-system': node('lib', 'libs/ui/design-system'),
     '@dss-monorepo/auth': node('lib', 'libs/auth'),
@@ -90,22 +92,33 @@ describe('parseConventional', () => {
     assert.equal(parseConventional('TBL-109: algo (#681)'), null);
     assert.equal(parseConventional(''), null);
   });
+
+  it('does not read bullets of the body when the subject is not conventional', () => {
+    assert.equal(parseConventional('TBL-109: titulo (#681)\n\n* feat(design-system): uno'), null);
+  });
 });
 
-describe('parseCommit (squash merges)', () => {
-  it('falls back to the bullets of a squash message', () => {
-    const msg = 'TBL-109: titulo (#681)\n\n* feat(design-system): uno (TBL-109)\n\ncuerpo\n\n* fix(bff): dos\n';
-    assert.deepEqual(parseCommit(msg), {
-      type: 'feat',
-      scope: 'design-system',
-      breaking: false,
-      description: 'uno (TBL-109)',
+describe('isReleasable', () => {
+  const cases = [
+    ['feat: a', true],
+    ['fix(x): a', true],
+    ['perf(x): a', true],
+    ['chore!: a', true],
+    ['refactor(x): a\n\nBREAKING CHANGE: rompe', true],
+    ['chore: a', false],
+    ['ci: a', false],
+    ['docs: a', false],
+    ['refactor: a', false],
+    ['test: a', false],
+    ['build: a', false],
+    ['style: a', false],
+    ['TBL-109: titulo (#681)\n\n* feat(design-system): uno', false],
+  ];
+  for (const [message, expected] of cases) {
+    it(`${JSON.stringify(message.split('\n')[0])} -> ${expected}`, () => {
+      assert.equal(isReleasable(parseConventional(message)), expected);
     });
-  });
-
-  it('prefers the subject when it is conventional', () => {
-    assert.equal(parseCommit('fix(x): a\n\n* feat(y): b').type, 'fix');
-  });
+  }
 });
 
 describe('touchedLibs', () => {
@@ -215,5 +228,61 @@ describe('C6 loop and duplicate protection', () => {
   it('collects the already mirrored shas', () => {
     const set = mirroredShas(['feat(a): x\n\nMirrors: aaa1111\n', 'fix: y', 'fix(b): z\n\nMirrors: bbb2222']);
     assert.deepEqual([...set].sort(), ['aaa1111', 'bbb2222']);
+  });
+});
+
+describe('plan', () => {
+  const AA = 'dss-monorepo/libs/ui/academic-analytics/src/index.ts';
+  const DS = 'dss-monorepo/libs/ui/design-system/src/index.ts';
+  const run = (commits, alreadyMirrored = new Set()) =>
+    plan({ commits, graph: buildGraph(), appRoots: APP_ROOTS, alreadyMirrored });
+
+  it('mirrors a releasable lib commit', () => {
+    const sha = 'a'.repeat(40);
+    const [mirror, ...rest] = run([{ sha, message: 'feat(academic-analytics): x (TBL-1)', files: [AA] }]);
+    assert.equal(rest.length, 0);
+    assert.equal(mirror.sha, sha);
+    assert.equal(mirror.lib, 'academic-analytics');
+    assert.deepEqual(roots(mirror.apps), [
+      'decano-dashboard',
+      'director-dashboard',
+      'olap-workspace',
+      'rector-dashboard',
+    ]);
+    assert.equal(mirror.message, `feat(academic-analytics): x (TBL-1)\n\nMirrors: ${sha}\n`);
+  });
+
+  it('skips mirrors, release commits, already mirrored shas, non releasable and non conventional', () => {
+    const commits = [
+      { sha: '1111111', message: 'feat(a): x\n\nMirrors: 9999999\n', files: [AA] },
+      { sha: '2222222', message: 'chore(main): release bff 1.0.0 (#1)', files: [AA] },
+      { sha: '3333333', message: 'feat(a): x', files: [AA] },
+      { sha: '4444444', message: 'chore: x', files: [AA] },
+      { sha: '5555555', message: 'TBL-109: titulo (#681)\n\n* feat(design-system): uno', files: [DS] },
+    ];
+    assert.deepEqual(run(commits, new Set(['3333333'])), []);
+  });
+
+  it('a commit that only touches an app has no mirror', () => {
+    const commits = [{ sha: '6666666', message: 'feat(landing): x', files: ['dss-monorepo/apps/landing/src/a.ts'] }];
+    assert.deepEqual(run(commits), []);
+  });
+
+  it('keeps the breaking marker', () => {
+    const [mirror] = run([{ sha: '7777777', message: 'fix(academic-analytics)!: x', files: [AA] }]);
+    assert.equal(mirror.breaking, true);
+    assert.match(mirror.message, /^fix\(academic-analytics\)!: x\n/);
+  });
+
+  it('scopes each app to the first touched lib (alphabetical) that reaches it', () => {
+    const mirrors = run([{ sha: '8888888', message: 'feat(ui): x', files: [AA, DS] }]);
+    const byLib = Object.fromEntries(mirrors.map((m) => [m.lib, roots(m.apps)]));
+    assert.deepEqual(byLib, {
+      'academic-analytics': ['decano-dashboard', 'director-dashboard', 'olap-workspace', 'rector-dashboard'],
+      'design-system': ['admin-portal', 'docs-portal', 'landing'],
+    });
+    for (const m of mirrors) {
+      assert.equal(m.message, `feat(${m.lib}): x\n\nMirrors: 8888888\n`);
+    }
   });
 });
