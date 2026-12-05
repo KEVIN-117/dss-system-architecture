@@ -64,6 +64,18 @@ describe('DataTable: remembered page size (pageSizeStorageKey)', () => {
     expect(sizeInput().value).toBe('37');
   });
 
+  it('uses the size remembered for the new key when the key changes without remounting', () => {
+    window.localStorage.setItem('dss:table-size:test:other', '15');
+    const view = render(<Table pageSizeStorageKey="test:audit" />);
+    choose('37');
+    expect(bodyRows()).toBe(37);
+
+    view.rerender(<Table pageSizeStorageKey="test:other" />);
+    expect(bodyRows()).toBe(15);
+    expect(sizeInput().value).toBe('15');
+    expect(window.localStorage.getItem(KEY)).toBe('37');
+  });
+
   it('keeps the size of each table apart', () => {
     render(
       <>

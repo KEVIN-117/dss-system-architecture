@@ -129,7 +129,9 @@ export function DataTable<T>({
   const memoryMax = maxPageSize ?? MAX_PAGE_SIZE;
   // `localStorage` does not exist on the server: the remembered size is read once hydrated.
   const hydrated = useHydrated();
-  const [chosenSize, setChosenSize] = React.useState<number | null>(null);
+  // The size chosen in this mount belongs to the key it was chosen under: another key uses its own memory.
+  const [chosen, setChosen] = React.useState<{ key: string; size: number } | null>(null);
+  const chosenSize = chosen != null && chosen.key === memoryKey ? chosen.size : null;
   const rememberedSize = React.useMemo(
     () => (hydrated && memoryKey != null ? readStoredPageSize(memoryKey, memoryMax) : null),
     [hydrated, memoryKey, memoryMax],
@@ -554,7 +556,7 @@ export function DataTable<T>({
           onPageChange={(next) => update({ pageIndex: next }, false)}
           onPageSizeChange={(size) => {
             if (memoryKey != null) {
-              setChosenSize(size);
+              setChosen({ key: memoryKey, size });
               storePageSize(memoryKey, size);
             }
             update({ pageSize: size });
