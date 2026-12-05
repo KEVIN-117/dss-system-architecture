@@ -27,7 +27,13 @@ describe('reportStorageKey', () => {
       ...MATRICULA_VIEWS,
       ...PERMANENCIA_VIEWS,
       ...ADMISION_VIEWS,
-    ].map((view) => reportStorageKey(view, 'trend'));
+    ].flatMap((view) => {
+      const breakdowns = [...(view.breakdowns ?? []), ...Object.values(view.scopedBreakdowns ?? {}).flat()];
+      const ids = [...new Set(breakdowns.map((breakdown) => breakdown.id))];
+      return ['trend', ...ids.flatMap((id) => [`${id}:first`, `${id}:second`])].map((tableId) =>
+        reportStorageKey(view, tableId),
+      );
+    });
     expect(new Set(keys).size).toBe(keys.length);
   });
 });

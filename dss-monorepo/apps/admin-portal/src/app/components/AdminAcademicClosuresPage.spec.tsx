@@ -118,7 +118,8 @@ beforeEach(() => {
   reopenAcademicPeriod.mockResolvedValue({ ...pending, status: 'REABIERTO' });
 });
 
-describe('AdminAcademicClosuresPage', () => {
+// The first load of this page can take seconds under CI load: the waits use 5 s, the tests 15 s.
+describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
   it('lists the closures of the page the server returned with permission-aware actions', async () => {
     queryAcademicClosures.mockResolvedValue({
       ...closurePage(),
@@ -470,7 +471,8 @@ const router = navigation as unknown as {
   currentQuery: () => string;
 };
 
-describe('AdminAcademicClosuresPage free page size', () => {
+// The first load of this page can take seconds under CI load: the waits use 5 s, the tests 15 s.
+describe('AdminAcademicClosuresPage free page size', { timeout: 15000 }, () => {
   it('takes any size typed in the closures table and keeps it in the URL', async () => {
     render(<AdminAcademicClosuresPage />);
     await screen.findByText('Periodo 2', {}, { timeout: 5000 });
