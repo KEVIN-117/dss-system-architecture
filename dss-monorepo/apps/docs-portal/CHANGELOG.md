@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.22.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.21.0...docs-portal-v1.22.0) (2026-12-05)
+
+
+### Features
+
+* **academic-analytics:** mostrar la lista de riesgo a decano y director (EXP-006) ([#677](https://github.com/KEVIN-117/dss-system-architecture/issues/677)) ([9b5c2f8](https://github.com/KEVIN-117/dss-system-architecture/commit/9b5c2f8b5d295d945c320a4f1d306927fd262716))
+* **prediction-service:** exigir prediction:results:read para ver el riesgo por estudiante (EXP-011) ([#671](https://github.com/KEVIN-117/dss-system-architecture/issues/671)) ([da5388f](https://github.com/KEVIN-117/dss-system-architecture/commit/da5388f68279afb1c59a1bd040f12cb82d76e17d))
+
 ## [1.21.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.20.0...docs-portal-v1.21.0) (2026-12-04)
 
 
