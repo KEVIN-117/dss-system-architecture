@@ -33,6 +33,8 @@ class ProgramContext:
     academic_period: int
     effective_at: str
     cadence: str = "SEMESTRAL"
+    faculty_name: str | None = None
+    faculty_abbreviation: str | None = None
 
 
 @dataclass(frozen=True)
@@ -165,6 +167,24 @@ def program_in_scope(principal: Principal, faculty_id: int | None, program_code:
         item.get("facultyId") == faculty_id and item.get("careerId") == program_code
         for item in principal.academic_contexts
     )
+
+
+def can_see_any_program(principal: Principal) -> bool:
+    """Whether :func:`program_in_scope` can be true for some program, judged from the principal alone.
+
+    Same rule as ``program_in_scope`` with the program and faculty left open: ``analytics:read`` plus
+    the global scope, a faculty context under ``analytics:faculty`` or a career context under
+    ``analytics:career``.
+    """
+    permissions = principal.permissions
+    if ANALYTICS_READ not in permissions:
+        return False
+    if ANALYTICS_GLOBAL in permissions:
+        return True
+    contexts = [item for item in principal.academic_contexts if item.get("facultyId") is not None]
+    if ANALYTICS_FACULTY in permissions and any(item.get("careerId") is None for item in contexts):
+        return True
+    return ANALYTICS_CAREER in permissions and any(item.get("careerId") is not None for item in contexts)
 
 
 def validate_feature_row(manifest: Mapping[str, Any], features: Mapping[str, Any]) -> list[str]:

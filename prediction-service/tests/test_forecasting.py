@@ -5,7 +5,8 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 from fastapi.testclient import TestClient
@@ -21,6 +22,7 @@ from forecasting.service import (
     validate_forecast_params,
 )
 from inference import InferenceFailure, Principal
+from inference_adapters import ProgramFaculty
 from main import app
 from training.forecast_store import ForecastStore
 from training.job_store import JobStatus, JobStore
@@ -149,7 +151,8 @@ class ForecastJobTests(unittest.TestCase):
 
     @staticmethod
     def fake_extract(dsn, series_code, programs, cadence):
-        series = {"SIS": semester_series(10, slope=4.0), "MED": semester_series(4)}
+        series = {"SIS": semester_series(10, slope=4.0), "MED": semester_series(4),
+                  "ENF": semester_series(6, slope=2.0)}
         return {p: s for p, s in series.items() if p in programs}
 
     def test_params_validation(self) -> None:
@@ -207,6 +210,88 @@ class ForecastJobTests(unittest.TestCase):
         self.assertEqual(self.store.latest(APPLICATIONS, "SIS")["job_id"], "new")
         self.assertEqual(len(self.store.list_latest(APPLICATIONS)), 1)
 
+    def test_list_latest_with_points_reads_all_points_in_one_query(self) -> None:
+        run_forecast_job(ForecastParams("SEMESTRAL", (APPLICATIONS,), ("SIS", "MED", "ENF"), horizon=2),
+                         dsn="postgresql://fake", store=self.store, job_id="bulk", requested_by="op",
+                         extract=self.fake_extract)
+        statements: list[str] = []
+        real_connect = self.store._connect
+
+        def traced_connect():
+            connection = real_connect()
+            connection.set_trace_callback(statements.append)
+            return connection
+
+        with patch.object(self.store, "_connect", traced_connect):
+            runs = self.store.list_latest(APPLICATIONS, "SEMESTRAL", include_points=True)
+        self.assertEqual([run["program_ref"] for run in runs], ["ENF", "MED", "SIS"])
+        for run in runs:
+            self.assertEqual(run["points"], self.store.latest(APPLICATIONS, run["program_ref"])["points"])
+        selects = [sql for sql in statements if sql.lstrip().upper().startswith("SELECT")]
+        self.assertEqual(len(selects), 2, selects)
+        self.assertEqual(sum("forecast_point" in sql for sql in selects), 1)
+        self.assertNotIn("points", self.store.list_latest(APPLICATIONS)[0])
+
+    def test_list_latest_with_points_and_no_runs_does_not_query_points(self) -> None:
+        statements: list[str] = []
+        real_connect = self.store._connect
+
+        def traced_connect():
+            connection = real_connect()
+            connection.set_trace_callback(statements.append)
+            return connection
+
+        with patch.object(self.store, "_connect", traced_connect):
+            self.assertEqual(self.store.list_latest(APPLICATIONS, include_points=True), [])
+        self.assertFalse(any("forecast_point" in sql for sql in statements))
+
+    def test_points_for_runs_reads_only_the_requested_runs_in_one_query(self) -> None:
+        run_forecast_job(ForecastParams("SEMESTRAL", (APPLICATIONS,), ("SIS", "MED", "ENF"), horizon=2),
+                         dsn="postgresql://fake", store=self.store, job_id="subset", requested_by="op",
+                         extract=self.fake_extract)
+        runs = {run["program_ref"]: run["run_id"] for run in self.store.list_latest(APPLICATIONS)}
+        statements: list[str] = []
+        real_connect = self.store._connect
+
+        def traced_connect():
+            connection = real_connect()
+            connection.set_trace_callback(statements.append)
+            return connection
+
+        with patch.object(self.store, "_connect", traced_connect):
+            points = self.store.points_for_runs([runs["SIS"], runs["MED"]])
+            self.assertEqual(self.store.points_for_runs([]), {})
+        self.assertEqual(set(points), {runs["SIS"], runs["MED"]})
+        self.assertEqual(points[runs["SIS"]], self.store.latest(APPLICATIONS, "SIS")["points"])
+        selects = [sql for sql in statements if sql.lstrip().upper().startswith("SELECT")]
+        self.assertEqual(len(selects), 1, selects)
+        self.assertNotIn(runs["ENF"], selects[0])
+
+    def test_point_query_parameters_are_the_raw_run_ids(self) -> None:
+        from uuid import uuid4
+
+        run_ids = [uuid4(), uuid4()]
+        point_rows = [{"run_id": run_ids[0], "year": 2025, "period": 1, "point_kind": "HISTORY", "horizon": None,
+                       "value": 1.0, "lower_80": None, "upper_80": None, "lower_95": None, "upper_95": None}]
+        results = [[{"run_id": rid, "job_id": uuid4(), "program_ref": f"P{i}", "model": {}, "selection": {},
+                     "backtest": {}} for i, rid in enumerate(run_ids)], point_rows]
+        executed: list[tuple[str, list[Any]]] = []
+
+        def execute(sql: str, params: Any = ()) -> MagicMock:
+            executed.append((sql, list(params)))
+            return MagicMock(fetchall=lambda: results[len(executed) - 1])
+
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        connection.execute.side_effect = execute
+        store = ForecastStore("postgresql://fake")
+        with patch.object(store, "_connect", return_value=connection):
+            runs = store.list_latest(APPLICATIONS, include_points=True)
+        self.assertEqual(executed[1][1], run_ids)
+        self.assertEqual([run["run_id"] for run in runs], [str(rid) for rid in run_ids])
+        self.assertEqual(len(runs[0]["points"]), 1)
+        self.assertEqual(runs[1]["points"], [])
+
 
 FORECAST_READ = "prediction:forecast:read"
 
@@ -222,6 +307,9 @@ class ForecastIdentity:
                                 frozenset({FORECAST_READ, "analytics:read", "analytics:faculty"})),
         "director-token": Principal("director-1", frozenset({"DIRECTOR"}), ({"facultyId": 2, "careerId": "MED"},),
                                     frozenset({FORECAST_READ, "analytics:read", "analytics:career"})),
+        "director2-token": Principal("director-2", frozenset({"DIRECTOR"}),
+                                     ({"facultyId": 2, "careerId": "MED"}, {"facultyId": 2, "careerId": "ENF"}),
+                                     frozenset({FORECAST_READ, "analytics:read", "analytics:career"})),
         "unscoped-reader-token": Principal("reader-2", frozenset(), (), frozenset({FORECAST_READ})),
         "dean-publisher-token": Principal("dean-pub", frozenset({"DECANO"}), ({"facultyId": 1, "careerId": None},),
                                           frozenset({FORECAST_READ, "prediction:publish", "analytics:read", "analytics:faculty"})),
@@ -237,13 +325,31 @@ class ForecastIdentity:
         return self.PRINCIPALS[token]
 
 
-class FakeProgramDirectory:
-    """SIS belongs to faculty 1 and MED to faculty 2."""
+class UnavailableProgramDirectory:
+    """The DW catalog is down."""
 
-    FACULTIES = {"SIS": 1, "MED": 2}
+    def faculties(self, program_refs: list[str]) -> dict[str, int]:
+        raise InferenceFailure("DATA_UNAVAILABLE", 503, "The DW program catalog is unavailable.")
+
+    def describe(self, program_refs: list[str]) -> dict[str, ProgramFaculty]:
+        raise InferenceFailure("DATA_UNAVAILABLE", 503, "The DW program catalog is unavailable.")
+
+    def programs_for_cadence(self, cadence: str) -> dict[str, int]:
+        raise InferenceFailure("DATA_UNAVAILABLE", 503, "The DW program catalog is unavailable.")
+
+
+class FakeProgramDirectory:
+    """SIS belongs to faculty 1; MED and ENF to faculty 2 (catalog names only, never student data)."""
+
+    FACULTIES = {"SIS": 1, "MED": 2, "ENF": 2}
+    NAMES = {1: ("Ciencias y Tecnología", "FCyT"), 2: ("Medicina", "FM")}
 
     def faculties(self, program_refs: list[str]) -> dict[str, int]:
         return {ref: self.FACULTIES[ref] for ref in program_refs if ref in self.FACULTIES}
+
+    def describe(self, program_refs: list[str]) -> dict[str, ProgramFaculty]:
+        return {ref: ProgramFaculty(self.FACULTIES[ref], *self.NAMES[self.FACULTIES[ref]])
+                for ref in program_refs if ref in self.FACULTIES}
 
     def programs_for_cadence(self, cadence: str) -> dict[str, int]:
         return dict(self.FACULTIES)
@@ -338,6 +444,133 @@ class ForecastApiTests(unittest.TestCase):
         # Out of scope is a 403 even when no forecast exists, so existence does not leak.
         self.assertEqual(status("dean-token", "DER"), 403)
         self.assertEqual(status("reader-token", "DER"), 404)
+
+    def seed_forecasts(self) -> str:
+        run_forecast_job(ForecastParams("SEMESTRAL", (APPLICATIONS,), ("SIS", "MED", "ENF"), horizon=2),
+                         dsn="postgresql://fake", store=ForecastStore(), job_id="listing", requested_by="op",
+                         extract=ForecastJobTests.fake_extract)
+        return f"/v1/forecasts?series={APPLICATIONS}&cadence=SEMESTRAL"
+
+    def test_listing_with_points_is_scoped_and_names_the_faculty(self) -> None:
+        listing = self.seed_forecasts() + "&include_points=true"
+        response = self.client("dean-token").get(listing)
+        self.assertEqual(response.status_code, 200, response.text)
+        forecasts = response.json()["forecasts"]
+        self.assertEqual([run["program_ref"] for run in forecasts], ["SIS"])
+        sis = forecasts[0]
+        self.assertEqual((sis["faculty_id"], sis["faculty_name"], sis["faculty_abbreviation"]),
+                         (1, "Ciencias y Tecnología", "FCyT"))
+        detail = self.client("dean-token").get(f"/v1/forecasts?series={APPLICATIONS}&program_ref=SIS").json()
+        self.assertEqual(sis["points"], detail["points"])
+        orders = [(p["year"], p["period"]) for p in sis["points"]]
+        self.assertEqual(orders, sorted(orders))
+        self.assertEqual({p["kind"] for p in sis["points"]}, {"HISTORY", "FORECAST"})
+
+    def test_listing_without_points_only_adds_faculty_fields(self) -> None:
+        listing = self.seed_forecasts()
+        for url in (listing, listing + "&include_points=false"):
+            forecasts = self.client("reader-token").get(url).json()["forecasts"]
+            self.assertEqual([run["program_ref"] for run in forecasts], ["ENF", "MED", "SIS"])
+            for run in forecasts:
+                self.assertNotIn("points", run)
+            med = next(run for run in forecasts if run["program_ref"] == "MED")
+            self.assertEqual((med["faculty_id"], med["faculty_name"], med["faculty_abbreviation"]),
+                             (2, "Medicina", "FM"))
+
+    def test_director_with_two_careers_gets_both_with_points(self) -> None:
+        listing = self.seed_forecasts() + "&include_points=true"
+        response = self.client("director2-token").get(listing)
+        self.assertEqual(response.status_code, 200, response.text)
+        forecasts = response.json()["forecasts"]
+        self.assertEqual([run["program_ref"] for run in forecasts], ["ENF", "MED"])
+        for run in forecasts:
+            self.assertTrue(run["points"])
+            self.assertEqual(run["faculty_id"], 2)
+
+    def test_listing_hides_programs_missing_from_the_catalog_from_scoped_readers(self) -> None:
+        def extract_with_der(dsn, series_code, programs, cadence):
+            series = {"SIS": semester_series(10, slope=4.0), "MED": semester_series(4),
+                      "DER": semester_series(6, slope=3.0)}
+            return {p: s for p, s in series.items() if p in programs}
+
+        run_forecast_job(ForecastParams("SEMESTRAL", (APPLICATIONS,), ("SIS", "MED", "DER"), horizon=2),
+                         dsn="postgresql://fake", store=ForecastStore(), job_id="uncataloged",
+                         requested_by="op", extract=extract_with_der)
+        listing = f"/v1/forecasts?series={APPLICATIONS}&cadence=SEMESTRAL"
+        for url in (listing, listing + "&include_points=true"):
+            for token in ("dean-token", "director2-token"):
+                response = self.client(token).get(url)
+                self.assertEqual(response.status_code, 200, response.text)
+                refs = [run["program_ref"] for run in response.json()["forecasts"]]
+                self.assertNotIn("DER", refs, (token, url))
+            response = self.client("reader-token").get(url)
+            self.assertEqual(response.status_code, 200, response.text)
+            forecasts = response.json()["forecasts"]
+            self.assertEqual([run["program_ref"] for run in forecasts], ["DER", "MED", "SIS"])
+            der = forecasts[0]
+            for field in ("faculty_id", "faculty_name", "faculty_abbreviation"):
+                self.assertNotIn(field, der)
+
+    def test_global_listing_survives_an_unavailable_catalog(self) -> None:
+        listing = self.seed_forecasts() + "&include_points=true"
+        app.state.program_directory = UnavailableProgramDirectory()
+        for token in ("reader-token", "operator-token"):
+            with self.assertLogs("main", level="WARNING") as logs:
+                response = self.client(token).get(listing, headers={"X-Request-ID": "req-catalog-down"})
+            self.assertEqual(response.status_code, 200, response.text)
+            forecasts = response.json()["forecasts"]
+            self.assertEqual([run["program_ref"] for run in forecasts], ["ENF", "MED", "SIS"])
+            for run in forecasts:
+                self.assertTrue(run["points"])
+                self.assertNotIn("faculty_id", run)
+                self.assertNotIn("faculty_name", run)
+                self.assertNotIn("faculty_abbreviation", run)
+            self.assertTrue(any("req-catalog-down" in line for line in logs.output), logs.output)
+        # Scoped readers still need the catalog to be authorized.
+        self.assertEqual(self.client("dean-token").get(listing).status_code, 503)
+
+    def test_listing_with_points_requires_forecast_permission(self) -> None:
+        listing = self.seed_forecasts() + "&include_points=true"
+        self.assertEqual(self.client("analytics-token").get(listing).status_code, 403)
+        self.assertEqual(TestClient(app).get(listing).status_code, 401)
+        unscoped = self.client("unscoped-reader-token").get(listing)
+        self.assertEqual((unscoped.status_code, unscoped.json()["forecasts"]), (200, []))
+
+    def test_listing_reads_points_only_for_the_runs_in_scope(self) -> None:
+        listing = self.seed_forecasts() + "&include_points=true"
+        run_ids = {run["program_ref"]: run["run_id"] for run in ForecastStore().list_latest(APPLICATIONS)}
+        requested: list[list[str]] = []
+        real = ForecastStore.points_for_runs
+
+        def spy(store, ids):
+            requested.append([str(i) for i in ids])
+            return real(store, ids)
+
+        with patch.object(ForecastStore, "points_for_runs", spy):
+            response = self.client("dean-token").get(listing)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(requested, [[run_ids["SIS"]]])
+        statements: list[str] = []
+        real_connect = ForecastStore._connect
+
+        def traced_connect(store):
+            connection = real_connect(store)
+            connection.set_trace_callback(statements.append)
+            return connection
+
+        with patch.object(ForecastStore, "_connect", traced_connect):
+            self.client("dean-token").get(listing)
+        point_selects = [sql for sql in statements if "forecast_point" in sql and sql.lstrip().upper().startswith("SELECT")]
+        self.assertEqual(len(point_selects), 1, point_selects)
+        for other in ("MED", "ENF"):
+            self.assertNotIn(run_ids[other], point_selects[0])
+
+    def test_unscoped_reader_gets_an_empty_list_without_querying_the_dw(self) -> None:
+        listing = self.seed_forecasts()
+        app.state.program_directory = UnavailableProgramDirectory()
+        for url in (listing, listing + "&include_points=true"):
+            response = self.client("unscoped-reader-token").get(url)
+            self.assertEqual((response.status_code, response.json()["forecasts"]), (200, []), url)
 
     def test_cancelled_forecast_job_discards_saved_runs(self) -> None:
         operator = self.client("operator-token")

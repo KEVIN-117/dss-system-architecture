@@ -90,6 +90,8 @@ class PopulationPublicationService:
                 "program_ref": context.program_code,
                 "name": program_name,
                 "faculty_id": context.faculty_id,
+                "faculty_name": context.faculty_name,
+                "faculty_abbreviation": context.faculty_abbreviation,
             }
             cuts.append({
                 "program_ref": context.program_code,
