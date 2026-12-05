@@ -324,6 +324,18 @@ describe('BaseChart accessibility', () => {
     expect(lastAria().label.description).toBe('Rendimiento por facultad. A: 8. B: 9.');
   });
 
+  it('links the chart to its description', () => {
+    const view = render(
+      <>
+        <p id="resumen">Último observado: 426.</p>
+        <BaseChart ariaLabel="Serie de la carrera" ariaDescribedBy="resumen" option={{}} />
+      </>,
+    );
+    expect(screen.getByRole('img', { name: 'Serie de la carrera', description: 'Último observado: 426.' })).toBeTruthy();
+    view.rerender(<BaseChart ariaLabel="Serie de la carrera" option={{}} />);
+    expect(screen.getByRole('img', { name: 'Serie de la carrera' }).hasAttribute('aria-describedby')).toBe(false);
+  });
+
   it('keeps the data summary when no accessible name is given', () => {
     render(<BaseChart option={{ aria: { label: { description: 'A: 8.' } } }} />);
     flush();

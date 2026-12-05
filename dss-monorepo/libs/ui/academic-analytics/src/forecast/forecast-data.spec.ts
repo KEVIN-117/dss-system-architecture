@@ -8,6 +8,8 @@ import {
   groupByFaculty,
   parseProgramForecasts,
   rankingRows,
+  rankingSummary,
+  seriesSummary,
   type ProgramForecast,
 } from './forecast-data';
 
@@ -169,5 +171,38 @@ describe('parseProgramForecasts', () => {
 
     expect(first.map((item) => item.run_id)).toEqual(['b', 'run-2']);
     expect(second.map((item) => item.run_id).sort()).toEqual(['b', 'run-2']);
+  });
+});
+
+describe('summaries', () => {
+  it('summarizes the last observed value and the next projection', () => {
+    const points = [
+      history(2018, 2, 400),
+      history(2019, 1, 426),
+      { ...projected(2019, 2, 133), interval: { '0.8': { lower: 103, upper: 174 } } },
+    ];
+
+    expect(seriesSummary(points, 'SEMESTRAL')).toBe(
+      'Último observado: 426 (2019-1). Proyección 2019-2: 133, banda 80 %: 103 – 174.',
+    );
+    expect(seriesSummary([history(2018, 1, 5), projected(2019, 1, 7)].map((p) => ({ ...p, interval: null })), 'ANUAL')).toBe(
+      'Último observado: 5 (2018). Proyección 2019: 7.',
+    );
+    expect(seriesSummary([history(2019, 1, 426)], 'SEMESTRAL')).toBe(
+      'Último observado: 426 (2019-1). Sin periodos proyectados.',
+    );
+    expect(seriesSummary([], 'SEMESTRAL')).toBe('Sin datos para describir.');
+  });
+
+  it('summarizes the ranking with the rows shown and the first one', () => {
+    const rows = rankingRows(
+      [run('SIS', [history(2024, 1, 1), projected(2025, 1, 90)]), run('IND', [history(2024, 1, 1), projected(2025, 1, 40)])],
+      { programName: (ref) => `Carrera ${ref}` },
+    );
+
+    expect(rankingSummary(rows, 'carrera')).toBe('Muestra 2 carreras; la primera es Carrera SIS, con proyección 90.');
+    expect(rankingSummary(rows.slice(0, 1), 'facultad')).toBe('Muestra 1 facultad; la primera es Carrera SIS, con proyección 90.');
+    expect(rankingSummary(rows, 'carrera', 1)).toBe('Muestra 1 carrera; la primera es Carrera SIS, con proyección 90.');
+    expect(rankingSummary([], 'carrera')).toBe('Sin filas para describir.');
   });
 });

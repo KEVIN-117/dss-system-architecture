@@ -187,6 +187,7 @@ export function BaseChart(props: BaseChartProps) {
         ref={host}
         role="img"
         aria-label={props.ariaLabel ?? props.title ?? 'Gráfico de datos'}
+        aria-describedby={props.ariaDescribedBy}
         style={{
           width: '100%',
           height: '100%',

@@ -1,9 +1,11 @@
 'use client';
 
+import { useId } from 'react';
 import { ForecastBandChart, forecastPeriodLabel, type ForecastBandPoint } from '@dss-monorepo/charts';
 import { ChartFrame, KpiCard } from '@dss-monorepo/design-system/page';
 
-import { forecastHighlights, type ForecastCadence, type ProgramForecast } from './forecast-data';
+import { ForecastChartData } from './forecast-chart-data';
+import { forecastHighlights, seriesSummary, type ForecastCadence, type ProgramForecast } from './forecast-data';
 import { NO_VALUE, decimal, integer, percent } from './forecast-format';
 
 /** Model kinds chosen by Prediction Service backtesting (forecasting/models.py MODEL_KINDS). */
@@ -61,6 +63,7 @@ export function ForecastProgramDetail({ run, title, cadence }: ForecastProgramDe
   const backtest = run.backtest?.selected;
   const evaluated = backtest && (backtest.folds ?? 0) > 0 ? backtest : null;
   const hasProjection = points.some((point) => point.kind === 'FORECAST');
+  const summaryId = useId();
 
   return (
     <>
@@ -77,8 +80,13 @@ export function ForecastProgramDetail({ run, title, cadence }: ForecastProgramDe
         description="Línea continua: histórico. Línea discontinua: proyección. Las bandas muestran el rango probable."
         empty={points.length === 0 ? { title: 'Sin datos para graficar' } : undefined}
       >
-        <ForecastBandChart points={points} cadence={cadence} />
+        <ForecastBandChart points={points} cadence={cadence} ariaLabel={title} ariaDescribedBy={summaryId} />
+        <p id={summaryId} className="sr-only">
+          {seriesSummary(points, cadence)}
+        </p>
       </ChartFrame>
+
+      {points.length > 0 ? <ForecastChartData kind="series" title={title} points={points} cadence={cadence} withBands /> : null}
 
       <section aria-label="Evaluación retrospectiva" className="rounded-xl border border-border bg-card/50 p-4 text-sm">
         {evaluated ? (
