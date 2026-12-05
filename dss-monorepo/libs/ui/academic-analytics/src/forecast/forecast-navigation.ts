@@ -34,30 +34,37 @@ export interface ForecastView {
   runs: ProgramForecast[];
   /** The director has a single career, so there is nothing to go back to. */
   singleProgram: boolean;
+  /** The view lists faculties and lets the user open one: the rector, and a dean whose scope spans several. */
+  byFaculty: boolean;
 }
 
 /**
  * Level and selection of the view, from the runs the server returned and the URL. A faculty or program that did
  * not come in the response is ignored and the view falls back to the level above: the UI never widens the scope.
+ * ``scopeProgramRefs`` are the careers of the caller's scope (the academic catalog); without them the runs stand in.
+ * A dean whose runs span several faculties starts on those faculties, never mixing their aggregates.
  */
 export function resolveView(
   scope: AcademicScopeKind,
   runs: ProgramForecast[],
   params: { faculty: string | null; program: string | null },
+  scopeProgramRefs: readonly string[] | null = null,
 ): ForecastView {
   const groups = groupByFaculty(runs);
-  const singleProgram = scope === 'career' && runs.length === 1;
+  const scopeRefs = scopeProgramRefs && scopeProgramRefs.length > 0 ? scopeProgramRefs : runs.map((run) => run.program_ref);
+  const singleProgram = scope === 'career' && runs.length === 1 && new Set(scopeRefs).size === 1;
+  const byFaculty = scope === 'global' || (scope === 'faculty' && groups.length > 1);
   const program = singleProgram ? runs[0] : (runs.find((run) => run.program_ref === params.program) ?? null);
   if (program) {
     const faculty = groups.find((group) => group.programs.includes(program)) ?? null;
-    return { level: 'program', faculty, program, runs: [program], singleProgram };
+    return { level: 'program', faculty, program, runs: [program], singleProgram, byFaculty };
   }
-  if (scope === 'global') {
+  if (byFaculty) {
     const faculty = groups.find((group) => group.key === params.faculty) ?? null;
-    if (faculty) return { level: 'programs', faculty, program: null, runs: faculty.programs, singleProgram };
-    return { level: 'faculties', faculty: null, program: null, runs, singleProgram };
+    if (faculty) return { level: 'programs', faculty, program: null, runs: faculty.programs, singleProgram, byFaculty };
+    return { level: 'faculties', faculty: null, program: null, runs, singleProgram, byFaculty };
   }
-  return { level: 'programs', faculty: groups[0] ?? null, program: null, runs, singleProgram };
+  return { level: 'programs', faculty: groups[0] ?? null, program: null, runs, singleProgram, byFaculty };
 }
 
 /** Query string with ``updates`` applied (``null`` removes the key); ``/pathname`` when nothing is left. */

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   aggregateFaculty,
+  ForecastRequestError,
   facultyLabel,
   groupByFaculty,
   parseProgramForecasts,
@@ -127,10 +128,46 @@ describe('groupByFaculty and facultyLabel', () => {
 });
 
 describe('parseProgramForecasts', () => {
-  it('keeps well-formed runs and drops malformed entries', () => {
-    const parsed = parseProgramForecasts({ forecasts: [run('SIS', [history(2024, 1, 1)]), { program_ref: 3 }, null] });
+  it('keeps well-formed runs', () => {
+    const parsed = parseProgramForecasts({ forecasts: [run('SIS', [history(2024, 1, 1)])] }, { includePoints: true });
 
     expect(parsed.map((item) => item.program_ref)).toEqual(['SIS']);
-    expect(parseProgramForecasts({})).toEqual([]);
+    expect(parsed[0].points).toHaveLength(1);
+  });
+
+  it('rejects an envelope without a forecasts array', () => {
+    expect(() => parseProgramForecasts({}, { includePoints: true })).toThrow(ForecastRequestError);
+    expect(() => parseProgramForecasts({ forecasts: 'x' }, { includePoints: true })).toThrow(ForecastRequestError);
+    expect(() => parseProgramForecasts(null, { includePoints: true })).toThrow(ForecastRequestError);
+  });
+
+  it('rejects malformed entries instead of dropping them', () => {
+    const good = run('SIS', [history(2024, 1, 1)]);
+    expect(() => parseProgramForecasts({ forecasts: [good, { program_ref: 3 }] }, { includePoints: true })).toThrow(
+      ForecastRequestError,
+    );
+    expect(() => parseProgramForecasts({ forecasts: [good, null] }, { includePoints: true })).toThrow(ForecastRequestError);
+  });
+
+  it('rejects entries without points or with malformed points when points were requested', () => {
+    const { points: _omitted, ...withoutPoints } = run('SIS', []);
+    expect(() => parseProgramForecasts({ forecasts: [withoutPoints] }, { includePoints: true })).toThrow(ForecastRequestError);
+    expect(() =>
+      parseProgramForecasts({ forecasts: [{ ...withoutPoints, points: [{ year: 'x' }] }] }, { includePoints: true }),
+    ).toThrow(ForecastRequestError);
+    expect(parseProgramForecasts({ forecasts: [withoutPoints] }, { includePoints: false })).toHaveLength(1);
+  });
+
+  it('keeps the most recent run of a program, breaking ties by run id', () => {
+    const older = run('SIS', [history(2024, 1, 1)], { run_id: 'a', created_at: '2026-11-01T10:00:00Z' });
+    const newer = run('SIS', [history(2024, 1, 2)], { run_id: 'b', created_at: '2026-11-24T10:00:00Z' });
+    const tieLow = run('IND', [history(2024, 1, 3)], { run_id: 'run-1', created_at: '2026-11-24T10:00:00Z' });
+    const tieHigh = run('IND', [history(2024, 1, 4)], { run_id: 'run-2', created_at: '2026-11-24T10:00:00Z' });
+
+    const first = parseProgramForecasts({ forecasts: [newer, older, tieHigh, tieLow] }, { includePoints: true });
+    const second = parseProgramForecasts({ forecasts: [older, tieLow, newer, tieHigh] }, { includePoints: true });
+
+    expect(first.map((item) => item.run_id)).toEqual(['b', 'run-2']);
+    expect(second.map((item) => item.run_id).sort()).toEqual(['b', 'run-2']);
   });
 });

@@ -49,6 +49,13 @@ describe('ForecastRankingChart', () => {
     expect(bars?.data).toHaveLength(10);
     expect(option.yAxis.data).toHaveLength(10);
     expect(option.series.find((entry) => entry.type === 'scatter')?.data).toHaveLength(10);
+
+    // The first ten items, the largest on top: the category axis grows from the bottom.
+    const first = items(12).slice(0, 10);
+    expect(option.yAxis.data).toEqual(first.map((item) => item.label).reverse());
+    expect(bars?.data).toEqual(first.map((item) => item.projected).reverse());
+    expect(option.yAxis.data).not.toContain('Facultad 11');
+    expect(option.yAxis.data).not.toContain('Facultad 12');
   });
 
   it('keeps every item when there are fewer than N', () => {

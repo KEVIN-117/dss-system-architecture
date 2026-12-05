@@ -121,13 +121,23 @@ function parseBacktest(value: unknown): ProgramForecast['backtest'] {
   };
 }
 
-/** One run of the BFF listing, or ``null`` when it lacks the program or the cadence. */
-function parseProgramForecast(value: unknown): ProgramForecast | null {
+const INVALID_LISTING = 'No se pudieron cargar los pronósticos.';
+
+/** One run of the BFF listing, or ``null`` when it lacks the program or the cadence, or the requested points. */
+function parseProgramForecast(value: unknown, includePoints: boolean): ProgramForecast | null {
   if (!isObject(value)) return null;
   const programRef = text(value['program_ref']);
   const cadence = value['cadence'];
   if (programRef === null || (cadence !== 'ANUAL' && cadence !== 'SEMESTRAL')) return null;
   const rawPoints = value['points'];
+  let points: ForecastBandPoint[] | undefined;
+  if (Array.isArray(rawPoints)) {
+    const parsed = rawPoints.map(parsePoint);
+    if (parsed.some((point) => point === null)) return null;
+    points = parsed.flatMap((point) => point ?? []);
+  } else if (includePoints) {
+    return null;
+  }
   return {
     run_id: text(value['run_id']) ?? '',
     series_code: text(value['series_code']) ?? '',
@@ -141,16 +151,31 @@ function parseProgramForecast(value: unknown): ProgramForecast | null {
     faculty_name: text(value['faculty_name']),
     faculty_abbreviation: text(value['faculty_abbreviation']),
     backtest: parseBacktest(value['backtest']),
-    ...(Array.isArray(rawPoints)
-      ? { points: rawPoints.flatMap((point) => parsePoint(point) ?? []) }
-      : {}),
+    ...(points ? { points } : {}),
   };
 }
 
-/** Runs of a ``{ forecasts: [...] }`` payload; malformed entries are dropped. */
-export function parseProgramForecasts(payload: unknown): ProgramForecast[] {
-  if (!isObject(payload) || !Array.isArray(payload['forecasts'])) return [];
-  return payload['forecasts'].flatMap((item) => parseProgramForecast(item) ?? []);
+/** True when ``candidate`` is a more recent run than ``current``; equal timestamps fall to the larger run id. */
+function isNewer(candidate: ProgramForecast, current: ProgramForecast): boolean {
+  if (candidate.created_at !== current.created_at) return candidate.created_at > current.created_at;
+  return candidate.run_id > current.run_id;
+}
+
+/**
+ * Runs of a ``{ forecasts: [...] }`` payload, one per program (the most recent). An envelope without the array,
+ * a malformed entry, or an entry without points when they were requested is an invalid response: it throws instead
+ * of returning a partial list.
+ */
+export function parseProgramForecasts(payload: unknown, { includePoints = false }: { includePoints?: boolean } = {}): ProgramForecast[] {
+  if (!isObject(payload) || !Array.isArray(payload['forecasts'])) throw new ForecastRequestError(INVALID_LISTING, 0);
+  const latest = new Map<string, ProgramForecast>();
+  for (const item of payload['forecasts']) {
+    const parsed = parseProgramForecast(item, includePoints);
+    if (parsed === null) throw new ForecastRequestError(INVALID_LISTING, 0);
+    const current = latest.get(parsed.program_ref);
+    if (!current || isNewer(parsed, current)) latest.set(parsed.program_ref, parsed);
+  }
+  return [...latest.values()];
 }
 
 /**
@@ -164,7 +189,7 @@ export async function listProgramForecasts(
 ): Promise<ProgramForecast[]> {
   const query = new URLSearchParams({ series, cadence });
   if (includePoints) query.set('include_points', 'true');
-  return parseProgramForecasts(await getJson(`v1/forecasts?${query}`, signal));
+  return parseProgramForecasts(await getJson(`v1/forecasts?${query}`, signal), { includePoints });
 }
 
 /** Program names within the caller's scope; best effort (names fall back to the program code). */

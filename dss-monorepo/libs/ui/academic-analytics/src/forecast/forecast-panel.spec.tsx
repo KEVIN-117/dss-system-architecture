@@ -10,14 +10,19 @@ vi.mock('@dss-monorepo/auth', () => ({
   useAuth: () => ({ hasPermission: (permission: string) => auth.permissions.has(permission) }),
 }));
 
-const nav = vi.hoisted(() => ({ push: vi.fn<(url: string) => void>(), replace: vi.fn<(url: string) => void>() }));
+const nav = vi.hoisted(() => ({
+  push: vi.fn<(url: string) => void>(),
+  replace: vi.fn<(url: string) => void>(),
+  /** While set, a push is only recorded: the URL does not change, like a router that has not committed yet. */
+  hold: false,
+}));
 
 // The state lives in the URL; this stands in for the Next router. push and replace are spied apart.
 vi.mock('next/navigation', async () => {
   const mock = (await import('../predictions/navigation-mock')).navigationMock('/pronosticos', {
     push: (url) => {
       nav.push(url);
-      mock.useRouter().replace(url);
+      if (!nav.hold) mock.useRouter().replace(url);
     },
   });
   const base = mock.useRouter();
@@ -92,13 +97,26 @@ function json(body: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
 }
 
-function stubBff({ listing = RECTOR_LISTING, status = 200 }: { listing?: unknown[]; status?: number } = {}) {
+interface BffStub {
+  listing?: unknown[];
+  status?: number;
+  /** Programs of the academic catalog; ``null`` makes ``v1/academic-options`` fail. */
+  catalog?: string[] | null;
+  /** Body of the first list response, instead of ``{ forecasts: listing }``. */
+  firstBody?: unknown;
+}
+
+function stubBff({ listing = RECTOR_LISTING, status = 200, catalog = Object.keys(NAMES), firstBody }: BffStub = {}) {
+  let listCalls = 0;
   const fetchMock = vi.fn<typeof fetch>((input) => {
     const url = new URL(String(input));
     if (url.pathname.endsWith('/v1/academic-options')) {
-      return json({ programs: Object.entries(NAMES).map(([program_ref, name]) => ({ program_ref, name })), cuts: [] });
+      if (catalog === null) return json({ code: 'ERROR' }, 500);
+      return json({ programs: catalog.map((program_ref) => ({ program_ref, name: NAMES[program_ref] })), cuts: [] });
     }
     if (status !== 200) return json({ code: 'ERROR' }, status);
+    listCalls += 1;
+    if (listCalls === 1 && firstBody !== undefined) return json(firstBody);
     return json({ series: url.searchParams.get('series'), forecasts: listing });
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -158,6 +176,7 @@ describe('ForecastPanel', () => {
     // Tecnología sums SIS (110 observed, 120 projected) and IND (60, 70).
     expect(rowOf('Facultad de Tecnología').textContent).toContain('170');
     expect(rowOf('Facultad de Tecnología').textContent).toContain('190');
+    expect(rowOf('Facultad de Tecnología').textContent).toContain('170 · 2024-2');
     expect(screen.getByTestId('forecast-ranking-chart').textContent).toBe('3 filas');
     expect(screen.queryByText(/apilada/i)).toBeNull();
     expect(screen.queryByTestId('forecast-chart')).toBeNull();
@@ -210,12 +229,92 @@ describe('ForecastPanel', () => {
     expect(screen.getByText('Solo ves tus carreras.')).toBeTruthy();
     first.unmount();
 
-    stubBff({ listing: [RECTOR_LISTING[0]] });
+    stubBff({ listing: [RECTOR_LISTING[0]], catalog: ['SIS'] });
     open('career');
 
     expect((await screen.findByTestId('forecast-chart')).textContent).toContain('4 puntos');
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByLabelText('Programa')).toBeNull();
+  });
+
+  it('shows the last observed value with its period', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1]] });
+    open('faculty');
+
+    await screen.findByRole('table');
+    expect(rowOf('Ingeniería de Sistemas (SIS)').textContent).toContain('110 · 2024-2');
+    expect(rowOf('Ingeniería Industrial (IND)').textContent).toContain('60 · 2024-2');
+  });
+
+  it('starts the dean on the faculties of the response when the scope spans several', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1], RECTOR_LISTING[2]] });
+    open('faculty');
+
+    await screen.findByRole('table');
+    expect(tableLinks()).toEqual(['Facultad de Ciencias Económicas', 'Facultad de Tecnología']);
+    expect(screen.queryByLabelText('Facultad')).toBeNull();
+    expect(screen.queryByText(/Salud/)).toBeNull();
+    expect(screen.queryAllByTestId('kpi')).toHaveLength(0);
+    expect(screen.getByTestId('forecast-ranking-chart').textContent).toBe('2 filas');
+
+    fireEvent.click(within(table()).getByRole('link', { name: 'Facultad de Tecnología' }));
+    await waitFor(() => expect(query()).toContain('facultad=1'));
+    expect(tableLinks()).toEqual(['Ingeniería de Sistemas (SIS)', 'Ingeniería Industrial (IND)']);
+    expect(screen.getAllByTestId('kpi')[0].textContent).toContain('170');
+  });
+
+  it('lists the careers of a director whose catalog has more than the one forecast', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0]], catalog: ['SIS', 'IND'] });
+    open('career');
+
+    await screen.findByRole('table');
+    expect(tableLinks()).toEqual(['Ingeniería de Sistemas (SIS)']);
+    expect(screen.queryByTestId('forecast-chart')).toBeNull();
+  });
+
+  it('falls back to the runs of the response when the catalog does not load', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0]], catalog: null });
+    open('career');
+
+    expect((await screen.findByTestId('forecast-chart')).textContent).toContain('4 puntos');
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it.each([
+    ['without forecasts', {}],
+    ['with a malformed entry', { forecasts: [{ program_ref: 3 }] }],
+    ['without points', { forecasts: [{ ...run('SIS', FT), points: undefined }] }],
+  ])('shows the load error with retry and no partial list for a response %s', async (_name, firstBody) => {
+    stubBff({ firstBody });
+    open('global');
+
+    expect(await screen.findByText('No se pudieron cargar los pronósticos.')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText(/No hay pronósticos/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await screen.findByRole('table');
+    expect(tableLinks()).toContain('Facultad de Tecnología');
+  });
+
+  it('keeps both filter changes made before the URL updates', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+    nav.push.mockClear();
+
+    nav.hold = true;
+    try {
+      fireEvent.change(screen.getByLabelText('Serie'), { target: { value: 'ENROLLED_BY_PROGRAM' } });
+      fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    } finally {
+      nav.hold = false;
+    }
+
+    expect(nav.push).toHaveBeenCalledTimes(2);
+    const last = nav.push.mock.calls[1][0];
+    expect(last).toContain('serie=ENROLLED_BY_PROGRAM');
+    expect(last).toContain('cadencia=ANUAL');
   });
 
   it('shows the program detail from the points of the list', async () => {
@@ -354,13 +453,16 @@ describe('ForecastPanel', () => {
 
     // (c) a career without projected periods
     const history = pointsFrom(100).filter((point) => point.kind === 'HISTORY');
-    stubBff({ listing: [run('SIS', FT, { points: history })] });
+    stubBff({ listing: [run('SIS', FT, { points: history })], catalog: ['SIS'] });
     const c = open('career');
     expect(await screen.findByText('Esta carrera no tiene periodos proyectados.')).toBeTruthy();
     c.unmount();
 
     // (d) a backtest without evaluated folds
-    stubBff({ listing: [run('SIS', FT, { backtest: { selected: { folds: 0, mae: null, rmse: null, mape: null } } })] });
+    stubBff({
+      listing: [run('SIS', FT, { backtest: { selected: { folds: 0, mae: null, rmse: null, mape: null } } })],
+      catalog: ['SIS'],
+    });
     open('career');
     expect(await screen.findByText('Sin cortes evaluados para calcular el error del backtest.')).toBeTruthy();
     expect(screen.queryByText('MAE (backtest)')).toBeNull();
@@ -394,6 +496,8 @@ describe('ForecastPanel', () => {
 
     await screen.findByRole('table');
     await waitFor(() => expect(query()).not.toContain('NOPE'));
+    await waitFor(() => expect(query()).not.toContain('cadencia'));
+    expect(query()).not.toContain('XX');
     expect(forecastCalls(fetchMock)[0].searchParams.get('series')).toBe('APPLICATIONS_BY_PROGRAM');
   });
 

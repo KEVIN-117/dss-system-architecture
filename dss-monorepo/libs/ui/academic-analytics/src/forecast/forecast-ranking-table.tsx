@@ -73,9 +73,18 @@ export function ForecastRankingTable({ rows, cadence, header, caption, hrefFor, 
       meta: { label: 'Banda 80 %', align: 'right', mobile: 'meta', searchable: false, csv: bandText },
       cell: ({ row }) => <span className="tabular-nums">{bandText(row.original)}</span>,
     };
+    const lastObservedText = (row: RankingRow) =>
+      row.lastObserved === null
+        ? NO_VALUE
+        : `${integer(row.lastObserved)}${row.lastObservedPoint ? ` · ${forecastPeriodLabel(row.lastObservedPoint, cadence)}` : ''}`;
+    const lastObserved: ReportColumn<RankingRow> = {
+      ...numberColumn<RankingRow>('lastObserved', 'Último observado', (row) => row.lastObserved, orNoValue(integer)),
+      meta: { label: 'Último observado', align: 'right', mobile: 'meta', searchable: false, csv: lastObservedText },
+      cell: ({ row }) => <span className="tabular-nums">{lastObservedText(row.original)}</span>,
+    };
     return [
       name,
-      numberColumn<RankingRow>('lastObserved', 'Último observado', (row) => row.lastObserved, orNoValue(integer)),
+      lastObserved,
       numberColumn<RankingRow>('projected', 'Proyección', (row) => row.projected, orNoValue(integer)),
       ...(showBand ? [band] : []),
       numberColumn<RankingRow>('change', 'Variación anual', (row) => row.change, orNoValue(signedPercent), { percent: 'fraction' }),

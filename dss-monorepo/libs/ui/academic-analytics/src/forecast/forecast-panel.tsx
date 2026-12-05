@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, Suspense, useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Play, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@dss-monorepo/auth';
@@ -118,7 +118,10 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
 
   const [horizon, setHorizon] = useState<number>(4);
   const [programs, setPrograms] = useState<ProgramForecast[] | null>(null);
-  const [names, setNames] = useState<Record<string, string>>({});
+  // The academic catalog: names and the careers of the caller's scope. ``failed`` falls back to the runs.
+  const [catalog, setCatalog] = useState<{ status: 'loading' | 'failed' } | { status: 'ready'; names: Record<string, string> }>({
+    status: 'loading',
+  });
   const [listError, setListError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [job, setJob] = useState<ForecastJobStatus | null>(null);
@@ -128,8 +131,10 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
   useEffect(() => {
     const controller = new AbortController();
     getProgramCatalog(controller.signal)
-      .then((catalog) => setNames(catalog.names))
-      .catch(() => undefined);
+      .then((loaded) => setCatalog(Object.keys(loaded.names).length > 0 ? { status: 'ready', names: loaded.names } : { status: 'failed' }))
+      .catch(() => {
+        if (!controller.signal.aborted) setCatalog({ status: 'failed' });
+      });
     return () => controller.abort();
   }, []);
 
@@ -167,10 +172,15 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
     return () => window.clearInterval(timer);
   }, [job]);
 
-  const runs = useMemo(() => programs ?? [], [programs]);
+  const names = useMemo(() => (catalog.status === 'ready' ? catalog.names : {}), [catalog]);
+  // The director needs the catalog to know how many careers the scope has, so the list waits for it.
+  const catalogPending = scope === 'career' && catalog.status === 'loading';
+  const loading = programs === null || catalogPending;
+  const runs = useMemo(() => (catalogPending ? [] : (programs ?? [])), [programs, catalogPending]);
+  const scopeRefs = useMemo(() => (catalog.status === 'ready' ? Object.keys(catalog.names) : null), [catalog]);
   const view = useMemo(
-    () => resolveView(scope, runs, { faculty: rawFaculty, program: rawProgram }),
-    [scope, runs, rawFaculty, rawProgram],
+    () => resolveView(scope, runs, { faculty: rawFaculty, program: rawProgram }, scopeRefs),
+    [scope, runs, rawFaculty, rawProgram, scopeRefs],
   );
   const groups = useMemo(() => groupByFaculty(runs), [runs]);
 
@@ -180,7 +190,7 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
     if (rawSeries !== null && parseSeries(rawSeries) === null) updates[FORECAST_PARAMS.series] = null;
     if (rawCadence !== null && parseCadence(rawCadence) === null) updates[FORECAST_PARAMS.cadence] = null;
     if (programs && programs.length > 0) {
-      if (rawFaculty !== null && (scope !== 'global' || !groups.some((group) => group.key === rawFaculty))) {
+      if (rawFaculty !== null && (!view.byFaculty || !groups.some((group) => group.key === rawFaculty))) {
         updates[FORECAST_PARAMS.faculty] = null;
       }
       if (rawProgram !== null && !programs.some((run) => run.program_ref === rawProgram)) {
@@ -188,13 +198,24 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
       }
     }
     if (Object.keys(updates).length > 0) router.replace(withParams(pathname, searchParams, updates));
-  }, [programs, groups, scope, rawSeries, rawCadence, rawFaculty, rawProgram, pathname, searchParams, router]);
+  }, [programs, groups, view.byFaculty, rawSeries, rawCadence, rawFaculty, rawProgram, pathname, searchParams, router]);
 
   const hrefFor = useCallback(
     (updates: Record<string, string | null>) => withParams(pathname, searchParams, updates),
     [pathname, searchParams],
   );
-  const go = useCallback((updates: Record<string, string | null>) => router.push(hrefFor(updates)), [router, hrefFor]);
+  // Query last pushed: the router can take a moment to update ``searchParams``, and a second change in between
+  // must build on the first. It is only trusted while ``searchParams`` is the object it was built from.
+  const pending = useRef<{ source: URLSearchParams; params: URLSearchParams } | null>(null);
+  const go = useCallback(
+    (updates: Record<string, string | null>) => {
+      const base = pending.current?.source === searchParams ? pending.current.params : searchParams;
+      const href = withParams(pathname, base, updates);
+      pending.current = { source: searchParams, params: new URLSearchParams(href.includes('?') ? href.slice(href.indexOf('?') + 1) : '') };
+      router.push(href);
+    },
+    [router, pathname, searchParams],
+  );
 
   async function handleGenerate() {
     setSubmitting(true);
@@ -238,13 +259,13 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
       ? {
           label: view.faculty.name,
           updates:
-            scope === 'global'
+            view.byFaculty
               ? { [FORECAST_PARAMS.faculty]: view.faculty.key, [FORECAST_PARAMS.program]: null }
               : { [FORECAST_PARAMS.program]: null },
         }
       : null;
-    if (scope === 'global') {
-      list.push({ label: 'Institución', updates: { [FORECAST_PARAMS.faculty]: null, [FORECAST_PARAMS.program]: null } });
+    if (scope === 'global' || (scope === 'faculty' && view.byFaculty)) {
+      list.push({ label: scope === 'global' ? 'Institución' : 'Mis facultades', updates: { [FORECAST_PARAMS.faculty]: null, [FORECAST_PARAMS.program]: null } });
       if (facultyCrumb && view.level !== 'faculties') list.push(facultyCrumb);
     } else if (scope === 'faculty') {
       if (facultyCrumb) list.push(facultyCrumb);
@@ -259,6 +280,7 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
     { value: 'ALL', label: 'Todas las facultades' },
     ...groups.map((group) => ({ value: group.key, label: group.name })),
   ];
+  // Only the rector filters by faculty; a dean with several faculties opens them from the list.
   const showFacultyFilter = scope === 'global' && groups.length > 0;
   const showProgramFilter = scope === 'career' && runs.length > 1;
   const noProjection = view.level === 'programs' && !view.runs.some((run) => run.points?.some((point) => point.kind === 'FORECAST'));
@@ -392,13 +414,13 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
         <StatusBanner title="No se pudieron cargar los pronósticos" description={listError} onRetry={() => setAttempt((n) => n + 1)} />
       ) : null}
 
-      {programs === null ? (
+      {loading ? (
         <p role="status" className="text-sm text-muted-foreground">
           Cargando pronósticos…
         </p>
       ) : null}
 
-      {programs !== null && programs.length === 0 && !listError ? (
+      {!loading && programs !== null && programs.length === 0 && !listError ? (
         <EmptyState
           title={`No hay pronósticos de ${noun} para tu alcance`}
           description="Los pronósticos se generan desde el portal de administración. Cuando exista uno para tus programas aparecerá aquí."
