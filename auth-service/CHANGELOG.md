@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.0](https://github.com/KEVIN-117/dss-system-architecture/compare/auth-service-v1.20.0...auth-service-v1.21.0) (2026-12-05)
+
+
+### Features
+
+* **prediction-service:** exigir prediction:results:read para ver el riesgo por estudiante (EXP-011) ([#671](https://github.com/KEVIN-117/dss-system-architecture/issues/671)) ([da5388f](https://github.com/KEVIN-117/dss-system-architecture/commit/da5388f68279afb1c59a1bd040f12cb82d76e17d))
+
 ## [1.20.0](https://github.com/KEVIN-117/dss-system-architecture/compare/auth-service-v1.19.0...auth-service-v1.20.0) (2026-12-04)
 
 
