@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ForecastPanel } from './forecast-panel';
 
@@ -125,6 +125,44 @@ function stubBff({ listing = RECTOR_LISTING, status = 200, catalog = Object.keys
   });
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
+}
+
+/** Holds the responses of one BFF path until the test releases them, in the order they were requested. */
+function gate(path: string) {
+  const original = globalThis.fetch;
+  const release: Array<() => void> = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((input, init) => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith(path)) return original(input, init);
+      return new Promise<Response>((resolve) => {
+        release.push(() => void original(input, init).then(resolve));
+      });
+    }),
+  );
+  return { calls: () => release.length, release: (index: number) => release[index]() };
+}
+
+/** Elements that received the focus, in order. */
+function recordFocus(): Element[] {
+  const focused: Element[] = [];
+  const onFocus = (event: FocusEvent) => {
+    if (event.target instanceof Element) focused.push(event.target);
+  };
+  document.addEventListener('focusin', onFocus);
+  onTestFinished(() => document.removeEventListener('focusin', onFocus));
+  return focused;
+}
+
+/** Texts the live region announced, in order, ignoring the empty ones. */
+function recordAnnouncements(): string[] {
+  const heard: string[] = [];
+  new MutationObserver(() => {
+    const text = announcement().textContent ?? '';
+    if (text) heard.push(text);
+  }).observe(announcement(), { subtree: true, childList: true, characterData: true });
+  return heard;
 }
 
 function forecastCalls(fetchMock: ReturnType<typeof stubBff>) {
@@ -550,7 +588,25 @@ describe('ForecastPanel', () => {
       'Posición', 'Nombre', 'Proyección', 'Último observado',
     ]);
     const first = within(ranking).getAllByRole('row')[1];
-    expect(within(first).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['1', 'Ingeniería de Sistemas (SIS)', '120', '110']);
+    expect(within(first).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['1', '120', '110']);
+    expect(within(ranking).getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual([
+      'Ingeniería de Sistemas (SIS)',
+      'Ingeniería Industrial (IND)',
+    ]);
+  });
+
+  it('shows the comparison data when the rows only have an observed value', async () => {
+    const onlyHistory = pointsFrom(100).filter((point) => point.kind === 'HISTORY');
+    stubBff({ listing: [run('SIS', FT, { points: onlyHistory }), run('ADM', FCE, { points: onlyHistory })] });
+    open('global');
+    await screen.findByRole('table', { name: /Pronóstico de postulaciones por facultad/ });
+
+    fireEvent.click(dataToggles()[0]);
+    const ranking = await screen.findByRole('table', { name: /Datos de la comparación/ });
+    expect(within(ranking).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
+      ['1', '—', '110'],
+      ['2', '—', '110'],
+    ]);
   });
 
   it('describes the detail chart with its summary', async () => {
@@ -620,6 +676,121 @@ describe('ForecastPanel', () => {
     await waitFor(() => expect(announcement().textContent).toBe('Carreras de Facultad de Tecnología: 2 carreras.'));
   });
 
+  it('announces nothing from the previous query while the list reloads', async () => {
+    stubBff();
+    const list = gate('/v1/forecasts');
+    open('global', '/pronosticos?facultad=1');
+    await waitFor(() => expect(list.calls()).toBe(1));
+    act(() => list.release(0));
+    await waitFor(() => expect(announcement().textContent).toBe('Carreras de Facultad de Tecnología: 2 carreras.'));
+
+    fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    await waitFor(() => expect(list.calls()).toBe(2));
+    expect(announcement().textContent).toBe('');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText('Cargando pronósticos…')).toBeTruthy();
+
+    act(() => list.release(1));
+    await waitFor(() => expect(announcement().textContent).toBe('Carreras de Facultad de Tecnología: 2 carreras.'));
+  });
+
+  it('ignores a response of the previous query that arrives after the change', async () => {
+    stubBff();
+    const list = gate('/v1/forecasts');
+    open('global');
+    await waitFor(() => expect(list.calls()).toBe(1));
+
+    fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    await waitFor(() => expect(list.calls()).toBe(2));
+    act(() => list.release(0));
+    await act(() => Promise.resolve());
+
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(announcement().textContent).toBe('');
+  });
+
+  it('does not keep the detail of the previous query while the list reloads', async () => {
+    stubBff();
+    const list = gate('/v1/forecasts');
+    open('global', '/pronosticos?programa=SIS');
+    await waitFor(() => expect(list.calls()).toBe(1));
+    act(() => list.release(0));
+    await screen.findByTestId('forecast-chart');
+
+    fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    await waitFor(() => expect(list.calls()).toBe(2));
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Ver datos en tabla/ })).toBeNull();
+    expect(announcement().textContent).toBe('');
+  });
+
+  it('announces a program detail once, even when the catalog arrives after the list', async () => {
+    stubBff();
+    const catalog = gate('/v1/academic-options');
+    open('global', '/pronosticos?programa=SIS');
+    const heard = recordAnnouncements();
+    await screen.findByTestId('forecast-chart');
+    await act(() => Promise.resolve());
+    act(() => catalog.release(0));
+    await screen.findByRole('heading', { level: 2, name: 'Detalle de Ingeniería de Sistemas (SIS)' });
+    await act(() => Promise.resolve());
+
+    expect(heard).toEqual(['Detalle de Ingeniería de Sistemas (SIS): 4 periodos.']);
+  });
+
+  it('does not move the focus to a title after a filter changed while loading', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+
+    const focused = recordFocus();
+    nav.hold = true;
+    try {
+      fireEvent.click(within(table()).getByRole('link', { name: 'Facultad de Tecnología' }));
+    } finally {
+      nav.hold = false;
+    }
+    const list = gate('/v1/forecasts');
+    fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    const target = nav.push.mock.calls[nav.push.mock.calls.length - 1][0];
+    expect(target).toContain('facultad=1');
+    act(() => useRouter().replace(target));
+    await waitFor(() => expect(list.calls()).toBe(1));
+    act(() => list.release(0));
+    await screen.findByRole('heading', { level: 2, name: 'Carreras de Facultad de Tecnología' });
+
+    expect(focused).toEqual([]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('does not move the focus when the URL changes by itself after a navigation', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+
+    const focused = recordFocus();
+    nav.hold = true;
+    try {
+      fireEvent.click(within(table()).getByRole('link', { name: 'Facultad de Tecnología' }));
+    } finally {
+      nav.hold = false;
+    }
+    // "Back" or a link from outside: the URL changes without going through the panel.
+    act(() => useRouter().replace('/pronosticos?facultad=3'));
+    await screen.findByRole('heading', { level: 2, name: 'Carreras de Facultad de Salud' });
+
+    expect(focused).toEqual([]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('announces the level with zero rows when the load ends empty', async () => {
+    stubBff({ listing: [] });
+    open('global');
+
+    await waitFor(() => expect(announcement().textContent).toBe('Facultades: 0 facultades.'));
+    expect(await screen.findByText('No hay pronósticos de postulaciones para tu alcance')).toBeTruthy();
+  });
+
   it('keeps the focus on the select after changing the faculty', async () => {
     stubBff();
     open('global');
@@ -658,6 +829,9 @@ describe('ForecastPanel', () => {
 
     expect(await screen.findByText('No se pudieron cargar los pronósticos.')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Ver datos en tabla/ })).toBeNull();
+    expect(announcement().textContent).toBe('');
   });
 
   it('keeps the generation controls only for who can publish or train', async () => {

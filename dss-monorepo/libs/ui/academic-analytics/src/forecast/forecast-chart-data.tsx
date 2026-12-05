@@ -86,7 +86,7 @@ function RankingDataTable({ title, rows, limit }: Extract<ForecastChartDataProps
         {rows.slice(0, Math.max(limit, 0)).map((row, index) => (
           <TableRow key={row.id}>
             <TableCell>{index + 1}</TableCell>
-            <TableCell>{row.label}</TableCell>
+            <TableHead scope="row">{row.label}</TableHead>
             <TableCell>{row.projected === null ? NO_VALUE : integer(row.projected)}</TableCell>
             <TableCell>{row.lastObserved === null ? NO_VALUE : integer(row.lastObserved)}</TableCell>
           </TableRow>

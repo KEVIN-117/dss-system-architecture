@@ -71,7 +71,8 @@ export function ForecastBandChart({
         tooltip: { show: false },
       },
     ];
-    // Thin lines on the band edges, so the range does not depend on the fill alone.
+    // Thin lines on the band edges, so the range does not depend on the fill alone. They share the name of their
+    // band, so the legend hides both together.
     const edge = (name: string, data: Array<number | null>, opacity: number) => ({
       name,
       type: 'line' as const,
@@ -124,10 +125,10 @@ export function ForecastBandChart({
       series: [
         ...stackedBand('Banda 95 %', 'band95', lower95, width(upper95, lower95), 0.14),
         ...stackedBand('Banda 80 %', 'band80', lower80, width(upper80, lower80), 0.24),
-        edge('Banda 95 % borde superior', upper95, 0.45),
-        edge('Banda 95 % borde inferior', lower95, 0.45),
-        edge('Banda 80 % borde superior', upper80, 0.8),
-        edge('Banda 80 % borde inferior', lower80, 0.8),
+        edge('Banda 95 %', upper95, 0.45),
+        edge('Banda 95 %', lower95, 0.45),
+        edge('Banda 80 %', upper80, 0.8),
+        edge('Banda 80 %', lower80, 0.8),
         { name: HISTORY_NAME, type: 'line' as const, data: history, symbolSize: 6, lineStyle: { width: 2, color: theme.chartColors[0] }, itemStyle: { color: theme.chartColors[0] } },
         { name: PROJECTION_NAME, type: 'line' as const, data: projection, symbolSize: 6, lineStyle: { width: 2, type: 'dashed' as const, color: accent }, itemStyle: { color: accent } },
       ],

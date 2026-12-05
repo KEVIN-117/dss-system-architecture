@@ -28,7 +28,21 @@ vi.mock('./base-chart', () => ({
 
 afterEach(cleanup);
 
-function drawn(): { series: Array<{ name: string; data: unknown[] }>; xAxis: { data?: string[] } } {
+interface DrawnSeries {
+  name: string;
+  data: unknown[];
+  stack?: string;
+  areaStyle?: unknown;
+  lineStyle?: { opacity?: number; width?: number };
+}
+
+interface DrawnOption {
+  legend: { data: string[] };
+  series: DrawnSeries[];
+  xAxis: { data?: string[] };
+}
+
+function drawn(): DrawnOption {
   return JSON.parse(screen.getByTestId('chart').textContent ?? '{}');
 }
 
@@ -42,7 +56,8 @@ describe('ForecastBandChart', () => {
     ];
     render(<ForecastBandChart points={points} cadence="SEMESTRAL" />);
 
-    const series = Object.fromEntries(drawn().series.map((item) => [item.name, item.data]));
+    // The band is the stacked area; its edges share the name but are not stacked.
+    const series = Object.fromEntries(drawn().series.filter((item) => item.stack || !/^Banda/.test(item.name)).map((item) => [item.name, item.data]));
     expect(drawn().xAxis.data).toEqual(['2025-1', '2025-2', '2026-1']);
     expect(series['Histórico (línea continua)']).toEqual([100, 110, null]);
     // The projection starts at the last observed point so both lines join.
@@ -60,22 +75,21 @@ describe('ForecastBandChart', () => {
     ];
     render(<ForecastBandChart points={points} cadence="SEMESTRAL" ariaLabel="Serie de SIS" ariaDescribedBy="resumen" />);
 
-    const option = drawn() as unknown as {
-      legend: { data: string[] };
-      series: Array<{ name: string; lineStyle?: { opacity?: number; width?: number } }>;
-    };
+    const option = drawn();
     expect(option.legend.data).toEqual(
       expect.arrayContaining(['Histórico (línea continua)', 'Proyección (línea discontinua)']),
     );
     const names = option.series.map((item) => item.name);
     expect(names).toContain('Histórico (línea continua)');
     expect(names).toContain('Proyección (línea discontinua)');
-    // Each band edge is a visible thin line, not only the fill.
-    const edges = option.series.filter((item) => /borde/.test(item.name));
-    expect(edges.map((item) => item.name).sort()).toEqual(
-      ['Banda 80 % borde inferior', 'Banda 80 % borde superior', 'Banda 95 % borde inferior', 'Banda 95 % borde superior'],
-    );
-    expect(edges.every((item) => (item.lineStyle?.opacity ?? 1) > 0 && (item.lineStyle?.width ?? 0) <= 1)).toBe(true);
+    // Each band has two edge lines, visible and thin, named like their band so the legend hides them together.
+    for (const band of ['Banda 95 %', 'Banda 80 %']) {
+      const edges = option.series.filter((item) => item.name === band && !item.stack);
+      expect(edges).toHaveLength(2);
+      expect(edges.every((item) => (item.lineStyle?.opacity ?? 0) > 0 && (item.lineStyle?.width ?? 0) > 0 && (item.lineStyle?.width ?? 0) <= 1)).toBe(true);
+      expect(option.series.filter((item) => item.name === band && item.stack && item.areaStyle)).toHaveLength(1);
+    }
+    expect(option.legend.data.filter((name) => name.startsWith('Banda'))).toEqual(['Banda 95 %', 'Banda 80 %']);
     const chart = screen.getByTestId('chart');
     expect(chart.getAttribute('aria-label')).toBe('Serie de SIS');
     expect(chart.getAttribute('aria-describedby')).toBe('resumen');
