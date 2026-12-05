@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.17.0...director-dashboard-v1.18.0) (2026-12-05)
+
+
+### Features
+
+* **academic-analytics:** hacer accesibles los gráficos y la navegación del pronóstico (PRED-112) ([#704](https://github.com/KEVIN-117/dss-system-architecture/issues/704)) ([78e04c7](https://github.com/KEVIN-117/dss-system-architecture/commit/78e04c79ed9592bf70069e0179ece5fb346ccfea))
+
 ## [1.17.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.16.0...director-dashboard-v1.17.0) (2026-12-05)
 
 
