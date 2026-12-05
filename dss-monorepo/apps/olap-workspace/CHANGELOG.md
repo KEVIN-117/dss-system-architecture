@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.10.0...olap-workspace-v1.11.0) (2026-12-05)
+
+
+### Features
+
+* **academic-analytics:** hacer accesibles los gráficos y la navegación del pronóstico (PRED-112) ([#704](https://github.com/KEVIN-117/dss-system-architecture/issues/704)) ([78e04c7](https://github.com/KEVIN-117/dss-system-architecture/commit/78e04c79ed9592bf70069e0179ece5fb346ccfea))
+
 ## [1.10.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.9.0...olap-workspace-v1.10.0) (2026-12-05)
 
 
