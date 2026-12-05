@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.30.0...admin-portal-v1.31.0) (2026-12-05)
+
+
+### Features
+
+* **charts:** mostrar el pronóstico por facultad y carrera según el rol (PRED-111) ([#695](https://github.com/KEVIN-117/dss-system-architecture/issues/695)) ([7cdd4ea](https://github.com/KEVIN-117/dss-system-architecture/commit/7cdd4ea3db59048f38e637e30382f5decc541fad))
+
 ## [1.30.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.29.0...admin-portal-v1.30.0) (2026-12-05)
 
 
