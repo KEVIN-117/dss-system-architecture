@@ -130,7 +130,11 @@ export function usePredictionResults({ eventType, sortableFields = ALL_SORTABLE_
   const { hasPermission } = useAuth();
   const canExport = hasPermission('prediction:export');
   // Sort, search, filter and page of the results table live in the URL; the server applies them.
-  const { state: tableState, onStateChange: onTableStateChange } = useTableUrlState({ maxPageSize: MAX_PAGE_SIZE });
+  const {
+    state: tableState,
+    onStateChange: onTableStateChange,
+    pageSizeAdjusted,
+  } = useTableUrlState({ maxPageSize: MAX_PAGE_SIZE });
   const queryKey = queryKeyOf(tableState);
   /** Query of the rows on screen, so a change of the table state is told apart from our own reads. */
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -353,6 +357,7 @@ export function usePredictionResults({ eventType, sortableFields = ALL_SORTABLE_
     canExport,
     tableState,
     onTableStateChange,
+    pageSizeAdjusted,
     resetTable,
     selectProgram,
     selectCut,

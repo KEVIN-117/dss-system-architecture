@@ -48,6 +48,7 @@ function StudentRiskContent() {
     canExport,
     tableState,
     onTableStateChange,
+    pageSizeAdjusted,
     selectProgram,
     selectCut,
     readCurrent,
@@ -182,6 +183,7 @@ function StudentRiskContent() {
               columns={columns}
               state={tableState}
               onStateChange={onTableStateChange}
+              pageSizeAdjusted={pageSizeAdjusted}
               loading={loading}
               exportError={exportError}
               canExport={canExport}

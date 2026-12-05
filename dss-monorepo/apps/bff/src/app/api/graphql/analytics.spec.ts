@@ -79,14 +79,42 @@ describe('BFF analytic GraphQL resolvers', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const result = await resolver().predictionPublication({}, {
-      programRef: '025', cutId: '2020-2', limit: 1200, offset: 0,
+      programRef: '025', cutId: '2020-2', limit: 1000, offset: 25000,
     }, ctx()) as { publication: { status: string; result_count: number } };
 
     expect(result).toEqual({ publication: { status: 'PUBLISHED', result_count: 4 } });
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://prediction-service:8000/v1/prediction-publications?program_ref=025&cut_id=2020-2&limit=1000&offset=0&event_type=program_dropout',
+      'http://prediction-service:8000/v1/prediction-publications?program_ref=025&cut_id=2020-2&limit=1000&offset=25000&event_type=program_dropout',
       expect.objectContaining({ headers: { Authorization: `Bearer ${auth.token}` }, cache: 'no-store' }),
     );
+  });
+
+  it('keeps the defaults of limit and offset when they are not sent', async () => {
+    vi.stubEnv('PREDICTION_SERVICE_URL', 'http://prediction-service:8000');
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ publication: null }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await resolver().predictionPublication({}, { programRef: '025', cutId: '2020-2' }, ctx());
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain('limit=100&offset=0&');
+  });
+
+  it('rejects limit and offset out of range instead of clamping them, without calling upstream', async () => {
+    vi.stubEnv('PREDICTION_SERVICE_URL', 'http://prediction-service:8000');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const base = { programRef: '025', cutId: '2020-2' };
+    const invalid: [Record<string, number>, string][] = [
+      [{ offset: 25001 }, 'Offset must be between 0 and 25000'],
+      [{ offset: -1 }, 'Offset must be between 0 and 25000'],
+      [{ limit: 1001 }, 'Limit must be between 1 and 1000'],
+      [{ limit: 0 }, 'Limit must be between 1 and 1000'],
+    ];
+    for (const [extra, message] of invalid) {
+      await expect(resolver().predictionPublication({}, { ...base, ...extra }, ctx()))
+        .rejects.toMatchObject({ message, extensions: { code: 'BAD_USER_INPUT' } });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('reads the publication of the selected objective (PRED-108)', async () => {

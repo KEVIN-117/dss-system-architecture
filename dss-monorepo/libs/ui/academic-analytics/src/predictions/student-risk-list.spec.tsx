@@ -266,6 +266,17 @@ describe('StudentRiskList page size (TBL-109)', () => {
     expect(shortcuts).toEqual(['10', '20', '50', '100', '200', '500']);
   });
 
+  it('adjusts ?size=9999 to 500 and says so', async () => {
+    mockServer();
+    useRouter().replace('/riesgo?size=9999');
+    await open();
+    consult();
+    await screen.findByText('90001');
+
+    expect(limits().at(-1)).toBe(500);
+    expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy();
+  });
+
   it('remembers 100 for /riesgo without ?size= and lets ?size=10 win without changing it (C6)', async () => {
     mockServer();
     await open();
