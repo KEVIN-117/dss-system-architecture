@@ -56,6 +56,13 @@ export type AcademicOptions = {
 export const ALL_SORTABLE_FIELDS: readonly string[] = ['event_probability', 'predicted_class', 'subject_ref', 'program_ref'];
 /** The BFF accepts at most this many search characters. */
 const MAX_SEARCH = 64;
+const PAGE_OUT_OF_RANGE_MESSAGE =
+  'La página pedida está fuera del rango que se puede consultar. Vuelve a la primera página o ajusta los filtros.';
+
+type GraphqlPayload = {
+  errors?: Array<{ message?: string; extensions?: { code?: string } }>;
+  data?: { predictionPublication?: { publication?: Publication | null } };
+};
 const NO_TABLE_QUERY: Pick<DataTableState, 'sorting' | 'globalFilter' | 'columnFilters' | 'pageIndex'> = {
   sorting: [],
   globalFilter: '',
@@ -259,12 +266,14 @@ export function usePredictionResults({ eventType, sortableFields = ALL_SORTABLE_
             },
           }),
         });
-        const payload = await response.json();
+        const payload: GraphqlPayload = await response.json();
         if (seq !== requestSeq.current) return;
+        const firstError = payload.errors?.[0];
         if (!response.ok || payload.errors?.length)
           throw new Error(
-            payload.errors?.[0]?.message ??
-              'No se pudo consultar la publicación.',
+            firstError?.extensions?.code === 'BAD_USER_INPUT'
+              ? PAGE_OUT_OF_RANGE_MESSAGE
+              : (firstError?.message ?? 'No se pudo consultar la publicación.'),
           );
         const result = payload.data?.predictionPublication?.publication ?? null;
         setPublication(result);

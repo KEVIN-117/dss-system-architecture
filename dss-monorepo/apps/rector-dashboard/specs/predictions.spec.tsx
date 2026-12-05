@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useRouter } from 'next/navigation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({ permissions: new Set<string>() }));
@@ -257,6 +258,16 @@ describe('Rector prediction results table (server mode)', () => {
     expect(lastVariables().q).toBeUndefined();
     expect(lastVariables().predictedClass).toBeUndefined();
     expect(screen.getByText(/Mostrando 1–20 de 37/)).toBeTruthy();
+  });
+
+  // Choosing program and cut is a change of the table state, which clears the notice (as in admin, TBL-108).
+  it('adjusts ?size=9999 to 500 and asks for 500 rows (TBL-109)', async () => {
+    mockServer();
+    useRouter().replace('/predictions?size=9999');
+    await openResults();
+
+    expect(lastVariables().limit).toBe(500);
+    expect(screen.getByRole('combobox', { name: 'Filas por página' })).toHaveProperty('value', '500');
   });
 
   it('sends the sort, search, filter and page of the table to the query', async () => {

@@ -218,6 +218,24 @@ describe('StudentRiskList (EXP-006)', () => {
 
     expect((await screen.findByRole('status')).textContent).toContain('Falla del servidor');
   });
+
+  it('explains in Spanish when the requested page is out of range (BAD_USER_INPUT)', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      String(input).includes('/v1/academic-options')
+        ? json(OPTIONS)
+        : json({
+            errors: [{ message: 'Offset must be between 0 and 25000', extensions: { code: 'BAD_USER_INPUT' } }],
+          }),
+    );
+    await open();
+    consult();
+
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toContain(
+      'La página pedida está fuera del rango que se puede consultar. Vuelve a la primera página o ajusta los filtros.',
+    );
+    expect(status.textContent).not.toContain('Offset must be');
+  });
 });
 
 describe('StudentRiskList page size (TBL-109)', () => {
