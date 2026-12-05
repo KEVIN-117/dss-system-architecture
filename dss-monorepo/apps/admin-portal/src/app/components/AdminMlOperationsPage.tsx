@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  MAX_PAGE_SIZE,
 } from '@dss-monorepo/design-system';
 import {
   AlertTriangle,
@@ -591,6 +592,9 @@ export function AdminMlOperationsPage() {
         <DataTable<TrainingJob>
           className="rounded-none border-0 shadow-none"
           caption="Procesos de entrenamiento iniciados en esta sesión"
+          pageSizeMode="free"
+          maxPageSize={MAX_PAGE_SIZE}
+          pageSizeStorageKey="ml:operations:training-jobs"
           columns={TRAINING_COLUMNS}
           data={jobs}
           getRowId={getJobId}

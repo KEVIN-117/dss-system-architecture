@@ -27,9 +27,9 @@ const forecast = job({
 const jobsPage = (items = [extraction, job(), forecast], totalElements = items.length) => ({
   items,
   page: 0,
-  size: 50,
+  size: 20,
   totalElements,
-  totalPages: Math.ceil(totalElements / 50),
+  totalPages: Math.ceil(totalElements / 20),
   sort: [{ field: 'createdAt', direction: 'desc' }],
 });
 
@@ -40,6 +40,7 @@ const lastQuery = () => {
 };
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.clearAllMocks();
   queryMlJobs.mockResolvedValue(jobsPage());
 });
@@ -55,12 +56,12 @@ describe('MlJobsPage', () => {
     expect(jobSubject(forecast)).toBe('ENROLLED_BY_PROGRAM · SEMESTRAL');
   });
 
-  it('asks the server for the first page of 50, newest first, which is the only order it accepts', async () => {
+  it('asks the server for the first page of 20, newest first, which is the only order it accepts', async () => {
     render(<MlJobsPage />);
     await screen.findByText('COURSE_FAILURE');
 
     expect(queryMlJobs).toHaveBeenCalledTimes(1);
-    expect(queryMlJobs).toHaveBeenCalledWith(expect.objectContaining({ page: 0, size: 50 }), expect.any(AbortSignal));
+    expect(queryMlJobs).toHaveBeenCalledWith(expect.objectContaining({ page: 0, size: 20 }), expect.any(AbortSignal));
     expect(lastQuery().getAll('sort')).toEqual(['createdAt,desc']);
     expect(lastQuery().has('q')).toBe(false);
   });
@@ -153,7 +154,27 @@ describe('MlJobsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
 
     await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
-    expect(lastQuery().get('size')).toBe('50');
+    expect(lastQuery().get('size')).toBe('20');
+  });
+
+  it('offers a free page size with shortcuts up to 200 and adjusts 300 to 200 with the notice (C3)', async () => {
+    render(<MlJobsPage />);
+    await screen.findByText('COURSE_FAILURE');
+    const input = screen.getByRole('combobox', { name: 'Filas por página' }) as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    expect(input.value).toBe('20');
+    fireEvent.mouseDown(input);
+    const shortcuts = screen
+      .getAllByRole('option')
+      .map((option) => option.textContent ?? '')
+      .filter((label) => /^\d+$/.test(label));
+    expect(shortcuts).toEqual(['10', '20', '50', '100', '200']);
+
+    fireEvent.change(input, { target: { value: '300' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => expect(lastQuery().get('size')).toBe('200'));
+    expect(screen.getByText('Máximo 200 filas por página')).toBeTruthy();
   });
 
   it('keeps the rows on screen while the next page loads', async () => {

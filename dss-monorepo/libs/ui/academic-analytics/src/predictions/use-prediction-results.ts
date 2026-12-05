@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from '@dss-monorepo/auth';
-import { type DataTableState, type DataTableUrlState } from '@dss-monorepo/design-system';
+import { MAX_PAGE_SIZE, type DataTableState, type DataTableUrlState } from '@dss-monorepo/design-system';
 import { useTableUrlState } from '@dss-monorepo/next-table-state';
 
 import type { PredictionEventType } from './objectives';
@@ -130,7 +130,7 @@ export function usePredictionResults({ eventType, sortableFields = ALL_SORTABLE_
   const { hasPermission } = useAuth();
   const canExport = hasPermission('prediction:export');
   // Sort, search, filter and page of the results table live in the URL; the server applies them.
-  const { state: tableState, onStateChange: onTableStateChange } = useTableUrlState();
+  const { state: tableState, onStateChange: onTableStateChange } = useTableUrlState({ maxPageSize: MAX_PAGE_SIZE });
   const queryKey = queryKeyOf(tableState);
   /** Query of the rows on screen, so a change of the table state is told apart from our own reads. */
   const [loadedKey, setLoadedKey] = useState<string | null>(null);

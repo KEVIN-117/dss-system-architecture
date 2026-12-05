@@ -50,6 +50,16 @@ beforeEach(() => {
 });
 
 describe('AdminMlOperationsPage training requests', () => {
+  it('shows 20 rows per page with the free size input (TBL-109)', async () => {
+    render(<AdminMlOperationsPage />);
+    const table0 = await screen.findByRole('table', { name: 'Procesos de entrenamiento iniciados en esta sesión' });
+    const input0 = within(table0.closest('[data-slot="data-table"]') as HTMLElement).getByRole('combobox', {
+      name: 'Filas por página',
+    }) as HTMLInputElement;
+    expect(input0.tagName).toBe('INPUT');
+    expect(input0.value).toBe('20');
+  });
+
   it('searches and sorts the session jobs', async () => {
     render(<AdminMlOperationsPage />);
     const table = await screen.findByRole('table', { name: 'Procesos de entrenamiento iniciados en esta sesión' });

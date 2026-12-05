@@ -174,6 +174,7 @@ function MeasureTable({
   onSelect?: (label: string) => void;
 }) {
   const caption = `${view.title} por ${labelHeader.toLocaleLowerCase('es')}`;
+  const axis = labelHeader.toLocaleLowerCase('es').replace(/\s+/g, '-');
   const data = useMemo<MeasureRow[]>(
     () => rows.map((row, index) => ({ ...row, id: row.label, rank: index + 1 })),
     [rows],
@@ -233,8 +234,9 @@ function MeasureTable({
       caption={caption}
       columns={columns}
       rows={data}
-      filename={`${view.slug}-por-${labelHeader.toLocaleLowerCase('es').replace(/\s+/g, '-')}`}
+      filename={`${view.slug}-por-${axis}`}
       empty="No hay datos para mostrar."
+      pageSizeStorageKey={`report:${view.slug}:${axis}`}
       search={Boolean(rank)}
       hidePaginationWhenSinglePage={!rank}
     />

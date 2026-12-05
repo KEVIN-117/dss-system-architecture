@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Badge, Button, DataTable } from '@dss-monorepo/design-system';
+import { Badge, Button, DataTable, MAX_PAGE_SIZE } from '@dss-monorepo/design-system';
 import { History, Power, RefreshCw, RotateCcw, ServerCog } from 'lucide-react';
 
 import {
@@ -106,6 +106,9 @@ function HistoryTable({ rows }: { rows: HistoryRow[] }) {
     <DataTable<HistoryRow>
       className="rounded-none border-0 shadow-none"
       caption="Historial de cambios de modelo"
+      pageSizeMode="free"
+      maxPageSize={MAX_PAGE_SIZE}
+      pageSizeStorageKey="ml:model-registry:history"
       columns={columns}
       data={rows}
       getRowId={getHistoryId}

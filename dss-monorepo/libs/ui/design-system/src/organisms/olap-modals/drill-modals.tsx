@@ -6,7 +6,7 @@ import { Checkbox } from '../../atoms/checkbox';
 import { Input } from '../../atoms/input';
 import { Loader } from '../../atoms/loader';
 import { Select } from '../../atoms/select';
-import { DataTable, type DataTableProps } from '../data-table';
+import { DataTable, MAX_PAGE_SIZE, type DataTableProps } from '../data-table';
 import { OlapModal } from './olap-modal';
 import { OlapModalActions, OlapModalField } from './modal-parts';
 
@@ -330,6 +330,9 @@ function DrillthroughTable({
       getRowId={(row) => row.id}
       search={{ placeholder: 'Buscar en los resultados' }}
       showColumnFilters={false}
+      pageSizeMode="free"
+      maxPageSize={MAX_PAGE_SIZE}
+      pageSizeStorageKey="olap:drillthrough"
       exportCsv={canExport ? { filename: 'detalle-de-celda' } : false}
       emptyMessage="No hay filas para mostrar."
       stickyHeader

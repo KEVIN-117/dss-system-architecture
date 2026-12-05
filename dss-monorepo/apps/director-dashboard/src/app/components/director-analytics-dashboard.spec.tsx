@@ -229,7 +229,10 @@ function setupFetch(options?: {
   return { fetchMock, requests };
 }
 
-beforeEach(() => vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://localhost:3006'));
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://localhost:3006');
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -424,10 +427,26 @@ describe('DirectorAnalyticsDashboard', () => {
         (row) => within(row).getAllByRole('cell')[column].textContent,
       );
 
-    it('pages five rows at a time', async () => {
+    it('shows 20 rows per page with the free size input (C1)', async () => {
       setupFetch({ morePeriods: true });
       render(<DirectorAnalyticsDashboard />);
       await screen.findByText('125');
+      await waitFor(() => expect(bodyRows()).toHaveLength(8));
+      const input = screen.getByRole('combobox', {
+        name: 'Filas por página',
+      }) as HTMLInputElement;
+      expect(input.tagName).toBe('INPUT');
+      expect(input.value).toBe('20');
+    });
+
+    it('pages by the size typed in the input', async () => {
+      setupFetch({ morePeriods: true });
+      render(<DirectorAnalyticsDashboard />);
+      await screen.findByText('125');
+      await waitFor(() => expect(bodyRows()).toHaveLength(8));
+      const input = screen.getByRole('combobox', { name: 'Filas por página' });
+      fireEvent.change(input, { target: { value: '5' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
       await waitFor(() => expect(bodyRows()).toHaveLength(5));
       fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
       expect(bodyRows()).toHaveLength(3);

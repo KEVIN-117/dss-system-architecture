@@ -107,6 +107,13 @@ interface DataTableBaseProps<T> {
   maxPageSize?: number;
   /** Shortcuts under the `'free'` input. Default `[10, 20, 50, 100, 200, 500]`, without the ones above `maxPageSize`. */
   pageSizeSuggestions?: number[];
+  /**
+   * Remembers, in this browser's `localStorage` (key `dss:table-size:<value>`), the size the user chooses, for tables
+   * that keep no state in the URL. Only works with `pageSizeMode="free"`; without it `localStorage` is neither read
+   * nor written. The remembered size is read after hydration; a `state.pageSize` from the parent wins over it, and a
+   * value outside `1..maxPageSize` is ignored. Only the number of rows is stored.
+   */
+  pageSizeStorageKey?: string;
   /** Set by `useDataTableUrlState` when the URL's `size` was adjusted; shows the notice. */
   pageSizeAdjusted?: 'min' | 'max' | null;
   /** Default true. */

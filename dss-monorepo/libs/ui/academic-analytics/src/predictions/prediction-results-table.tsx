@@ -2,6 +2,7 @@
 
 import {
   DataTable,
+  MAX_PAGE_SIZE,
   type DataTableProps,
   type DataTableState,
   type DataTableUrlState,
@@ -130,6 +131,8 @@ export function PredictionResultsTable({
         onStateChange={onStateChange}
         totalRows={publication.filtered_count ?? publication.result_count}
         loading={loading}
+        pageSizeMode="free"
+        maxPageSize={MAX_PAGE_SIZE}
         search={{ placeholder: 'Buscar estudiante', label: 'Buscar estudiante' }}
         exportCsv={canExport ? { filename: 'predicciones', onServerExport: (next) => onExport(next, 'csv') } : false}
         exportXlsx={canExport ? { onServerExport: (next) => onExport(next, 'xlsx') } : false}
