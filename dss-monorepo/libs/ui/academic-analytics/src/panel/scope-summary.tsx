@@ -12,7 +12,7 @@ import {
   Star,
   Users,
 } from 'lucide-react';
-import { Button, Card, DataTable, Skeleton } from '@dss-monorepo/design-system';
+import { Button, Card, DataTable, MAX_PAGE_SIZE, Skeleton } from '@dss-monorepo/design-system';
 import {
   ChartFrame,
   EmptyState,
@@ -767,6 +767,9 @@ function ScopeSummaryDashboard({ config }: { config: SummaryConfig }) {
                 defaultState={detailDefaultState}
                 search={{ placeholder: `Buscar ${detail.header.toLocaleLowerCase('es')}` }}
                 showColumnFilters={false}
+                pageSizeMode="free"
+                maxPageSize={MAX_PAGE_SIZE}
+                pageSizeStorageKey="scope-summary:detail"
                 exportCsv={
                   canExport
                     ? {

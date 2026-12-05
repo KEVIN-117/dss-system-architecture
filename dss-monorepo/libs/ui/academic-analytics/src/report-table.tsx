@@ -1,6 +1,6 @@
 'use client';
 
-import { DataTable, type DataTableProps, type XlsxValue } from '@dss-monorepo/design-system';
+import { DataTable, MAX_PAGE_SIZE, type DataTableProps, type XlsxValue } from '@dss-monorepo/design-system';
 
 import { useCanExportReports } from './use-can-export-reports';
 
@@ -77,7 +77,7 @@ export function numberColumn<T>(
 
 /**
  * Client-mode DataTable over rows the BFF already returned (and masked): search on the dimension (label)
- * columns only, column sorting, 10 rows per page and CSV or Excel of the filtered + sorted rows.
+ * columns only, column sorting, 20 rows per page by default (free size up to 500) and CSV or Excel of the filtered + sorted rows.
  */
 export function ReportTable<T extends { id: string }>({
   caption,
@@ -86,7 +86,8 @@ export function ReportTable<T extends { id: string }>({
   empty,
   filename,
   search = true,
-  pageSize = 10,
+  pageSize = 20,
+  pageSizeStorageKey,
   hidePaginationWhenSinglePage = false,
 }: {
   caption: string;
@@ -98,6 +99,8 @@ export function ReportTable<T extends { id: string }>({
   /** `false` for short fixed tables. */
   search?: boolean;
   pageSize?: number;
+  /** Makes this browser remember the page size the user chooses for this table (see `DataTable`). */
+  pageSizeStorageKey?: string;
   /** Short fixed tables: no pagination bar when everything fits in one page. */
   hidePaginationWhenSinglePage?: boolean;
 }) {
@@ -109,6 +112,9 @@ export function ReportTable<T extends { id: string }>({
       data={rows}
       getRowId={(row) => row.id}
       defaultState={{ pageSize }}
+      pageSizeMode="free"
+      maxPageSize={MAX_PAGE_SIZE}
+      pageSizeStorageKey={pageSizeStorageKey}
       search={search ? { placeholder: 'Buscar en la tabla' } : false}
       showColumnFilters={false}
       exportCsv={canExport ? { filename } : false}

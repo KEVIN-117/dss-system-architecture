@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { DataTable, Loader } from '@dss-monorepo/design-system';
+import { DataTable, Loader, MAX_PAGE_SIZE } from '@dss-monorepo/design-system';
 import { AlertTriangle } from 'lucide-react';
 
 import {
@@ -223,6 +223,9 @@ function FeatureTable({
       <DataTable<FeatureProfile>
         className="rounded-none border-0 shadow-none"
         caption="Estadísticas de las variables"
+        pageSizeMode="free"
+        maxPageSize={MAX_PAGE_SIZE}
+        pageSizeStorageKey="ml:studio-explore:features"
         columns={columns}
         data={features}
         getRowId={getFeatureId}
@@ -269,6 +272,9 @@ function SampleGrid({ sample }: { sample: DatasetSample }) {
     <DataTable<SampleRow>
       className="rounded-none border-0 shadow-none"
       caption="Muestra de filas"
+      pageSizeMode="free"
+      maxPageSize={MAX_PAGE_SIZE}
+      pageSizeStorageKey="ml:studio-explore:sample"
       columns={columns}
       data={rows}
       getRowId={getSampleRowId}

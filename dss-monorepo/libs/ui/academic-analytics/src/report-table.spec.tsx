@@ -138,11 +138,41 @@ describe('ReportTable', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('pages 10 rows at a time', () => {
+  it('pages 20 rows at a time by default', () => {
     setup(MANY);
-    expect(bodyRows()).toHaveLength(10);
+    expect(bodyRows()).toHaveLength(20);
     fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
-    expect(firstColumn()[0]).toBe('Carrera 10');
+    expect(firstColumn()[0]).toBe('Carrera 20');
+  });
+
+  it('offers a free page size input with the shortcuts 10 to 500', () => {
+    setup(MANY);
+    const input = screen.getByRole('combobox', { name: 'Filas por página' }) as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    expect(input.value).toBe('20');
+    fireEvent.mouseDown(input);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['10', '20', '50', '100', '200', '500']);
+  });
+
+  it('applies a size typed in the input', () => {
+    setup(MANY);
+    const input = screen.getByRole('combobox', { name: 'Filas por página' });
+    fireEvent.change(input, { target: { value: '7' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(bodyRows()).toHaveLength(7);
+  });
+
+  it('remembers the size per pageSizeStorageKey after the table is mounted again', () => {
+    window.localStorage.clear();
+    const first = setup(MANY, { pageSizeStorageKey: 'report:test' });
+    const input = screen.getByRole('combobox', { name: 'Filas por página' });
+    fireEvent.change(input, { target: { value: '7' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    first.unmount();
+
+    setup(MANY, { pageSizeStorageKey: 'report:test' });
+    expect(bodyRows()).toHaveLength(7);
+    window.localStorage.clear();
   });
 
   it('shows the empty message', () => {

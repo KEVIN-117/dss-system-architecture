@@ -218,4 +218,106 @@ describe('StudentRiskList (EXP-006)', () => {
 
     expect((await screen.findByRole('status')).textContent).toContain('Falla del servidor');
   });
+
+  it('explains in Spanish when the requested page is out of range (BAD_USER_INPUT)', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      String(input).includes('/v1/academic-options')
+        ? json(OPTIONS)
+        : json({
+            errors: [{ message: 'Offset must be between 0 and 25000', extensions: { code: 'BAD_USER_INPUT' } }],
+          }),
+    );
+    await open();
+    consult();
+
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toContain(
+      'La página pedida está fuera del rango que se puede consultar. Vuelve a la primera página o ajusta los filtros.',
+    );
+    expect(status.textContent).not.toContain('Offset must be');
+  });
+});
+
+describe('StudentRiskList page size (TBL-109)', () => {
+  const limits = () => graphqlVariables().map((variables) => variables.limit);
+  const chooseSize = (size: string) => {
+    const input = screen.getByRole('combobox', { name: 'Filas por página' });
+    fireEvent.change(input, { target: { value: size } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  };
+
+  beforeEach(() => {
+    auth.permissions.clear();
+    auth.permissions.add('prediction:results:read');
+    window.localStorage.clear();
+    vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://bff.test');
+    vi.stubGlobal('fetch', vi.fn());
+    vi.stubGlobal('ResizeObserver', class {
+      observe() { /* noop */ }
+      unobserve() { /* noop */ }
+      disconnect() { /* noop */ }
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('asks for 20 rows without ?size= and offers the free input with shortcuts up to 500 (C2)', async () => {
+    mockServer();
+    await open();
+    consult();
+    await screen.findByText('90001');
+
+    expect(limits().at(-1)).toBe(20);
+    const input = screen.getByRole('combobox', { name: 'Filas por página' }) as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    expect(input.value).toBe('20');
+    fireEvent.mouseDown(input);
+    const shortcuts = screen
+      .getAllByRole('option')
+      .map((option) => option.textContent ?? '')
+      .filter((label) => /^\d+$/.test(label));
+    expect(shortcuts).toEqual(['10', '20', '50', '100', '200', '500']);
+  });
+
+  it('adjusts ?size=9999 to 500 and says so', async () => {
+    mockServer();
+    useRouter().replace('/riesgo?size=9999');
+    await open();
+    consult();
+    await screen.findByText('90001');
+
+    expect(limits().at(-1)).toBe(500);
+    expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy();
+  });
+
+  it('remembers 100 for /riesgo without ?size= and lets ?size=10 win without changing it (C6)', async () => {
+    mockServer();
+    await open();
+    consult();
+    await screen.findByText('90001');
+    chooseSize('100');
+    await waitFor(() => expect(limits().at(-1)).toBe(100));
+    expect(window.localStorage.getItem('dss:table-size:/riesgo:')).toBe('100');
+    cleanup();
+
+    useRouter().replace('/riesgo');
+    await open();
+    consult();
+    await screen.findByText('90001');
+    await waitFor(() => expect(limits().at(-1)).toBe(100));
+    expect((screen.getByRole('combobox', { name: 'Filas por página' }) as HTMLInputElement).value).toBe('100');
+    cleanup();
+
+    useRouter().replace('/riesgo?size=10');
+    await open();
+    consult();
+    await screen.findByText('90001');
+    await waitFor(() => expect(limits().at(-1)).toBe(10));
+    expect(window.localStorage.getItem('dss:table-size:/riesgo:')).toBe('100');
+  });
 });

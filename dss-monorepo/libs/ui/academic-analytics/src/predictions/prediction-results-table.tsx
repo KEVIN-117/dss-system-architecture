@@ -2,6 +2,7 @@
 
 import {
   DataTable,
+  MAX_PAGE_SIZE,
   type DataTableProps,
   type DataTableState,
   type DataTableUrlState,
@@ -84,6 +85,8 @@ export type PredictionResultsTableProps = {
   columns: PredictionColumn[];
   state: DataTableUrlState;
   onStateChange: (state: DataTableState) => void;
+  /** Set when the URL page size was clamped, so the table says so. */
+  pageSizeAdjusted?: DataTableProps<PredictionResult>['pageSizeAdjusted'];
   loading: boolean;
   exportError: string;
   /** Without `prediction:export` the export buttons are not offered. */
@@ -97,6 +100,7 @@ export function PredictionResultsTable({
   columns,
   state,
   onStateChange,
+  pageSizeAdjusted,
   loading,
   exportError,
   canExport,
@@ -128,8 +132,11 @@ export function PredictionResultsTable({
         getRowId={(row) => `${row.subject_ref}:${row.program_ref}`}
         state={state}
         onStateChange={onStateChange}
+        pageSizeAdjusted={pageSizeAdjusted}
         totalRows={publication.filtered_count ?? publication.result_count}
         loading={loading}
+        pageSizeMode="free"
+        maxPageSize={MAX_PAGE_SIZE}
         search={{ placeholder: 'Buscar estudiante', label: 'Buscar estudiante' }}
         exportCsv={canExport ? { filename: 'predicciones', onServerExport: (next) => onExport(next, 'csv') } : false}
         exportXlsx={canExport ? { onServerExport: (next) => onExport(next, 'xlsx') } : false}

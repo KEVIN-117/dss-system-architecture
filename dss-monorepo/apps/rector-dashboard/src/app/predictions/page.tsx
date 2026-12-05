@@ -52,6 +52,7 @@ function PredictionsContent() {
     canExport,
     tableState,
     onTableStateChange,
+    pageSizeAdjusted,
     resetTable,
     selectProgram,
     selectCut,
@@ -275,6 +276,7 @@ function PredictionsContent() {
                   columns={columns}
                   state={tableState}
                   onStateChange={onTableStateChange}
+                  pageSizeAdjusted={pageSizeAdjusted}
                   loading={loading}
                   exportError={exportError}
                   canExport={canExport}

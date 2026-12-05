@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  MAX_PAGE_SIZE,
 } from '@dss-monorepo/design-system';
 import {
   numberColumn,
@@ -682,8 +683,9 @@ export function DirectorAnalyticsDashboard() {
           columns={PERIOD_COLUMNS}
           data={periodTableRows}
           getRowId={(row) => row.id}
-          defaultState={{ pageSize: 5 }}
-          pageSizeOptions={[5, 10, 20]}
+          pageSizeMode="free"
+          maxPageSize={MAX_PAGE_SIZE}
+          pageSizeStorageKey="director:period-activity"
           search={{ placeholder: 'Buscar periodo académico…' }}
           showColumnFilters={false}
           exportCsv={{ filename: 'actividad-por-periodo' }}

@@ -226,6 +226,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  window.localStorage.clear();
   mocks.permissions = new Set(['reports:export']);
   vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://localhost:3006');
 });
@@ -363,13 +364,24 @@ describe('RectorAnalyticsDashboard', () => {
       await ready();
       expect(screen.queryByRole('button', { name: 'Exportar CSV' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Exportar Excel' })).toBeNull();
-      expect(bodyRows()).toHaveLength(5);
+      expect(bodyRows()).toHaveLength(7);
       expect(screen.getByRole('searchbox', { name: `Buscar en ${TABLE}` })).toBeTruthy();
     });
 
-    it('pages five faculties at a time', async () => {
+    it('shows 20 faculties per page with the free size input (C1)', async () => {
       await ready();
-      expect(bodyRows()).toHaveLength(5);
+      expect(bodyRows()).toHaveLength(7);
+      const input = screen.getByRole('combobox', { name: 'Filas por página' }) as HTMLInputElement;
+      expect(input.tagName).toBe('INPUT');
+      expect(input.value).toBe('20');
+    });
+
+    it('pages by the size typed in the input', async () => {
+      await ready();
+      const input = screen.getByRole('combobox', { name: 'Filas por página' });
+      fireEvent.change(input, { target: { value: '5' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => expect(bodyRows()).toHaveLength(5));
       fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
       expect(bodyRows()).toHaveLength(2);
     });
@@ -386,10 +398,7 @@ describe('RectorAnalyticsDashboard', () => {
 
     it('sorts a measure and keeps the masked cell last in both directions', async () => {
       await ready();
-      fireEvent.change(screen.getByLabelText('Filas por página'), {
-        target: { value: '10' },
-      });
-      await waitFor(() => expect(bodyRows()).toHaveLength(7));
+      expect(bodyRows()).toHaveLength(7);
       fireEvent.click(sortButton('Personas admitidas'));
       expect(column(2).at(-1)).toBe('—');
       expect(column(0).at(-1)).toBe('Minas');

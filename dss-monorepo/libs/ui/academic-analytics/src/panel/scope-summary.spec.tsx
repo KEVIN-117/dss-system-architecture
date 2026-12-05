@@ -81,3 +81,13 @@ describe('FacultySummaryDashboard export permission (EXP-005)', () => {
     expect(screen.getByRole('searchbox')).toBeTruthy();
   }, 15_000);
 });
+
+describe('FacultySummaryDashboard page size (TBL-109)', () => {
+  it('shows the details table with 20 rows per page and the free size input (C1)', async () => {
+    renderDashboard();
+    await waitForDetails();
+    const input = screen.getByRole('combobox', { name: 'Filas por página' }) as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    expect(input.value).toBe('20');
+  }, 15_000);
+});

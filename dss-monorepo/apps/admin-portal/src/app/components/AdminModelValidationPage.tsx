@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Badge, Button, DataTable } from '@dss-monorepo/design-system';
+import { Badge, Button, DataTable, MAX_PAGE_SIZE } from '@dss-monorepo/design-system';
 import { BarChart3, CheckCircle2, CircleSlash, Power, RefreshCw, ShieldCheck } from 'lucide-react';
 
 import {
@@ -316,12 +316,14 @@ export function AdminModelValidationPage() {
           <DataTable<ModelSummary>
             className="rounded-none border-0 shadow-none"
             caption="Candidatos de modelo"
+            pageSizeMode="free"
+            maxPageSize={MAX_PAGE_SIZE}
+            pageSizeStorageKey="ml:model-validation"
             columns={columns}
             data={visible}
             getRowId={getModelRowId}
             search={{ placeholder: 'Buscar por modelo, datos o estado' }}
             exportCsv={{ filename: 'validacion-modelos' }}
-            pageSizeOptions={[10, 20, 50]}
           />
         </section>
       )}

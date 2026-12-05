@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  MAX_PAGE_SIZE,
 } from '@dss-monorepo/design-system';
 import {
   numberColumn,
@@ -631,8 +632,9 @@ export function RectorAnalyticsDashboard() {
             data={facultyRows}
             loading={busy}
             getRowId={(row) => row.id}
-            defaultState={{ pageSize: 5 }}
-            pageSizeOptions={[5, 10, 20]}
+            pageSizeMode="free"
+            maxPageSize={MAX_PAGE_SIZE}
+            pageSizeStorageKey="rector:admission-by-faculty"
             search={{ placeholder: 'Buscar facultad…' }}
             showColumnFilters={false}
             exportCsv={

@@ -282,6 +282,11 @@ export const ServerModeSimulated: Story = {
   render: () => <ServerDemo />,
 };
 
+/** Free page size that this browser remembers for the table (`pageSizeStorageKey`), also for tables without URL state. */
+export const RememberedFreePageSize: Story = {
+  args: { pageSizeMode: 'free', maxPageSize: 500, pageSizeStorageKey: 'storybook:audit' },
+};
+
 export const WithQuickFilters: Story = {
   args: { quickFilters },
 };

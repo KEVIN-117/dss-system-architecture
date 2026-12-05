@@ -1,3 +1,12 @@
+import { configure } from '@testing-library/react';
+
+/**
+ * Under CI load (several projects tested at once) the first render of an admin table can exceed the 1 s
+ * default of `findBy*` / `waitFor`, which made different specs fail at random. Waits get 5 s; the tests
+ * themselves get 15 s in vitest.config.mts.
+ */
+configure({ asyncUtilTimeout: 5000 });
+
 /**
  * jsdom has no ResizeObserver. Radix form controls (the checkbox inside a <form>) measure their bubble
  * input with it, so component tests need a no-op implementation.

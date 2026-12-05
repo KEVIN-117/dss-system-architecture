@@ -5,6 +5,7 @@ import type {
   DataTableState,
 } from './types';
 import { isDateRange, isFilterValueActive } from './filters';
+import { positiveInt, readStoredPageSize, storePageSize } from './page-size-storage';
 import { clampPageSize, type PageSizeAdjustment } from './state';
 
 export type DataTableUrlState = Pick<
@@ -58,12 +59,6 @@ function parseSort(raw: string): DataTableSort[] {
       return { id: part.slice(0, dot), desc: dir === 'desc' };
     })
     .filter((s): s is DataTableSort => s !== null);
-}
-
-function positiveInt(raw: string | null): number | null {
-  if (raw == null || !/^\d+$/.test(raw)) return null;
-  const n = Number(raw);
-  return n > 0 ? n : null;
 }
 
 /** Reads the table keys out of `params`; missing or invalid keys use `defaults`. */
@@ -122,24 +117,6 @@ export function parseDataTableUrlStateWithAdjustment(
 const subscribeHydration = () => () => undefined;
 const clientSnapshot = () => true;
 const serverSnapshot = () => false;
-
-function readStoredPageSize(storageKey: string, max: number): number | null {
-  try {
-    const raw = window.localStorage.getItem(storageKey);
-    const size = positiveInt(raw);
-    return size != null && size <= max ? size : null;
-  } catch {
-    return null;
-  }
-}
-
-function storePageSize(storageKey: string, size: number) {
-  try {
-    window.localStorage.setItem(storageKey, String(size));
-  } catch {
-    // Storage blocked or full: the size just is not remembered.
-  }
-}
 
 function sameSorting(a: DataTableSort[], b: DataTableSort[]) {
   return a.length === b.length && a.every((s, i) => s.id === b[i].id && s.desc === b[i].desc);

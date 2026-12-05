@@ -58,6 +58,16 @@ describe('CompareStep', () => {
     expect(screen.getByTestId('residuals-chart')).toBeTruthy();
   });
 
+  it('shows 20 rows per page with the free size input (TBL-109)', async () => {
+    render(<CompareStep jobs={JOBS} selectedModelId="model-ridge" onSelect={vi.fn()} />);
+    const table0 = await screen.findByRole('table', { name: 'Candidatos del estudio' });
+    const input0 = within(table0.closest('[data-slot="data-table"]') as HTMLElement).getByRole('combobox', {
+      name: 'Filas por página',
+    }) as HTMLInputElement;
+    expect(input0.tagName).toBe('INPUT');
+    expect(input0.value).toBe('20');
+  });
+
   it('sorts the candidates by a metric', async () => {
     render(<CompareStep jobs={JOBS} selectedModelId="model-ridge" onSelect={vi.fn()} />);
     const table = await screen.findByRole('table', { name: 'Candidatos del estudio' });

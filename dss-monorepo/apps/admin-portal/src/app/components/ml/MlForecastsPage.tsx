@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Button, DataTable, Loader } from '@dss-monorepo/design-system';
+import { Button, DataTable, Loader, MAX_PAGE_SIZE } from '@dss-monorepo/design-system';
 import { LineChart, Play, RefreshCw } from 'lucide-react';
 
 import type { ModelCadence } from '../../data-access/ml-operations';
@@ -76,6 +76,9 @@ function CandidatesTable({ candidates, chosen }: { candidates: Candidate[]; chos
   return (
     <DataTable<Candidate>
       caption="Modelos evaluados en el backtest"
+      pageSizeMode="free"
+      maxPageSize={MAX_PAGE_SIZE}
+      pageSizeStorageKey="ml:forecasts:backtest"
       columns={columns}
       data={candidates}
       getRowId={getCandidateId}

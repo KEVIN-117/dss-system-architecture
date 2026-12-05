@@ -27,8 +27,9 @@ const QUICK_FILTERS = [{ columnId: 'status', label: 'Estado', options: STATUS_OP
 const JOB_QUERY: ListQueryOptions = {
   filters: { operator: 'submitted_by', createdAt: dayRangeFilter('created_from', 'created_to') },
 };
-const JOB_DEFAULTS: TableUrlStateOptions['defaults'] = { pageSize: 50, sorting: [{ id: 'createdAt', desc: true }] };
-const JOB_PAGE_SIZES = [20, 50, 100, 200];
+const JOB_DEFAULTS: TableUrlStateOptions['defaults'] = { pageSize: 20, sorting: [{ id: 'createdAt', desc: true }] };
+/** prediction-service and the BFF list policy refuse a page above 200. */
+const JOB_MAX_PAGE_SIZE = 200;
 
 /** What a job worked on, in one line. */
 export function jobSubject(job: MlJob): string {
@@ -58,7 +59,7 @@ export function MlJobsPage() {
   const [cancelling, setCancelling] = React.useState<string | null>(null);
 
   // TBL-104: the jobs are paged and filtered by the server; the table state lives in the URL.
-  const tableUrlState = useTableUrlState({ defaults: JOB_DEFAULTS });
+  const tableUrlState = useTableUrlState({ defaults: JOB_DEFAULTS, maxPageSize: JOB_MAX_PAGE_SIZE });
   const { rows: jobs, totalRows, loading, error, retry, setRows: setJobs } = useServerTable<MlJob>({
     state: tableUrlState.state,
     fetcher: queryMlJobs,
@@ -191,7 +192,8 @@ export function MlJobsPage() {
         onRetry={retry}
         search={{ placeholder: 'Buscar por trabajo, conjunto de datos o algoritmo' }}
         quickFilters={QUICK_FILTERS}
-        pageSizeOptions={JOB_PAGE_SIZES}
+        pageSizeMode="free"
+        maxPageSize={JOB_MAX_PAGE_SIZE}
         emptyMessage="No hay jobs con estos filtros."
       />
     </section>

@@ -39,7 +39,8 @@ import {
 } from './filters';
 import { DataTableHighlightContext } from './highlight';
 import { DataTablePagination } from './pagination';
-import { DEFAULT_PAGE_SIZE_OPTIONS, useDataTableState } from './state';
+import { readStoredPageSize, storePageSize, useHydrated } from './page-size-storage';
+import { DEFAULT_PAGE_SIZE_OPTIONS, MAX_PAGE_SIZE, useDataTableState } from './state';
 import { Toolbar } from './toolbar';
 import type {
   DataTableFilter,
@@ -109,6 +110,7 @@ export function DataTable<T>({
   pageSizeMode = 'options',
   maxPageSize,
   pageSizeSuggestions,
+  pageSizeStorageKey,
   pageSizeAdjusted,
   showColumnFilters = true,
   exportCsv,
@@ -122,8 +124,21 @@ export function DataTable<T>({
   hidePaginationWhenSinglePage = false,
 }: DataTableProps<T>) {
   const server = mode === 'server';
+  const memoryKey =
+    pageSizeMode === 'free' && pageSizeStorageKey ? `dss:table-size:${pageSizeStorageKey}` : null;
+  const memoryMax = maxPageSize ?? MAX_PAGE_SIZE;
+  // `localStorage` does not exist on the server: the remembered size is read once hydrated.
+  const hydrated = useHydrated();
+  // The size chosen in this mount belongs to the key it was chosen under: another key uses its own memory.
+  const [chosen, setChosen] = React.useState<{ key: string; size: number } | null>(null);
+  const chosenSize = chosen != null && chosen.key === memoryKey ? chosen.size : null;
+  const rememberedSize = React.useMemo(
+    () => (hydrated && memoryKey != null ? readStoredPageSize(memoryKey, memoryMax) : null),
+    [hydrated, memoryKey, memoryMax],
+  );
+  const memorySize = controlledState?.pageSize == null ? (chosenSize ?? rememberedSize) : null;
   const { state, update } = useDataTableState({
-    state: controlledState,
+    state: memorySize != null ? { ...controlledState, pageSize: memorySize } : controlledState,
     defaultState,
     onStateChange,
     pageSizeOptions,
@@ -539,7 +554,13 @@ export function DataTable<T>({
           pageSizeAdjusted={pageSizeAdjusted}
           disabled={loading}
           onPageChange={(next) => update({ pageIndex: next }, false)}
-          onPageSizeChange={(size) => update({ pageSize: size })}
+          onPageSizeChange={(size) => {
+            if (memoryKey != null) {
+              setChosen({ key: memoryKey, size });
+              storePageSize(memoryKey, size);
+            }
+            update({ pageSize: size });
+          }}
         />
       )}
     </div>

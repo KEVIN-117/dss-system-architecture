@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Badge, DataTable, Loader } from '@dss-monorepo/design-system';
+import { Badge, DataTable, Loader, MAX_PAGE_SIZE } from '@dss-monorepo/design-system';
 import { Trophy } from 'lucide-react';
 
 import { getModelRegistry, type ModelSummary } from '../../../data-access/ml-operations';
@@ -106,6 +106,9 @@ function CandidatesTable({ models, regression, focusedId, recommended, onSelect 
     <DataTable<ModelSummary>
       className="rounded-none border-0 shadow-none"
       caption="Candidatos del estudio"
+      pageSizeMode="free"
+      maxPageSize={MAX_PAGE_SIZE}
+      pageSizeStorageKey="ml:studio-compare:candidates"
       columns={columns}
       data={models}
       getRowId={getModelId}

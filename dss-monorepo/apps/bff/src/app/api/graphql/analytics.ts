@@ -284,14 +284,19 @@ export function createAnalyticsResolvers() {
         if (scope.kind === 'career' && (args.resultProgramRef ?? []).some((ref) => !scope.contexts.some((item) => item.careerId === ref))) {
           throw authorizationError('Prediction publication is outside the assigned academic career', 'FORBIDDEN');
         }
+        // Prediction Service accepts limit 1..1000 and offset 0..25000: reject instead of silently clamping.
+        const limit = args.limit ?? 100;
+        const offset = args.offset ?? 0;
+        if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw badInput('Limit must be between 1 and 1000');
+        if (!Number.isInteger(offset) || offset < 0 || offset > 25000) throw badInput('Offset must be between 0 and 25000');
         let baseUrl: string;
         try { baseUrl = getPredictionServiceUrl(); }
         catch { throw new GraphQLError('Prediction Service is unavailable', { extensions: { code: 'PREDICTION_UNAVAILABLE', http: { status: 503 } } }); }
         const query = new URLSearchParams({
           program_ref: args.programRef,
           cut_id: args.cutId,
-          limit: String(Math.min(Math.max(args.limit ?? 100, 1), 1000)),
-          offset: String(Math.min(Math.max(args.offset ?? 0, 0), 25000)),
+          limit: String(limit),
+          offset: String(offset),
           event_type: eventType,
         });
         for (const [name, value] of resultParams) query.append(name, value);

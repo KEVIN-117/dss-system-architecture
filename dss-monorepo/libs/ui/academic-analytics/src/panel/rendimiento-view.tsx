@@ -53,6 +53,7 @@ import {
   type RendimientoView,
   type ViewMeasure,
 } from './rendimiento-views';
+import { reportStorageKey } from './report-storage-key';
 import { StackedShareChart } from './stacked-share-chart';
 import {
   ReportTable,
@@ -164,16 +165,20 @@ function MeasureTable({
   view,
   rows,
   labelHeader,
+  tableId,
   rank,
   onSelect,
 }: {
   view: RendimientoView;
   rows: Row[];
   labelHeader: string;
+  /** Stable id of the table inside the view (not the visible label); keys the remembered page size. */
+  tableId: string;
   rank?: boolean;
   onSelect?: (label: string) => void;
 }) {
   const caption = `${view.title} por ${labelHeader.toLocaleLowerCase('es')}`;
+  const axis = labelHeader.toLocaleLowerCase('es').replace(/\s+/g, '-');
   const data = useMemo<MeasureRow[]>(
     () => rows.map((row, index) => ({ ...row, id: row.label, rank: index + 1 })),
     [rows],
@@ -233,8 +238,9 @@ function MeasureTable({
       caption={caption}
       columns={columns}
       rows={data}
-      filename={`${view.slug}-por-${labelHeader.toLocaleLowerCase('es').replace(/\s+/g, '-')}`}
+      filename={`${view.slug}-por-${axis}`}
       empty="No hay datos para mostrar."
+      pageSizeStorageKey={reportStorageKey(view, tableId)}
       search={Boolean(rank)}
       hidePaginationWhenSinglePage={!rank}
     />
@@ -782,7 +788,7 @@ export function RendimientoViewPanel({
                   height={300}
                 />
               )}
-              <MeasureTable view={view} rows={trend} labelHeader="Gestión" />
+              <MeasureTable view={view} rows={trend} labelHeader="Gestión" tableId="trend" />
             </div>
           </ChartFrame>
         )}
@@ -952,6 +958,7 @@ export function RendimientoViewPanel({
                     ? selected.second.level
                     : selected.first.level
                 }
+                tableId={`${selected.id}:${parent && selected.second ? 'second' : 'first'}`}
                 rank
                 onSelect={
                   parent || !selected.second

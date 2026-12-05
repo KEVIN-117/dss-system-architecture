@@ -91,6 +91,23 @@ describe('DrillthroughResultModal', () => {
     expect(firstColumn()[0]).toBe('Fila 20');
   });
 
+  it('offers a free page size input and remembers the size for the drillthrough (TBL-109)', () => {
+    window.localStorage.clear();
+    const rows = Array.from({ length: 45 }, (_, i) => [`Fila ${String(i).padStart(2, '0')}`, String(i)]);
+    const first = open({ columns: ['Nombre', 'Valor'], rows });
+    const input = screen.getByRole('combobox', { name: 'Filas por página' }) as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    expect(input.value).toBe('20');
+    fireEvent.change(input, { target: { value: '30' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(bodyRows()).toHaveLength(30);
+    first.unmount();
+
+    open({ columns: ['Nombre', 'Valor'], rows });
+    expect(bodyRows()).toHaveLength(30);
+    window.localStorage.clear();
+  });
+
   it('keeps the loader, the error and the empty message', () => {
     const view = open(null);
     expect(screen.getByText('Cargando resultados…')).toBeTruthy();
