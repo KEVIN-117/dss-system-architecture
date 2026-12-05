@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.31.0...admin-portal-v1.32.0) (2026-12-05)
+
+
+### Features
+
+* **charts:** hacer accesibles los gráficos y la navegación del pronóstico (PRED-112) ([#704](https://github.com/KEVIN-117/dss-system-architecture/issues/704)) ([a628034](https://github.com/KEVIN-117/dss-system-architecture/commit/a6280349370194653be7eae8b63d441eb6164752))
+
 ## [1.31.0](https://github.com/KEVIN-117/dss-system-architecture/compare/admin-portal-v1.30.0...admin-portal-v1.31.0) (2026-12-05)
 
 
