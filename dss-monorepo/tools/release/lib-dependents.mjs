@@ -144,3 +144,28 @@ export function plan({ commits, graph, appRoots, alreadyMirrored }) {
   }
   return mirrors;
 }
+
+/**
+ * Shas to process, oldest first. recentFirstParentShas is newest first (the
+ * last N commits of the first-parent history). Cuts inclusively at the commit
+ * that added the mirror tool when it is inside the window; uses the whole
+ * window when it is older; processes nothing when the tool does not exist yet.
+ */
+export function windowFrom(recentFirstParentShas, toolAddedSha) {
+  if (!toolAddedSha) return [];
+  const cut = recentFirstParentShas.indexOf(toolAddedSha);
+  return (cut === -1 ? [...recentFirstParentShas] : recentFirstParentShas.slice(0, cut + 1)).reverse();
+}
+
+/**
+ * Like release-please, a merge commit (more than one parent) is not evaluated:
+ * the commits it brought are (broughtByMerge: merge sha -> commits, oldest
+ * first). Commits with a single parent (squash, rebase) pass through.
+ * @param {{sha: string, parents?: string[]}[]} commits oldest first
+ * @param {Map<string, object[]>} broughtByMerge
+ */
+export function expandMerges(commits, broughtByMerge) {
+  return commits.flatMap((commit) =>
+    (commit.parents ?? []).length > 1 ? (broughtByMerge.get(commit.sha) ?? []) : [commit],
+  );
+}

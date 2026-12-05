@@ -10,17 +10,18 @@
 // from the commit that added this tool, so a commit missed by a skipped or
 // cancelled run is recovered by the next one. Commits that already have a
 // "Mirrors: <sha>" trailer on origin/main are skipped. --range is for manual
-// dry runs.
+// dry runs. Merge commits are expanded into the commits they brought, as
+// release-please does; squash and rebase commits are evaluated as they are.
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
-import { mirroredShas, plan } from './lib-dependents.mjs';
+import { expandMerges, mirroredShas, plan, windowFrom } from './lib-dependents.mjs';
 
 const APPS_PREFIX = 'dss-monorepo/apps/';
 const TOOL_PATH = 'dss-monorepo/tools/release/mirror-lib-commits.mjs';
-const LOG_FORMAT = '--format=%H%x1f%B%x1e';
+const LOG_FORMAT = '--format=%H%x1f%P%x1f%B%x1e';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
@@ -30,25 +31,33 @@ function parseLog(raw) {
     .map((entry) => entry.replace(/^\n/, ''))
     .filter(Boolean)
     .map((entry) => {
-      const [sha, message] = entry.split('\x1f');
-      return { sha, message };
+      const [sha, parents, message] = entry.split('\x1f');
+      return { sha, parents: parents.split(' ').filter(Boolean), message };
     });
-}
-
-/** Oldest first: the window of remoteRef from the commit that added this tool. */
-function windowCommits(remoteRef, maxCommits) {
-  const added = git('log', remoteRef, '--diff-filter=A', '--format=%H', '--', TOOL_PATH)
-    .split('\n')
-    .filter(Boolean)
-    .at(-1);
-  if (!added) return null;
-  const recent = parseLog(git('log', '--first-parent', `--max-count=${maxCommits}`, LOG_FORMAT, remoteRef));
-  const cut = recent.findIndex((commit) => commit.sha === added);
-  return (cut === -1 ? recent : recent.slice(0, cut + 1)).reverse();
 }
 
 const changedFilesOf = (sha) =>
   git('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha).split('\n').filter(Boolean);
+
+const withFiles = (commit) => ({ ...commit, files: changedFilesOf(commit.sha) });
+
+/** Oldest first: the window of remoteRef from the commit that added this tool. */
+function windowCommits(remoteRef, maxCommits) {
+  // --first-parent: with a merge commit the tool was added by a branch commit
+  // that is not in the first-parent window; the merge is.
+  const added = git('log', '--first-parent', remoteRef, '--diff-filter=A', '--format=%H', '--', TOOL_PATH)
+    .split('\n')
+    .filter(Boolean)
+    .at(-1);
+  const recent = parseLog(git('log', '--first-parent', `--max-count=${maxCommits}`, LOG_FORMAT, remoteRef));
+  const wanted = new Set(windowFrom(recent.map((commit) => commit.sha), added));
+  return recent.filter((commit) => wanted.has(commit.sha)).reverse();
+}
+
+/** The commits a merge brought (no merges, oldest first), as release-please does. */
+function broughtBy(merge) {
+  return parseLog(git('log', '--no-merges', '--reverse', LOG_FORMAT, `${merge}^1..${merge}`)).map(withFiles);
+}
 
 function main() {
   const { values } = parseArgs({
@@ -71,10 +80,10 @@ function main() {
 
   const remoteRef = values['remote-ref'];
   const commits = values.range
-    ? parseLog(git('log', '--reverse', LOG_FORMAT, values.range))
+    ? parseLog(git('log', '--first-parent', '--reverse', LOG_FORMAT, values.range))
     : windowCommits(remoteRef, maxCommits);
-  if (!commits) {
-    console.log(`Nothing to mirror: ${remoteRef} does not contain the mirror tool yet`);
+  if (commits.length === 0) {
+    console.log(`Nothing to mirror: ${values.range ?? remoteRef} has no commits to look at (is the mirror tool in it yet?)`);
     return;
   }
 
@@ -85,8 +94,11 @@ function main() {
     git('log', remoteRef, '--grep=^Mirrors: ', '--format=%B%x1e').split('\x1e'),
   );
 
+  const brought = new Map(
+    commits.filter((commit) => commit.parents.length > 1).map((merge) => [merge.sha, broughtBy(merge.sha)]),
+  );
   const mirrors = plan({
-    commits: commits.map(({ sha, message }) => ({ sha, message, files: changedFilesOf(sha) })),
+    commits: expandMerges(commits, brought).map((commit) => (commit.files ? commit : withFiles(commit))),
     graph,
     appRoots,
     alreadyMirrored,

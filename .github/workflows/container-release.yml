@@ -360,7 +360,7 @@ jobs:
           set -euo pipefail
           basic="$(printf 'x-access-token:%s' "$RELEASE_PLEASE_TOKEN" | base64 -w0)"
           echo "::add-mask::$basic"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" fetch origin +refs/heads/main:refs/remotes/origin/main
+          git -c core.hooksPath=/dev/null -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" fetch origin +refs/heads/main:refs/remotes/origin/main
           git checkout -B main origin/main
       - name: Set up DSS monorepo
         if: github.event_name == 'push'
@@ -393,11 +393,12 @@ jobs:
           set -euo pipefail
           basic="$(printf 'x-access-token:%s' "$RELEASE_PLEASE_TOKEN" | base64 -w0)"
           echo "::add-mask::$basic"
-          authed_git() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" "$@"; }
-          if ! authed_git push origin HEAD:main; then
+          # Hooks off: setup steps ran before and could have written .git/hooks.
+          authed_git() { git -c core.hooksPath=/dev/null -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" "$@"; }
+          if ! authed_git push --no-verify origin HEAD:main; then
             # Another push reached main meanwhile: replay the mirrors on top and retry once.
             authed_git pull --rebase origin main
-            authed_git push origin HEAD:main
+            authed_git push --no-verify origin HEAD:main
           fi
       - name: Run release-please
         id: release

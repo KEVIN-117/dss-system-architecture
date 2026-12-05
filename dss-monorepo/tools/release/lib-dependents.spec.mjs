@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import {
   appsToMirror,
+  expandMerges,
   isMirrorCommit,
   isReleasable,
   isReleaseCommit,
@@ -11,6 +12,7 @@ import {
   parseConventional,
   plan,
   touchedLibs,
+  windowFrom,
 } from './lib-dependents.mjs';
 
 const APP_ROOTS = [
@@ -284,5 +286,79 @@ describe('plan', () => {
     for (const m of mirrors) {
       assert.equal(m.message, `feat(${m.lib}): x\n\nMirrors: 8888888\n`);
     }
+  });
+});
+
+describe('windowFrom', () => {
+  const recent = ['e', 'd', 'c', 'b', 'a']; // newest first
+
+  it('cuts inclusively at the commit that added the tool when it is inside the window', () => {
+    assert.deepEqual(windowFrom(recent, 'c'), ['c', 'd', 'e']);
+  });
+
+  it('uses the whole window when the commit is outside the last N', () => {
+    assert.deepEqual(windowFrom(recent, 'zzz'), ['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('processes nothing when the tool was never added', () => {
+    assert.deepEqual(windowFrom(recent, undefined), []);
+    assert.deepEqual(windowFrom(recent, null), []);
+  });
+});
+
+describe('expandMerges', () => {
+  const AA = 'dss-monorepo/libs/ui/academic-analytics/src/index.ts';
+  const inner = 'b'.repeat(40);
+  const merge = 'm'.repeat(40);
+  const mergeCommit = {
+    sha: merge,
+    message: 'Merge pull request #689 from KEVIN-117/feature/x\n\nfeat(academic-analytics): x',
+    files: [AA],
+    parents: ['p1', 'p2'],
+  };
+  const innerCommit = { sha: inner, message: 'feat(academic-analytics): x (TBL-1)', files: [AA], parents: ['p1'] };
+  const run = (alreadyMirrored = new Set()) =>
+    plan({
+      commits: expandMerges([mergeCommit], new Map([[merge, [innerCommit]]])),
+      graph: buildGraph(),
+      appRoots: APP_ROOTS,
+      alreadyMirrored,
+    });
+
+  it('replaces a merge by the commits it brought, in order', () => {
+    const plain = { sha: 'c'.repeat(40), message: 'fix: y', files: [], parents: ['p0'] };
+    const out = expandMerges([plain, mergeCommit], new Map([[merge, [innerCommit]]]));
+    assert.deepEqual(
+      out.map((c) => c.sha),
+      [plain.sha, inner],
+    );
+  });
+
+  it('a feat in a lib inside a merge mirrors the inner sha, never the merge', () => {
+    const mirrors = run();
+    assert.equal(mirrors.length, 1);
+    assert.equal(mirrors[0].sha, inner);
+    assert.match(mirrors[0].message, new RegExp(`Mirrors: ${inner}\n$`));
+    assert.doesNotMatch(mirrors[0].message, /Merge pull request/);
+  });
+
+  it('an inner commit already mirrored is not repeated', () => {
+    assert.deepEqual(run(new Set([inner])), []);
+  });
+
+  it('the merge itself never yields a mirror even if its message is conventional', () => {
+    const conventionalMerge = { ...mergeCommit, message: 'feat(academic-analytics): x' };
+    const mirrors = plan({
+      commits: expandMerges([conventionalMerge], new Map([[merge, []]])),
+      graph: buildGraph(),
+      appRoots: APP_ROOTS,
+      alreadyMirrored: new Set(),
+    });
+    assert.deepEqual(mirrors, []);
+  });
+
+  it('squash and rebase commits (one parent) pass through unchanged', () => {
+    const squash = { sha: 'd'.repeat(40), message: 'feat(academic-analytics): x', files: [AA], parents: ['p0'] };
+    assert.deepEqual(expandMerges([squash], new Map()), [squash]);
   });
 });
