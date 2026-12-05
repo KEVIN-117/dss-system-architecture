@@ -5,7 +5,8 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 from fastapi.testclient import TestClient
@@ -243,6 +244,53 @@ class ForecastJobTests(unittest.TestCase):
         with patch.object(self.store, "_connect", traced_connect):
             self.assertEqual(self.store.list_latest(APPLICATIONS, include_points=True), [])
         self.assertFalse(any("forecast_point" in sql for sql in statements))
+
+    def test_points_for_runs_reads_only_the_requested_runs_in_one_query(self) -> None:
+        run_forecast_job(ForecastParams("SEMESTRAL", (APPLICATIONS,), ("SIS", "MED", "ENF"), horizon=2),
+                         dsn="postgresql://fake", store=self.store, job_id="subset", requested_by="op",
+                         extract=self.fake_extract)
+        runs = {run["program_ref"]: run["run_id"] for run in self.store.list_latest(APPLICATIONS)}
+        statements: list[str] = []
+        real_connect = self.store._connect
+
+        def traced_connect():
+            connection = real_connect()
+            connection.set_trace_callback(statements.append)
+            return connection
+
+        with patch.object(self.store, "_connect", traced_connect):
+            points = self.store.points_for_runs([runs["SIS"], runs["MED"]])
+            self.assertEqual(self.store.points_for_runs([]), {})
+        self.assertEqual(set(points), {runs["SIS"], runs["MED"]})
+        self.assertEqual(points[runs["SIS"]], self.store.latest(APPLICATIONS, "SIS")["points"])
+        selects = [sql for sql in statements if sql.lstrip().upper().startswith("SELECT")]
+        self.assertEqual(len(selects), 1, selects)
+        self.assertNotIn(runs["ENF"], selects[0])
+
+    def test_point_query_parameters_are_the_raw_run_ids(self) -> None:
+        from uuid import uuid4
+
+        run_ids = [uuid4(), uuid4()]
+        point_rows = [{"run_id": run_ids[0], "year": 2025, "period": 1, "point_kind": "HISTORY", "horizon": None,
+                       "value": 1.0, "lower_80": None, "upper_80": None, "lower_95": None, "upper_95": None}]
+        results = [[{"run_id": rid, "job_id": uuid4(), "program_ref": f"P{i}", "model": {}, "selection": {},
+                     "backtest": {}} for i, rid in enumerate(run_ids)], point_rows]
+        executed: list[tuple[str, list[Any]]] = []
+
+        def execute(sql: str, params: Any = ()) -> MagicMock:
+            executed.append((sql, list(params)))
+            return MagicMock(fetchall=lambda: results[len(executed) - 1])
+
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        connection.execute.side_effect = execute
+        store = ForecastStore("postgresql://fake")
+        with patch.object(store, "_connect", return_value=connection):
+            runs = store.list_latest(APPLICATIONS, include_points=True)
+        self.assertEqual(executed[1][1], run_ids)
+        self.assertEqual([run["run_id"] for run in runs], [str(rid) for rid in run_ids])
+        self.assertEqual(len(runs[0]["points"]), 1)
+        self.assertEqual(runs[1]["points"], [])
 
 
 FORECAST_READ = "prediction:forecast:read"
@@ -487,6 +535,42 @@ class ForecastApiTests(unittest.TestCase):
         self.assertEqual(TestClient(app).get(listing).status_code, 401)
         unscoped = self.client("unscoped-reader-token").get(listing)
         self.assertEqual((unscoped.status_code, unscoped.json()["forecasts"]), (200, []))
+
+    def test_listing_reads_points_only_for_the_runs_in_scope(self) -> None:
+        listing = self.seed_forecasts() + "&include_points=true"
+        run_ids = {run["program_ref"]: run["run_id"] for run in ForecastStore().list_latest(APPLICATIONS)}
+        requested: list[list[str]] = []
+        real = ForecastStore.points_for_runs
+
+        def spy(store, ids):
+            requested.append([str(i) for i in ids])
+            return real(store, ids)
+
+        with patch.object(ForecastStore, "points_for_runs", spy):
+            response = self.client("dean-token").get(listing)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(requested, [[run_ids["SIS"]]])
+        statements: list[str] = []
+        real_connect = ForecastStore._connect
+
+        def traced_connect(store):
+            connection = real_connect(store)
+            connection.set_trace_callback(statements.append)
+            return connection
+
+        with patch.object(ForecastStore, "_connect", traced_connect):
+            self.client("dean-token").get(listing)
+        point_selects = [sql for sql in statements if "forecast_point" in sql and sql.lstrip().upper().startswith("SELECT")]
+        self.assertEqual(len(point_selects), 1, point_selects)
+        for other in ("MED", "ENF"):
+            self.assertNotIn(run_ids[other], point_selects[0])
+
+    def test_unscoped_reader_gets_an_empty_list_without_querying_the_dw(self) -> None:
+        listing = self.seed_forecasts()
+        app.state.program_directory = UnavailableProgramDirectory()
+        for url in (listing, listing + "&include_points=true"):
+            response = self.client("unscoped-reader-token").get(url)
+            self.assertEqual((response.status_code, response.json()["forecasts"]), (200, []), url)
 
     def test_cancelled_forecast_job_discards_saved_runs(self) -> None:
         operator = self.client("operator-token")

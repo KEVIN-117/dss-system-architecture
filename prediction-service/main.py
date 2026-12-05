@@ -42,7 +42,14 @@ from training.job_store import IdempotencyConflict, JobStore
 from training.model_registry import InvalidModelArtifact, ModelRegistry, NoActiveModel
 from training.prediction_publication_store import InvalidResultsQuery, parse_result_sort
 import access_policy
-from inference import InferenceFailure, PredictionService, Principal, has_global_scope, program_in_scope
+from inference import (
+    InferenceFailure,
+    PredictionService,
+    Principal,
+    can_see_any_program,
+    has_global_scope,
+    program_in_scope,
+)
 from inference_adapters import (
     ConfiguredAcademicPolicy,
     DwPredictionDataProvider,
@@ -1723,7 +1730,9 @@ def _programs_in_forecast_scope(principal: Principal, program_refs: list[str],
 def _list_forecasts(store: ForecastStore, principal: Principal, series: str, cadence: str | None,
                     include_points: bool, request_id: str) -> list[dict[str, Any]]:
     """Latest forecast of every visible program, with the faculty of each one when the catalog is known."""
-    runs = store.list_latest(series, cadence, include_points=include_points)
+    if not _forecast_scope_is_unrestricted(principal) and not can_see_any_program(principal):
+        return []
+    runs = store.list_latest(series, cadence)
     refs = sorted({run["program_ref"] for run in runs})
     directory = getattr(app.state, "program_directory", None) or DwProgramDirectory()
     catalog: Mapping[str, ProgramFaculty] = {}
@@ -1735,6 +1744,10 @@ def _list_forecasts(store: ForecastStore, principal: Principal, series: str, cad
         logger.warning("Forecast faculty catalog unavailable; listing without faculty request_id=%s", request_id)
     visible = _programs_in_forecast_scope(principal, refs, catalog)
     runs = [run for run in runs if visible is None or run["program_ref"] in visible]
+    if include_points:
+        points = store.points_for_runs([run["run_id"] for run in runs])
+        for run in runs:
+            run["points"] = points[run["run_id"]]
     for run in runs:
         faculty = catalog.get(run["program_ref"])
         if faculty is not None:

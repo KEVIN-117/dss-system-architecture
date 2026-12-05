@@ -12,7 +12,7 @@ from feature_contract import (
     program_dropout_query,
 )
 from inference import InferenceFailure, ProgramContext
-from inference_adapters import DwPredictionDataProvider
+from inference_adapters import DwPredictionDataProvider, DwProgramDirectory
 
 PROGRAM_FEATURES = ["materias_cursadas", "materias_aprobadas", "ppa_acumulado"]
 COURSE_FEATURES = ["materia_ciclo", "materia_nivel", "prior_course_count", "prior_abandonment_count"]
@@ -159,6 +159,44 @@ class DwPredictionAdapterTests(unittest.TestCase):
         with self.assertRaises(InferenceFailure) as raised:
             provider.load_features("100", self.context, manifest, "course_abandonment", "901")
         self.assertEqual(raised.exception.code, "INCOMPATIBLE_SCHEMA")
+
+
+class DwProgramDirectoryTests(unittest.TestCase):
+    CALLS = (
+        ("faculties", lambda d: d.faculties(["SIS"])),
+        ("describe", lambda d: d.describe(["SIS"])),
+        ("programs_for_cadence", lambda d: d.programs_for_cadence("SEMESTRAL")),
+    )
+
+    @patch("inference_adapters.psycopg.connect")
+    def test_catalog_connection_is_read_only_with_bounded_waits(self, connect: Mock) -> None:
+        connect.return_value = _connection([])
+        directory = DwProgramDirectory("postgresql://read-only")
+        for name, call in self.CALLS:
+            connect.reset_mock()
+            call(directory)
+            options = connect.call_args.kwargs["options"]
+            self.assertIn("default_transaction_read_only=on", options, name)
+            self.assertIn("statement_timeout=5000", options, name)
+            self.assertIn("lock_timeout=5000", options, name)
+
+    @patch.dict("os.environ", {"PREDICTION_DW_CATALOG_TIMEOUT_MS": "1500"})
+    @patch("inference_adapters.psycopg.connect")
+    def test_catalog_timeout_is_configurable(self, connect: Mock) -> None:
+        connect.return_value = _connection([])
+        DwProgramDirectory("postgresql://read-only").describe(["SIS"])
+        self.assertIn("statement_timeout=1500", connect.call_args.kwargs["options"])
+
+    @patch("inference_adapters.psycopg.connect")
+    def test_a_failing_statement_is_reported_as_data_unavailable(self, connect: Mock) -> None:
+        connection = _connection([])
+        connection.execute.side_effect = RuntimeError("canceling statement due to statement timeout")
+        connect.return_value = connection
+        directory = DwProgramDirectory("postgresql://read-only")
+        for name, call in self.CALLS:
+            with self.assertRaises(InferenceFailure, msg=name) as raised:
+                call(directory)
+            self.assertEqual((raised.exception.code, raised.exception.status_code), ("DATA_UNAVAILABLE", 503), name)
 
 
 if __name__ == "__main__":

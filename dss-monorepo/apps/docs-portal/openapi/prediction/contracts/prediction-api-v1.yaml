@@ -124,6 +124,8 @@ paths:
                         program_ref: { type: string }
                         name: { type: string }
                         faculty_id: { type: integer }
+                        faculty_name: { type: [string, 'null'] }
+                        faculty_abbreviation: { type: [string, 'null'] }
                   cuts:
                     type: array
                     items:
@@ -137,6 +139,42 @@ paths:
                         cadence: { type: string, enum: [ANUAL, SEMESTRAL, OTRO] }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/forecasts:
+    get:
+      tags: [Predictions]
+      operationId: getProgramForecasts
+      summary: Consulta los pronósticos vigentes por serie y programa
+      description: >-
+        Requiere `prediction:train` o `prediction:forecast:read`. Con `program_ref`
+        devuelve el último pronóstico del programa (historia, proyección con
+        bandas del 80 % y 95 %, modelo y backtest). Sin `program_ref` devuelve el
+        resumen del último pronóstico de cada programa de la serie, con
+        `faculty_id`, `faculty_name` y `faculty_abbreviation` (se omiten si el
+        catálogo del DW no está disponible y el lector no tiene restricción de
+        alcance). Con `include_points=true` cada elemento trae además `points`,
+        leídos en una sola consulta solo para los programas visibles. Los
+        lectores sin `prediction:train` ni alcance global solo ven los programas
+        de su facultad o carrera; sin ningún alcance la lista es vacía. Con
+        `program_ref` fuera de alcance responde 403.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - { name: series, in: query, required: true, schema: { type: string, enum: [APPLICATIONS_BY_PROGRAM, ADMITTED_BY_PROGRAM, ENROLLED_BY_PROGRAM] } }
+        - { name: program_ref, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 16 } }
+        - { name: cadence, in: query, required: false, schema: { type: string, enum: [ANUAL, SEMESTRAL] } }
+        - { name: include_points, in: query, required: false, description: 'Incluye historia y proyección (`points`) en cada elemento de la lista; se ignora con `program_ref`.', schema: { type: boolean, default: false } }
+      responses:
+        '200':
+          description: Pronóstico del programa o lista de pronósticos vigentes de la serie.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/ForecastList' }
+                  - { $ref: '#/components/schemas/ForecastRun' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /v1/prediction-publications:
     get:
@@ -350,6 +388,59 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
   schemas:
+    ForecastPoint:
+      type: object
+      required: [year, period, kind, value]
+      properties:
+        year: { type: integer }
+        period: { type: integer }
+        kind: { type: string, enum: [HISTORY, FORECAST] }
+        horizon: { type: [integer, 'null'] }
+        value: { type: number }
+        interval:
+          type: [object, 'null']
+          description: Bandas del 80 % y 95 % (solo en la proyección).
+          properties:
+            '0.8': { $ref: '#/components/schemas/ForecastBand' }
+            '0.95': { $ref: '#/components/schemas/ForecastBand' }
+    ForecastBand:
+      type: object
+      required: [lower, upper]
+      properties:
+        lower: { type: number }
+        upper: { type: number }
+    ForecastRun:
+      type: object
+      required: [run_id, job_id, series_code, program_ref, cadence, horizon, model_kind, model, selection, backtest, history_points, created_by, created_at]
+      properties:
+        run_id: { type: string, format: uuid }
+        job_id: { type: string }
+        series_code: { type: string }
+        program_ref: { type: string }
+        cadence: { type: string, enum: [ANUAL, SEMESTRAL] }
+        horizon: { type: integer }
+        model_kind: { type: string }
+        model: { type: object, additionalProperties: true }
+        selection: { type: object, additionalProperties: true }
+        backtest: { type: object, additionalProperties: true }
+        history_points: { type: integer }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        faculty_id: { type: integer, description: Solo en la lista y si el programa está en el catálogo del DW. }
+        faculty_name: { type: [string, 'null'] }
+        faculty_abbreviation: { type: [string, 'null'] }
+        points:
+          type: array
+          description: Historia y proyección; en la lista solo con `include_points=true`.
+          items: { $ref: '#/components/schemas/ForecastPoint' }
+    ForecastList:
+      type: object
+      required: [series, forecasts]
+      properties:
+        series: { type: string }
+        forecasts:
+          type: array
+          items: { $ref: '#/components/schemas/ForecastRun' }
     PredictionRequest:
       type: object
       additionalProperties: false

@@ -156,16 +156,28 @@ class ForecastStore:
         with self._connect() as c:
             rows = c.execute(sql, args).fetchall()
             runs = [self._decode(row) for row in rows]
-            point_rows: list[Any] = []
-            if include_points and runs:
-                marks = ",".join([ph] * len(runs))
-                point_rows = c.execute(
-                    f"SELECT * FROM {self._points} WHERE run_id IN ({marks}) ORDER BY run_id, year, period",
-                    [run["run_id"] for run in runs]).fetchall()
-        if include_points:
-            by_run: dict[str, list[dict[str, Any]]] = {run["run_id"]: [] for run in runs}
-            for point in point_rows:
-                by_run[str(point["run_id"])].append(self._point(dict(point)))
-            for run in runs:
-                run["points"] = by_run[run["run_id"]]
+            if include_points:
+                # Raw ids (UUID in PostgreSQL) are the query parameters, not their decoded strings.
+                by_run = self._read_points(c, [row["run_id"] for row in rows])
+                for run in runs:
+                    run["points"] = by_run[run["run_id"]]
         return runs
+
+    def _read_points(self, c: Any, run_ids: Sequence[Any]) -> dict[str, list[dict[str, Any]]]:
+        by_run: dict[str, list[dict[str, Any]]] = {str(run_id): [] for run_id in run_ids}
+        if not by_run:
+            return by_run
+        marks = ",".join([self._ph] * len(run_ids))
+        point_rows = c.execute(
+            f"SELECT * FROM {self._points} WHERE run_id IN ({marks}) ORDER BY run_id, year, period",
+            list(run_ids)).fetchall()
+        for point in point_rows:
+            by_run[str(point["run_id"])].append(self._point(dict(point)))
+        return by_run
+
+    def points_for_runs(self, run_ids: Sequence[Any]) -> dict[str, list[dict[str, Any]]]:
+        """History and projection points of every run, in a single query (none when ``run_ids`` is empty)."""
+        if not run_ids:
+            return {}
+        with self._connect() as c:
+            return self._read_points(c, run_ids)

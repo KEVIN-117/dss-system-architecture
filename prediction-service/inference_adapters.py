@@ -414,6 +414,17 @@ class ProgramFaculty:
     abbreviation: str | None
 
 
+def _dw_read_options() -> str:
+    """Read-only session with bounded statement and lock waits (ms, ``PREDICTION_DW_CATALOG_TIMEOUT_MS``)."""
+    try:
+        timeout_ms = int(os.getenv("PREDICTION_DW_CATALOG_TIMEOUT_MS", "5000"))
+    except ValueError:
+        timeout_ms = 5000
+    timeout_ms = timeout_ms if timeout_ms > 0 else 5000
+    return (f"-c default_transaction_read_only=on -c statement_timeout={timeout_ms} "
+            f"-c lock_timeout={timeout_ms}")
+
+
 class DwProgramDirectory:
     """Faculty of each DW program, used to scope program forecasts (PRED-108)."""
 
@@ -432,7 +443,7 @@ class DwProgramDirectory:
             WHERE member_type = 'STANDARD' AND id_programa = ANY(%s) AND id_facultad IS NOT NULL
         """
         try:
-            with psycopg.connect(self.database_url, connect_timeout=5, options="-c default_transaction_read_only=on") as connection:
+            with psycopg.connect(self.database_url, connect_timeout=5, options=_dw_read_options()) as connection:
                 rows = connection.execute(sql, (list(program_refs),)).fetchall()
         except Exception as exc:
             raise InferenceFailure("DATA_UNAVAILABLE", 503, "The DW program catalog is unavailable.") from exc
@@ -450,7 +461,7 @@ class DwProgramDirectory:
             WHERE member_type = 'STANDARD' AND id_programa = ANY(%s) AND id_facultad IS NOT NULL
         """
         try:
-            with psycopg.connect(self.database_url, connect_timeout=5, options="-c default_transaction_read_only=on") as connection:
+            with psycopg.connect(self.database_url, connect_timeout=5, options=_dw_read_options()) as connection:
                 rows = connection.execute(sql, (list(program_refs),)).fetchall()
         except Exception as exc:
             raise InferenceFailure("DATA_UNAVAILABLE", 503, "The DW program catalog is unavailable.") from exc
@@ -469,7 +480,7 @@ class DwProgramDirectory:
             ORDER BY id_programa
         """
         try:
-            with psycopg.connect(self.database_url, connect_timeout=5, options="-c default_transaction_read_only=on") as connection:
+            with psycopg.connect(self.database_url, connect_timeout=5, options=_dw_read_options()) as connection:
                 rows = connection.execute(sql, (regime,)).fetchall()
         except Exception as exc:
             raise InferenceFailure("DATA_UNAVAILABLE", 503, "The DW program catalog is unavailable.") from exc
