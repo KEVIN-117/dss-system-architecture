@@ -312,6 +312,12 @@ jobs:
       dss_olap_workspace_minor: ${{ steps.release.outputs['dss-monorepo/apps/olap-workspace--minor'] || steps.manifest.outputs.dss_olap_workspace_minor }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history so the mirror step can read the commits of the push.
+          fetch-depth: 0
+          # The same PAT as release-please, so the mirror push can reach main
+          # and the resulting push re-triggers the workflow.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
       - name: Read current component versions
         id: manifest
         shell: bash
@@ -343,6 +349,35 @@ jobs:
         env:
           RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
         run: test -n "$RELEASE_PLEASE_TOKEN" || { echo "Configure the RELEASE_PLEASE_TOKEN Actions secret so Release Please PR checks are triggered" >&2; exit 1; }
+      - name: Set up DSS monorepo
+        if: github.event_name == 'push'
+        uses: ./.github/actions/setup-dss-monorepo
+        with:
+          nx-cache-scope: release-please
+      - name: Mirror library commits into the apps that use them
+        # Pushes only: workflow_dispatch and pull requests never mirror (CD-006).
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          graph="$RUNNER_TEMP/nx-graph.json"
+          (cd dss-monorepo && NX_DAEMON=false bunx nx graph --file="$graph")
+          head_before="$(git rev-parse HEAD)"
+          node dss-monorepo/tools/release/mirror-lib-commits.mjs --graph "$graph" --range "$BEFORE..$AFTER"
+          if [ "$(git rev-parse HEAD)" = "$head_before" ]; then
+            echo "No mirror commits needed"
+            exit 0
+          fi
+          if ! git push origin HEAD:main; then
+            # Another push reached main meanwhile: replay the mirrors on top and retry once.
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
       - name: Run release-please
         id: release
         uses: googleapis/release-please-action@v4
