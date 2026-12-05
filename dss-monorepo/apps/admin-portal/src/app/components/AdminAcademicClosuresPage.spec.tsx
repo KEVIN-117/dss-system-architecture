@@ -118,8 +118,7 @@ beforeEach(() => {
   reopenAcademicPeriod.mockResolvedValue({ ...pending, status: 'REABIERTO' });
 });
 
-// The first load of this page can take seconds under CI load: the waits use 5 s, the tests 15 s.
-describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
+describe('AdminAcademicClosuresPage', () => {
   it('lists the closures of the page the server returned with permission-aware actions', async () => {
     queryAcademicClosures.mockResolvedValue({
       ...closurePage(),
@@ -128,7 +127,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
     });
     render(<AdminAcademicClosuresPage />);
 
-    expect(await screen.findByText('Periodo 2', {}, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByText('Periodo 2')).toBeTruthy();
     const table = screen.getByRole('table', { name: 'Calendario de cierres' });
     expect(within(table).getAllByText('PENDIENTE').length).toBeGreaterThan(0);
     expect(screen.getByText('Mostrando 1–20 de 37')).toBeTruthy();
@@ -139,7 +138,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
 
   it('asks the server for the first page, newest period first', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
 
     expect(queryAcademicClosures).toHaveBeenCalledTimes(1);
     const params = closuresQuery();
@@ -150,7 +149,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
 
   it('filters by gestion, periodo and status on the server', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
 
     fireEvent.change(screen.getByLabelText('Filtrar por Gestión'), { target: { value: '2025' } });
     await waitFor(() => expect(closuresQuery().get('gestion')).toBe('2025'));
@@ -165,7 +164,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
 
   it('keeps only digits in the gestion filter', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
 
     const input = screen.getByLabelText('Filtrar por Gestión') as HTMLInputElement;
     expect(input.getAttribute('inputmode')).toBe('numeric');
@@ -176,7 +175,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
   it('sorts on the server and pages through the closures', async () => {
     queryAcademicClosures.mockResolvedValue({ ...closurePage(), totalElements: 45, totalPages: 3 });
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
 
     fireEvent.click(screen.getByRole('button', { name: 'Actualizado' }));
     await waitFor(() => expect(closuresQuery().getAll('sort')).toEqual(['updatedAt,asc']));
@@ -193,7 +192,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
 
   it('has no search box: the endpoint has no free-text search', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
 
     expect(screen.queryByRole('searchbox', { name: /^Buscar en/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Aplicar filtros' })).toBeNull();
@@ -202,7 +201,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
   it('keeps the rows on screen while the next page loads', async () => {
     queryAcademicClosures.mockResolvedValue({ ...closurePage(), totalElements: 45, totalPages: 3 });
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
     let release: (value: unknown) => void = () => undefined;
     queryAcademicClosures.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
 
@@ -218,7 +217,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
 
   it('creates a period cut with reason and shows its gestión in the table', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
     fireEvent.click(screen.getAllByRole('button', { name: 'Crear corte' })[0]);
     fireEvent.change(screen.getByLabelText('Gestión *'), {
       target: { value: '2027' },
@@ -250,7 +249,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
 
   it('shows actor, reason and the audited event in closure details', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
     fireEvent.click(
       screen.getByRole('button', {
         name: 'Ver detalle del corte 2026 periodo 2',
@@ -279,7 +278,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
       items: [event], page: 0, size: 20, totalElements: 45, totalPages: 3, sort: [],
     });
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 2' }));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByRole('table', { name: 'Eventos del cierre' });
@@ -302,7 +301,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
     queryAcademicClosures.mockResolvedValue(closurePage([pending, other]));
     getAcademicClosure.mockImplementation(async (id: number) => (id === 13 ? other : pending));
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 2' }));
     let dialog = await screen.findByRole('dialog');
     await within(dialog).findByRole('table', { name: 'Eventos del cierre' });
@@ -322,7 +321,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
   it('offers a retry when the history cannot be read', async () => {
     queryAcademicClosureEvents.mockRejectedValueOnce(new Error('Historial no disponible'));
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 2' }));
     const dialog = await screen.findByRole('dialog');
 
@@ -335,7 +334,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
 
   it('authorizes a pending cut with effective date and reason', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
     fireEvent.click(
       screen.getByRole('button', { name: 'Autorizar cierre 2026 periodo 2' }),
     );
@@ -359,7 +358,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
     const closed = { ...pending, status: 'CERRADO' as const };
     queryAcademicClosures.mockResolvedValue(closurePage([closed]));
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
     fireEvent.click(
       screen.getByRole('button', { name: 'Reabrir corte 2026 periodo 2' }),
     );
@@ -386,7 +385,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
     };
     queryAcademicClosures.mockResolvedValue(closurePage([processed]));
     render(<AdminAcademicClosuresPage />);
-    const row = await screen.findByRole('row', { name: /Periodo 2/ }, { timeout: 5000 });
+    const row = await screen.findByRole('row', { name: /Periodo 2/ });
     expect(within(row).queryByText('Informativo')).toBeNull();
     fireEvent.click(
       within(row).getByRole('button', { name: 'Reabrir corte 2026 periodo 2' }),
@@ -413,7 +412,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
     render(<AdminAcademicClosuresPage />);
 
     expect(
-      await screen.findByText('Aún no hay cortes académicos', {}, { timeout: 5000 }),
+      await screen.findByText('Aún no hay cortes académicos'),
     ).toBeTruthy();
     expect(screen.getByText('Mostrando 0–0 de 0')).toBeTruthy();
   });
@@ -424,9 +423,9 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
       .mockResolvedValueOnce(closurePage());
     render(<AdminAcademicClosuresPage />);
 
-    expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByRole('alert')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findByText('Periodo 2', {}, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByText('Periodo 2')).toBeTruthy();
   });
 
   it('does not show management actions to read-only users or for processed cuts', async () => {
@@ -439,7 +438,7 @@ describe('AdminAcademicClosuresPage', { timeout: 15000 }, () => {
     queryAcademicClosures.mockResolvedValue(closurePage([processed]));
     render(<AdminAcademicClosuresPage />);
 
-    const row = await screen.findByRole('row', { name: /Periodo 2/ }, { timeout: 5000 });
+    const row = await screen.findByRole('row', { name: /Periodo 2/ });
     expect(within(row).getByText('Informativo')).toBeTruthy();
     expect(
       within(row).queryByRole('button', {
@@ -471,11 +470,10 @@ const router = navigation as unknown as {
   currentQuery: () => string;
 };
 
-// The first load of this page can take seconds under CI load: the waits use 5 s, the tests 15 s.
-describe('AdminAcademicClosuresPage free page size', { timeout: 15000 }, () => {
+describe('AdminAcademicClosuresPage free page size', () => {
   it('takes any size typed in the closures table and keeps it in the URL', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
 
     const size = screen.getByLabelText('Filas por página');
     expect(size.tagName).toBe('INPUT');
@@ -489,7 +487,7 @@ describe('AdminAcademicClosuresPage free page size', { timeout: 15000 }, () => {
   it('adjusts ?size=99999 to 500 with the notice and never sends it', async () => {
     router.useRouter().replace('/academic-closures?size=99999');
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
 
     await waitFor(() => expect(screen.getByText('Máximo 500 filas por página')).toBeTruthy());
     expect(closuresQuery().get('size')).toBe('500');
@@ -502,7 +500,7 @@ describe('AdminAcademicClosuresPage free page size', { timeout: 15000 }, () => {
 
   it('takes any size typed in the events table, with its own prefix', async () => {
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle del corte 2026 periodo 2' }));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByRole('table', { name: 'Eventos del cierre' });
@@ -522,7 +520,7 @@ describe('AdminAcademicClosuresPage free page size', { timeout: 15000 }, () => {
     queryAcademicClosures.mockResolvedValue(closurePage([pending, other]));
     getAcademicClosure.mockImplementation(async (id: number) => (id === 13 ? other : pending));
     render(<AdminAcademicClosuresPage />);
-    await screen.findByText('Periodo 2', {}, { timeout: 5000 });
+    await screen.findByText('Periodo 2');
 
     const closuresSize = screen.getByLabelText('Filas por página');
     fireEvent.change(closuresSize, { target: { value: '37' } });
