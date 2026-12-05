@@ -439,6 +439,30 @@ class ForecastApiTests(unittest.TestCase):
             self.assertTrue(run["points"])
             self.assertEqual(run["faculty_id"], 2)
 
+    def test_listing_hides_programs_missing_from_the_catalog_from_scoped_readers(self) -> None:
+        def extract_with_der(dsn, series_code, programs, cadence):
+            series = {"SIS": semester_series(10, slope=4.0), "MED": semester_series(4),
+                      "DER": semester_series(6, slope=3.0)}
+            return {p: s for p, s in series.items() if p in programs}
+
+        run_forecast_job(ForecastParams("SEMESTRAL", (APPLICATIONS,), ("SIS", "MED", "DER"), horizon=2),
+                         dsn="postgresql://fake", store=ForecastStore(), job_id="uncataloged",
+                         requested_by="op", extract=extract_with_der)
+        listing = f"/v1/forecasts?series={APPLICATIONS}&cadence=SEMESTRAL"
+        for url in (listing, listing + "&include_points=true"):
+            for token in ("dean-token", "director2-token"):
+                response = self.client(token).get(url)
+                self.assertEqual(response.status_code, 200, response.text)
+                refs = [run["program_ref"] for run in response.json()["forecasts"]]
+                self.assertNotIn("DER", refs, (token, url))
+            response = self.client("reader-token").get(url)
+            self.assertEqual(response.status_code, 200, response.text)
+            forecasts = response.json()["forecasts"]
+            self.assertEqual([run["program_ref"] for run in forecasts], ["DER", "MED", "SIS"])
+            der = forecasts[0]
+            for field in ("faculty_id", "faculty_name", "faculty_abbreviation"):
+                self.assertNotIn(field, der)
+
     def test_global_listing_survives_an_unavailable_catalog(self) -> None:
         listing = self.seed_forecasts() + "&include_points=true"
         app.state.program_directory = UnavailableProgramDirectory()
