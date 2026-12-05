@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Play, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@dss-monorepo/auth';
@@ -32,7 +32,9 @@ import {
   getProgramCatalog,
   groupByFaculty,
   listProgramForecasts,
+  RANKING_CHART_LIMIT,
   rankingRows,
+  rankingSummary,
   submitForecastJob,
   type ForecastCadence,
   type ForecastJobStatus,
@@ -40,6 +42,7 @@ import {
   type ProgramForecast,
   type RankingRow,
 } from './forecast-data';
+import { ForecastChartData } from './forecast-chart-data';
 import { aggregateNote } from './forecast-format';
 import {
   DEFAULT_CADENCE,
@@ -55,7 +58,7 @@ import { ForecastRankingTable } from './forecast-ranking-table';
 
 const HORIZONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 /** Bars of the comparison chart; the table below lists every row. */
-const TOP_N = 10;
+const TOP_N = RANKING_CHART_LIMIT;
 
 /** "La carrera" for one row, "Las 3 carreras" for several. */
 function topLabel(count: number, faculties: boolean): string {
@@ -117,7 +120,10 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
   const cadence: ForecastCadence = parseCadence(rawCadence) ?? DEFAULT_CADENCE;
 
   const [horizon, setHorizon] = useState<number>(4);
-  const [programs, setPrograms] = useState<ProgramForecast[] | null>(null);
+  // The list with the query (series and cadence) it answers: a response of another query is never shown.
+  const requestKey = `${series}|${cadence}`;
+  const [loaded, setLoaded] = useState<{ key: string; runs: ProgramForecast[] } | null>(null);
+  const programs = loaded?.key === requestKey ? loaded.runs : null;
   // The academic catalog: names and the careers of the caller's scope. ``failed`` falls back to the runs.
   const [catalog, setCatalog] = useState<{ status: 'loading' | 'failed' } | { status: 'ready'; names: Record<string, string> }>({
     status: 'loading',
@@ -141,13 +147,14 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
   // The only list request: one per series or cadence change, with the points of every program.
   useEffect(() => {
     const controller = new AbortController();
-    setPrograms(null);
+    const key = `${series}|${cadence}`;
+    setLoaded(null);
     setListError(null);
     listProgramForecasts(series, cadence, { includePoints: true, signal: controller.signal })
-      .then(setPrograms)
+      .then((runs) => setLoaded({ key, runs }))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setPrograms([]);
+        setLoaded({ key, runs: [] });
         setListError(errorText(error, 'No se pudieron cargar los pronósticos.'));
       });
     return () => controller.abort();
@@ -207,12 +214,18 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
   // Query last pushed: the router can take a moment to update ``searchParams``, and a second change in between
   // must build on the first. It is only trusted while ``searchParams`` is the object it was built from.
   const pending = useRef<{ source: URLSearchParams; params: URLSearchParams } | null>(null);
+  // Query that the last action opening a faculty, a career or going back leads to. The focus follows only that
+  // arrival, never a load, a redirect, a filter change or a URL that changed on its own ("back").
+  const userNavigated = useRef<string | null>(null);
   const go = useCallback(
-    (updates: Record<string, string | null>) => {
+    (updates: Record<string, string | null>): string => {
       const base = pending.current?.source === searchParams ? pending.current.params : searchParams;
       const href = withParams(pathname, base, updates);
-      pending.current = { source: searchParams, params: new URLSearchParams(href.includes('?') ? href.slice(href.indexOf('?') + 1) : '') };
+      const target = new URLSearchParams(href.includes('?') ? href.slice(href.indexOf('?') + 1) : '');
+      pending.current = { source: searchParams, params: target };
+      userNavigated.current = null;
       router.push(href);
+      return target.toString();
     },
     [router, pathname, searchParams],
   );
@@ -285,11 +298,62 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
   const showProgramFilter = scope === 'career' && runs.length > 1;
   const noProjection = view.level === 'programs' && !view.runs.some((run) => run.points?.some((point) => point.kind === 'FORECAST'));
 
+  const navigate = useCallback(
+    (updates: Record<string, string | null>) => {
+      const target = go(updates);
+      userNavigated.current = target === searchParams.toString() ? null : target;
+    },
+    [go, searchParams],
+  );
   const rowHref = useCallback((row: RankingRow) => hrefFor(rowUpdates(row)), [hrefFor]);
-  const openRow = useCallback((row: RankingRow) => go(rowUpdates(row)), [go]);
+  const openRow = useCallback((row: RankingRow) => navigate(rowUpdates(row)), [navigate]);
 
   const levelLabel = view.level === 'faculties' ? 'facultad' : 'carrera';
   const noun = seriesInfo.noun;
+  const rankingChartTitle = `Proyección de ${noun} por ${levelLabel}`;
+  const rankingSummaryId = useId();
+
+  // Title of the level on screen: it takes the focus after the user opens a level, and the live region reads it.
+  const levelTitle =
+    view.level === 'faculties'
+      ? 'Facultades'
+      : view.level === 'programs'
+        ? view.faculty && scope !== 'career'
+          ? `Carreras de ${view.faculty.name}`
+          : 'Mis carreras'
+        : `Detalle de ${view.program ? programName(view.program.program_ref) : ''}`;
+  const levelCount =
+    view.level === 'program'
+      ? (view.program?.points?.length ?? 0)
+      : view.level === 'faculties'
+        ? groups.length
+        : view.runs.length;
+  const levelUnit =
+    view.level === 'program'
+      ? ['periodo', 'periodos']
+      : view.level === 'faculties'
+        ? ['facultad', 'facultades']
+        : ['carrera', 'carreras'];
+  const showLevel = !loading && !listError && runs.length > 0;
+  // The detail is named with the catalog, so it waits for it instead of announcing the code and then the name.
+  const namesPending = view.level === 'program' && catalog.status === 'loading';
+  const announcement =
+    !loading && !listError && !namesPending ? `${levelTitle}: ${levelCount} ${levelCount === 1 ? levelUnit[0] : levelUnit[1]}.` : '';
+
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const query = searchParams.toString();
+  const previousQuery = useRef(query);
+  useEffect(() => {
+    const target = userNavigated.current;
+    if (query !== previousQuery.current) {
+      previousQuery.current = query;
+      // The URL went somewhere the user did not ask for through the panel.
+      if (query !== target) userNavigated.current = null;
+    }
+    if (target === null || query !== target || !showLevel) return;
+    userNavigated.current = null;
+    titleRef.current?.focus();
+  }, [query, showLevel]);
 
   return (
     <PageContainer>
@@ -311,7 +375,7 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
                           onClick={(event) => {
                             if (!isPlainClick(event)) return;
                             event.preventDefault();
-                            go(crumb.updates);
+                            navigate(crumb.updates);
                           }}
                         >
                           {crumb.label}
@@ -410,6 +474,16 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
         </p>
       ) : null}
 
+      <div role="status" aria-live="polite" aria-label="Estado de la vista" className="sr-only">
+        {announcement}
+      </div>
+
+      {showLevel ? (
+        <h2 ref={titleRef} tabIndex={-1} className="font-heading text-lg font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/35">
+          {levelTitle}
+        </h2>
+      ) : null}
+
       {listError ? (
         <StatusBanner title="No se pudieron cargar los pronósticos" description={listError} onRetry={() => setAttempt((n) => n + 1)} />
       ) : null}
@@ -438,6 +512,13 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
               <>
                 <ForecastKpis points={aggregate.points} cadence={cadence} withBand={false} />
                 <p className="text-xs text-muted-foreground">{aggregateNote(aggregate.included, aggregate.total)}</p>
+                <ForecastChartData
+                  kind="series"
+                  title={`la suma de las carreras de ${view.faculty?.name ?? 'tu alcance'}`}
+                  points={aggregate.points}
+                  cadence={cadence}
+                  withBands={false}
+                />
               </>
             ) : null
           ) : null}
@@ -453,15 +534,24 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
             />
           ) : (
             <ChartFrame
-              title={`Proyección de ${noun} por ${levelLabel}`}
+              title={rankingChartTitle}
               description={`${topLabel(Math.min(TOP_N, rows.length), view.level === 'faculties')} con mayor proyección del próximo periodo; la marca es el último valor observado.`}
               empty={rows.every((row) => row.projected === null) ? { title: 'Sin datos para graficar' } : undefined}
             >
               <ForecastRankingChart
                 items={rows.map((row) => ({ label: row.label, projected: row.projected, lastObserved: row.lastObserved }))}
                 limit={TOP_N}
+                ariaLabel={rankingChartTitle}
+                ariaDescribedBy={rankingSummaryId}
               />
+              <p id={rankingSummaryId} className="sr-only">
+                {rankingSummary(rows, levelLabel, TOP_N)}
+              </p>
             </ChartFrame>
+          )}
+
+          {noProjection || rows.every((row) => row.projected === null && row.lastObserved === null) ? null : (
+            <ForecastChartData kind="ranking" title={rankingChartTitle} rows={rows} limit={TOP_N} />
           )}
 
           <ForecastRankingTable

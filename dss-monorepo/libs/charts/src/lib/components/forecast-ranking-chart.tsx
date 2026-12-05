@@ -17,6 +17,7 @@ export interface ForecastRankingChartProps {
   limit?: number;
   height?: number;
   ariaLabel?: string;
+  ariaDescribedBy?: string;
 }
 
 const integer = (value: number) => new Intl.NumberFormat('es-BO', { maximumFractionDigits: 0 }).format(value);
@@ -27,6 +28,7 @@ export function ForecastRankingChart({
   limit = 10,
   height,
   ariaLabel = 'Comparación de la proyección del próximo periodo y del último valor observado',
+  ariaDescribedBy,
 }: ForecastRankingChartProps) {
   // The category axis grows from the bottom, so the first item goes last to appear on top.
   const shown = items.slice(0, Math.max(limit, 0)).reverse();
@@ -85,5 +87,5 @@ export function ForecastRankingChart({
     ],
   });
 
-  return <BaseChart height={chartHeight} ariaLabel={ariaLabel} empty={shown.length === 0} option={option} />;
+  return <BaseChart height={chartHeight} ariaLabel={ariaLabel} ariaDescribedBy={ariaDescribedBy} empty={shown.length === 0} option={option} />;
 }

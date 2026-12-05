@@ -1,6 +1,7 @@
 /** Program forecasts for the academic dashboards (PRED-108), read through the BFF prediction facade. */
-import type { ForecastBandPoint } from '@dss-monorepo/charts';
+import { forecastPeriodLabel, type ForecastBandPoint } from '@dss-monorepo/charts';
 import { randomUuid } from '../random-uuid';
+import { integer } from './forecast-format';
 
 /** Series shown to academic authorities: applications, admitted and enrolled students per program. */
 export type ForecastSeriesCode = 'APPLICATIONS_BY_PROGRAM' | 'ADMITTED_BY_PROGRAM' | 'ENROLLED_BY_PROGRAM';
@@ -415,4 +416,34 @@ export function rankingRows(
     }
     return b.projected - a.projected || a.label.localeCompare(b.label, 'es');
   });
+}
+
+/** Bars the comparison chart draws; its description says how many rows it shows. */
+export const RANKING_CHART_LIMIT = 10;
+
+/** Text twin of the detail chart: last observed value and next projection with its 80 % band. */
+export function seriesSummary(points: readonly ForecastBandPoint[], cadence: ForecastCadence): string {
+  const { lastObserved, nextProjected } = forecastHighlights([...points]);
+  if (!lastObserved && !nextProjected) return 'Sin datos para describir.';
+  const observed = lastObserved
+    ? `Último observado: ${integer(lastObserved.value)} (${forecastPeriodLabel(lastObserved, cadence)}).`
+    : 'Sin periodos observados.';
+  if (!nextProjected) return `${observed} Sin periodos proyectados.`;
+  const band = nextProjected.interval?.['0.8'];
+  const projection = `Proyección ${forecastPeriodLabel(nextProjected, cadence)}: ${integer(nextProjected.value)}`;
+  return `${observed} ${projection}${band ? `, banda 80 %: ${integer(band.lower)} – ${integer(band.upper)}` : ''}.`;
+}
+
+/** Text twin of the comparison chart: how many rows it shows and which one is first. */
+export function rankingSummary(
+  rows: readonly RankingRow[],
+  levelLabel: 'facultad' | 'carrera',
+  limit: number = RANKING_CHART_LIMIT,
+): string {
+  const shown = Math.min(rows.length, Math.max(limit, 0));
+  const first = rows[0];
+  if (shown === 0 || !first) return 'Sin filas para describir.';
+  const noun = shown === 1 ? levelLabel : levelLabel === 'facultad' ? 'facultades' : 'carreras';
+  const projection = first.projected === null ? 'sin proyección' : `con proyección ${integer(first.projected)}`;
+  return `Muestra ${shown} ${noun}; la primera es ${first.label}, ${projection}.`;
 }

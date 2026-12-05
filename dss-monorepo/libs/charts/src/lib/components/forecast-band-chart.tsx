@@ -14,6 +14,9 @@ export interface ForecastBandPoint {
   interval: Record<string, { lower: number; upper: number }> | null;
 }
 
+const HISTORY_NAME = 'Histórico (línea continua)';
+const PROJECTION_NAME = 'Proyección (línea discontinua)';
+
 const integer = (value: number) => new Intl.NumberFormat('es-BO', { maximumFractionDigits: 0 }).format(value);
 
 /** "2026" for annual series, "2026-1" for semester series. */
@@ -25,10 +28,18 @@ export interface ForecastBandChartProps {
   points: ForecastBandPoint[];
   cadence?: string | null;
   height?: number;
+  ariaLabel?: string;
+  ariaDescribedBy?: string;
 }
 
 /** History and projection of a program series, with the 80 % and 95 % prediction bands. */
-export function ForecastBandChart({ points, cadence, height = 340 }: ForecastBandChartProps) {
+export function ForecastBandChart({
+  points,
+  cadence,
+  height = 340,
+  ariaLabel = 'Serie histórica y proyección con bandas de predicción del 80 % y 95 %',
+  ariaDescribedBy,
+}: ForecastBandChartProps) {
   const categories = points.map((point) => forecastPeriodLabel(point, cadence));
   const lastHistory = points.map((point) => point.kind).lastIndexOf('HISTORY');
   const history = points.map((point) => (point.kind === 'HISTORY' ? point.value : null));
@@ -60,6 +71,16 @@ export function ForecastBandChart({ points, cadence, height = 340 }: ForecastBan
         tooltip: { show: false },
       },
     ];
+    // Thin lines on the band edges, so the range does not depend on the fill alone. They share the name of their
+    // band, so the legend hides both together.
+    const edge = (name: string, data: Array<number | null>, opacity: number) => ({
+      name,
+      type: 'line' as const,
+      data,
+      symbol: 'none',
+      lineStyle: { width: 1, opacity, color: accent },
+      tooltip: { show: false },
+    });
     return {
       backgroundColor: 'transparent',
       color: theme.chartColors,
@@ -67,7 +88,7 @@ export function ForecastBandChart({ points, cadence, height = 340 }: ForecastBan
       grid: { left: 8, right: 16, top: 44, bottom: 8, containLabel: true },
       legend: {
         top: 0,
-        data: ['Histórico', 'Proyección', 'Banda 95 %', 'Banda 80 %'],
+        data: [HISTORY_NAME, PROJECTION_NAME, 'Banda 95 %', 'Banda 80 %'],
         textStyle: { color: theme.mutedForeground },
       },
       tooltip: {
@@ -104,15 +125,20 @@ export function ForecastBandChart({ points, cadence, height = 340 }: ForecastBan
       series: [
         ...stackedBand('Banda 95 %', 'band95', lower95, width(upper95, lower95), 0.14),
         ...stackedBand('Banda 80 %', 'band80', lower80, width(upper80, lower80), 0.24),
-        { name: 'Histórico', type: 'line' as const, data: history, symbolSize: 6, lineStyle: { width: 2, color: theme.chartColors[0] }, itemStyle: { color: theme.chartColors[0] } },
-        { name: 'Proyección', type: 'line' as const, data: projection, symbolSize: 6, lineStyle: { width: 2, type: 'dashed' as const, color: accent }, itemStyle: { color: accent } },
+        edge('Banda 95 %', upper95, 0.45),
+        edge('Banda 95 %', lower95, 0.45),
+        edge('Banda 80 %', upper80, 0.8),
+        edge('Banda 80 %', lower80, 0.8),
+        { name: HISTORY_NAME, type: 'line' as const, data: history, symbolSize: 6, lineStyle: { width: 2, color: theme.chartColors[0] }, itemStyle: { color: theme.chartColors[0] } },
+        { name: PROJECTION_NAME, type: 'line' as const, data: projection, symbolSize: 6, lineStyle: { width: 2, type: 'dashed' as const, color: accent }, itemStyle: { color: accent } },
       ],
     };
   };
   return (
     <BaseChart
       height={height}
-      ariaLabel="Serie histórica y proyección con bandas de predicción del 80 % y 95 %"
+      ariaLabel={ariaLabel}
+      ariaDescribedBy={ariaDescribedBy}
       empty={points.length === 0}
       option={option}
     />

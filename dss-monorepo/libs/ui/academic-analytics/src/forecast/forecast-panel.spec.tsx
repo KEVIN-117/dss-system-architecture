@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ForecastPanel } from './forecast-panel';
 
@@ -37,9 +37,13 @@ vi.mock('next/navigation', async () => {
 });
 
 vi.mock('@dss-monorepo/charts', () => ({
-  ForecastBandChart: ({ points }: { points: unknown[] }) => <div data-testid="forecast-chart">{points.length} puntos</div>,
-  ForecastRankingChart: ({ items, limit }: { items: unknown[]; limit?: number }) => (
-    <div data-testid="forecast-ranking-chart" data-limit={limit}>{items.length} filas</div>
+  ForecastBandChart: ({ points, ariaLabel, ariaDescribedBy }: { points: unknown[]; ariaLabel?: string; ariaDescribedBy?: string }) => (
+    <div data-testid="forecast-chart" role="img" aria-label={ariaLabel} aria-describedby={ariaDescribedBy}>{points.length} puntos</div>
+  ),
+  ForecastRankingChart: ({ items, limit, ariaLabel, ariaDescribedBy }: { items: unknown[]; limit?: number; ariaLabel?: string; ariaDescribedBy?: string }) => (
+    <div data-testid="forecast-ranking-chart" data-limit={limit} role="img" aria-label={ariaLabel} aria-describedby={ariaDescribedBy}>
+      {items.length} filas
+    </div>
   ),
   forecastPeriodLabel: (point: { year: number; period: number }, cadence?: string | null) =>
     cadence === 'ANUAL' ? String(point.year) : `${point.year}-${point.period}`,
@@ -123,6 +127,44 @@ function stubBff({ listing = RECTOR_LISTING, status = 200, catalog = Object.keys
   return fetchMock;
 }
 
+/** Holds the responses of one BFF path until the test releases them, in the order they were requested. */
+function gate(path: string) {
+  const original = globalThis.fetch;
+  const release: Array<() => void> = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((input, init) => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith(path)) return original(input, init);
+      return new Promise<Response>((resolve) => {
+        release.push(() => void original(input, init).then(resolve));
+      });
+    }),
+  );
+  return { calls: () => release.length, release: (index: number) => release[index]() };
+}
+
+/** Elements that received the focus, in order. */
+function recordFocus(): Element[] {
+  const focused: Element[] = [];
+  const onFocus = (event: FocusEvent) => {
+    if (event.target instanceof Element) focused.push(event.target);
+  };
+  document.addEventListener('focusin', onFocus);
+  onTestFinished(() => document.removeEventListener('focusin', onFocus));
+  return focused;
+}
+
+/** Texts the live region announced, in order, ignoring the empty ones. */
+function recordAnnouncements(): string[] {
+  const heard: string[] = [];
+  new MutationObserver(() => {
+    const text = announcement().textContent ?? '';
+    if (text) heard.push(text);
+  }).observe(announcement(), { subtree: true, childList: true, characterData: true });
+  return heard;
+}
+
 function forecastCalls(fetchMock: ReturnType<typeof stubBff>) {
   return fetchMock.mock.calls.map(([input]) => new URL(String(input))).filter((url) => url.pathname.endsWith('/v1/forecasts'));
 }
@@ -134,6 +176,8 @@ function UrlProbe() {
 const query = () => screen.getByTestId('url').textContent ?? '';
 const table = () => screen.getByRole('table');
 const tableLinks = () => within(table()).getAllByRole('link').map((link) => link.textContent);
+const announcement = () => screen.getByRole('status', { name: 'Estado de la vista' });
+const dataToggles = () => screen.getAllByRole('button', { name: /Ver datos en tabla/ });
 const rowOf = (name: string) => within(table()).getByRole('link', { name }).closest('tr') as HTMLElement;
 
 function open(scope: 'global' | 'faculty' | 'career', url = '/pronosticos') {
@@ -501,6 +545,272 @@ describe('ForecastPanel', () => {
     expect(forecastCalls(fetchMock)[0].searchParams.get('series')).toBe('APPLICATIONS_BY_PROGRAM');
   });
 
+  it('shows the chart data as a table with a caption', async () => {
+    stubBff();
+    open('global', '/pronosticos?programa=SIS');
+    await screen.findByTestId('forecast-chart');
+
+    expect(screen.queryByRole('table')).toBeNull();
+    const toggle = dataToggles()[0];
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+
+    const data = await screen.findByRole('table', { name: /Datos de Postulaciones de Ingeniería de Sistemas \(SIS\)/ });
+    expect(dataToggles()[0].getAttribute('aria-expanded')).toBe('true');
+    expect(within(data).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      'Periodo', 'Tipo', 'Valor', 'Banda 80 %', 'Banda 95 %',
+    ]);
+    const body = within(data).getAllByRole('row').slice(1);
+    expect(body.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
+      ['Histórico', '100', '', ''],
+      ['Histórico', '110', '', ''],
+      ['Proyección', '120', '115 – 125', '—'],
+      ['Proyección', '130', '122 – 138', '—'],
+    ]);
+    expect(within(body[0]).getByRole('rowheader').textContent).toBe('2024-1');
+  });
+
+  it('shows the faculty aggregate and the comparison as tables without inventing bands', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1]] });
+    open('faculty');
+    await screen.findByRole('table', { name: /Pronóstico de postulaciones por carrera/ });
+
+    const toggles = dataToggles();
+    expect(toggles).toHaveLength(2);
+    fireEvent.click(toggles[0]);
+    const aggregate = await screen.findByRole('table', { name: /Datos de la suma de las carreras/ });
+    expect(within(aggregate).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Periodo', 'Tipo', 'Valor']);
+    expect(within(aggregate).getAllByRole('row')).toHaveLength(5);
+
+    fireEvent.click(dataToggles()[1]);
+    const ranking = await screen.findByRole('table', { name: /Datos de la comparación/ });
+    expect(within(ranking).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      'Posición', 'Nombre', 'Proyección', 'Último observado',
+    ]);
+    const first = within(ranking).getAllByRole('row')[1];
+    expect(within(first).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['1', '120', '110']);
+    expect(within(ranking).getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual([
+      'Ingeniería de Sistemas (SIS)',
+      'Ingeniería Industrial (IND)',
+    ]);
+  });
+
+  it('shows the comparison data when the rows only have an observed value', async () => {
+    const onlyHistory = pointsFrom(100).filter((point) => point.kind === 'HISTORY');
+    stubBff({ listing: [run('SIS', FT, { points: onlyHistory }), run('ADM', FCE, { points: onlyHistory })] });
+    open('global');
+    await screen.findByRole('table', { name: /Pronóstico de postulaciones por facultad/ });
+
+    fireEvent.click(dataToggles()[0]);
+    const ranking = await screen.findByRole('table', { name: /Datos de la comparación/ });
+    expect(within(ranking).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
+      ['1', '—', '110'],
+      ['2', '—', '110'],
+    ]);
+  });
+
+  it('describes the detail chart with its summary', async () => {
+    stubBff();
+    open('global', '/pronosticos?programa=SIS');
+
+    const chart = await screen.findByRole('img', {
+      name: 'Postulaciones de Ingeniería de Sistemas (SIS)',
+      description: 'Último observado: 110 (2024-2). Proyección 2025-1: 120, banda 80 %: 115 – 125.',
+    });
+    expect(chart.getAttribute('data-testid')).toBe('forecast-chart');
+  });
+
+  it('describes the comparison chart with the rows it shows', async () => {
+    stubBff();
+    open('global');
+
+    expect(
+      await screen.findByRole('img', {
+        name: 'Proyección de postulaciones por facultad',
+        description: 'Muestra 3 facultades; la primera es Facultad de Ciencias Económicas, con proyección 320.',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('moves the focus to the level title after keyboard navigation', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+    const faculties = screen.getByRole('heading', { level: 2, name: 'Facultades' });
+    expect(faculties.getAttribute('tabindex')).toBe('-1');
+    // Nothing moves on the initial load.
+    expect(document.activeElement).not.toBe(faculties);
+
+    fireEvent.click(within(table()).getByRole('link', { name: 'Facultad de Tecnología' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Carreras de Facultad de Tecnología' })));
+
+    fireEvent.click(within(table()).getByRole('link', { name: 'Ingeniería de Sistemas (SIS)' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Detalle de Ingeniería de Sistemas (SIS)' })));
+
+    fireEvent.click(screen.getByRole('link', { name: 'Institución' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Facultades' })));
+  });
+
+  it('does not take the focus when the URL is normalized', async () => {
+    stubBff();
+    open('global', '/pronosticos?facultad=99');
+    await screen.findByRole('table');
+    await waitFor(() => expect(query()).not.toContain('99'));
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('announces the level and the number of rows', async () => {
+    stubBff();
+    open('global');
+
+    expect(announcement().textContent).toBe('');
+    expect(announcement().getAttribute('aria-live')).toBe('polite');
+    await waitFor(() => expect(announcement().textContent).toBe('Facultades: 3 facultades.'));
+
+    fireEvent.click(within(table()).getByRole('link', { name: 'Facultad de Tecnología' }));
+    await waitFor(() => expect(announcement().textContent).toBe('Carreras de Facultad de Tecnología: 2 carreras.'));
+
+    fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    await waitFor(() => expect(announcement().textContent).toBe(''));
+    await waitFor(() => expect(announcement().textContent).toBe('Carreras de Facultad de Tecnología: 2 carreras.'));
+  });
+
+  it('announces nothing from the previous query while the list reloads', async () => {
+    stubBff();
+    const list = gate('/v1/forecasts');
+    open('global', '/pronosticos?facultad=1');
+    await waitFor(() => expect(list.calls()).toBe(1));
+    act(() => list.release(0));
+    await waitFor(() => expect(announcement().textContent).toBe('Carreras de Facultad de Tecnología: 2 carreras.'));
+
+    fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    await waitFor(() => expect(list.calls()).toBe(2));
+    expect(announcement().textContent).toBe('');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText('Cargando pronósticos…')).toBeTruthy();
+
+    act(() => list.release(1));
+    await waitFor(() => expect(announcement().textContent).toBe('Carreras de Facultad de Tecnología: 2 carreras.'));
+  });
+
+  it('ignores a response of the previous query that arrives after the change', async () => {
+    stubBff();
+    const list = gate('/v1/forecasts');
+    open('global');
+    await waitFor(() => expect(list.calls()).toBe(1));
+
+    fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    await waitFor(() => expect(list.calls()).toBe(2));
+    act(() => list.release(0));
+    await act(() => Promise.resolve());
+
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(announcement().textContent).toBe('');
+  });
+
+  it('does not keep the detail of the previous query while the list reloads', async () => {
+    stubBff();
+    const list = gate('/v1/forecasts');
+    open('global', '/pronosticos?programa=SIS');
+    await waitFor(() => expect(list.calls()).toBe(1));
+    act(() => list.release(0));
+    await screen.findByTestId('forecast-chart');
+
+    fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    await waitFor(() => expect(list.calls()).toBe(2));
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Ver datos en tabla/ })).toBeNull();
+    expect(announcement().textContent).toBe('');
+  });
+
+  it('announces a program detail once, even when the catalog arrives after the list', async () => {
+    stubBff();
+    const catalog = gate('/v1/academic-options');
+    open('global', '/pronosticos?programa=SIS');
+    const heard = recordAnnouncements();
+    await screen.findByTestId('forecast-chart');
+    await act(() => Promise.resolve());
+    act(() => catalog.release(0));
+    await screen.findByRole('heading', { level: 2, name: 'Detalle de Ingeniería de Sistemas (SIS)' });
+    await act(() => Promise.resolve());
+
+    expect(heard).toEqual(['Detalle de Ingeniería de Sistemas (SIS): 4 periodos.']);
+  });
+
+  it('does not move the focus to a title after a filter changed while loading', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+
+    const focused = recordFocus();
+    nav.hold = true;
+    try {
+      fireEvent.click(within(table()).getByRole('link', { name: 'Facultad de Tecnología' }));
+    } finally {
+      nav.hold = false;
+    }
+    const list = gate('/v1/forecasts');
+    fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+    const target = nav.push.mock.calls[nav.push.mock.calls.length - 1][0];
+    expect(target).toContain('facultad=1');
+    act(() => useRouter().replace(target));
+    await waitFor(() => expect(list.calls()).toBe(1));
+    act(() => list.release(0));
+    await screen.findByRole('heading', { level: 2, name: 'Carreras de Facultad de Tecnología' });
+
+    expect(focused).toEqual([]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('does not move the focus when the URL changes by itself after a navigation', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+
+    const focused = recordFocus();
+    nav.hold = true;
+    try {
+      fireEvent.click(within(table()).getByRole('link', { name: 'Facultad de Tecnología' }));
+    } finally {
+      nav.hold = false;
+    }
+    // "Back" or a link from outside: the URL changes without going through the panel.
+    act(() => useRouter().replace('/pronosticos?facultad=3'));
+    await screen.findByRole('heading', { level: 2, name: 'Carreras de Facultad de Salud' });
+
+    expect(focused).toEqual([]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('announces the level with zero rows when the load ends empty', async () => {
+    stubBff({ listing: [] });
+    open('global');
+
+    await waitFor(() => expect(announcement().textContent).toBe('Facultades: 0 facultades.'));
+    expect(await screen.findByText('No hay pronósticos de postulaciones para tu alcance')).toBeTruthy();
+  });
+
+  it('keeps the focus on the select after changing the faculty', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+
+    const select = screen.getByLabelText('Facultad');
+    select.focus();
+    fireEvent.change(select, { target: { value: '3' } });
+
+    await waitFor(() => expect(announcement().textContent).toBe('Carreras de Facultad de Salud: 1 carrera.'));
+    expect(document.activeElement).toBe(select);
+  });
+
+  it('announces a single row in the singular', async () => {
+    stubBff();
+    open('global', '/pronosticos?facultad=3');
+
+    await waitFor(() => expect(announcement().textContent).toBe('Carreras de Facultad de Salud: 1 carrera.'));
+  });
+
   it('reports a program outside the academic scope', async () => {
     stubBff({ status: 403 });
     open('faculty');
@@ -508,6 +818,9 @@ describe('ForecastPanel', () => {
     expect(await screen.findByText(/fuera de tu alcance académico/)).toBeTruthy();
     expect(screen.getByText('Solo ves los programas de tu facultad.')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Ver datos en tabla/ })).toBeNull();
+    expect(announcement().textContent).toBe('');
   });
 
   it('shows the load error without data when there is no session', async () => {
@@ -516,6 +829,9 @@ describe('ForecastPanel', () => {
 
     expect(await screen.findByText('No se pudieron cargar los pronósticos.')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Ver datos en tabla/ })).toBeNull();
+    expect(announcement().textContent).toBe('');
   });
 
   it('keeps the generation controls only for who can publish or train', async () => {
