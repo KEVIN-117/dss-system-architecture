@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.9.0...olap-workspace-v1.10.0) (2026-12-05)
+
+
+### Features
+
+* **academic-analytics:** mostrar el pronóstico por facultad y carrera según el rol (PRED-111) ([#695](https://github.com/KEVIN-117/dss-system-architecture/issues/695)) ([f1dcd03](https://github.com/KEVIN-117/dss-system-architecture/commit/f1dcd037a2e7447dcc8d425b2d54ae9bb37a7079))
+
 ## [1.9.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.8.0...olap-workspace-v1.9.0) (2026-12-04)
 
 
