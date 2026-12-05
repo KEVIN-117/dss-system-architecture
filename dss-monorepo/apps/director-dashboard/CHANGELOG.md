@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.14.0...director-dashboard-v1.15.0) (2026-12-05)
+
+
+### Features
+
+* **academic-analytics:** mostrar la lista de riesgo a decano y director (EXP-006) ([#677](https://github.com/KEVIN-117/dss-system-architecture/issues/677)) ([9b5c2f8](https://github.com/KEVIN-117/dss-system-architecture/commit/9b5c2f8b5d295d945c320a4f1d306927fd262716))
+
 ## [1.14.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.13.0...director-dashboard-v1.14.0) (2026-12-04)
 
 
