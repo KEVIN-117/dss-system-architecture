@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.20.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.19.0...rector-dashboard-v1.20.0) (2026-12-05)
+
+
+### Features
+
+* **design-system:** tamaño de página libre con atajos y memoria en portales de autoridad y ML Studio (TBL-109) ([49d6586](https://github.com/KEVIN-117/dss-system-architecture/commit/49d65867f85f3e4a0fc03beb74ce966d340cb152))
+
+
+### Bug Fixes
+
+* **bff:** rechazar limit y offset fuera de rango en predictionPublication en lugar de recortarlos (TBL-109) ([49d6586](https://github.com/KEVIN-117/dss-system-architecture/commit/49d65867f85f3e4a0fc03beb74ce966d340cb152))
+
 ## [1.19.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.18.0...rector-dashboard-v1.19.0) (2026-12-05)
 
 
