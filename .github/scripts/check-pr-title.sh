@@ -11,5 +11,10 @@ if [[ "$title" =~ $pattern ]]; then
   exit 0
 fi
 
-echo "::error title=PR title::Título inválido: '${title}'. Formato esperado: <tipo>(<alcance>)!: <descripción>, con tipo en feat|fix|perf|revert|docs|style|chore|refactor|test|build|ci|deps, alcance opcional y no vacío. Ejemplo: feat(design-system): tamaño de página libre (TBL-109)"
+# GitHub interprets %, CR and LF inside workflow command messages: escape them so the title shows as written.
+shown="${title//%/%25}"
+shown="${shown//$''/%0D}"
+shown="${shown//$'
+'/%0A}"
+echo "::error title=PR title::Título inválido: '${shown}'. Formato esperado: <tipo>(<alcance>)!: <descripción>, con tipo en feat|fix|perf|revert|docs|style|chore|refactor|test|build|ci|deps, alcance opcional y no vacío. Ejemplo: feat(design-system): tamaño de página libre (TBL-109)"
 exit 1

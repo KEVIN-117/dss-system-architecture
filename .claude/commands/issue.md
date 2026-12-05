@@ -25,9 +25,10 @@ Usa gh para todo lo de GitHub (issues, ramas vinculadas, PR, CI, review) y git s
         Tech-debt → `refactor` (o `chore`/`ci`/`build`/`test` si el cambio es de herramientas,
         CI, build o solo tests); Spike → `docs`.
       - `<alcance>`: el componente principal tocado, preferentemente el `component` de
-        `.github/release-please-config.json` o el proyecto de Nx.
+        `.github/release-please-config.json` o el proyecto de Nx. Uno solo y en minúsculas
+        (el check rechaza `Admin-portal` o `bff, keycloak`).
       - Nota: el título del PR es el commit de `main` (squash) y release-please solo libera
-        con `feat`/`fix`/`perf` (o breaking change).
+        con `feat`/`fix`/`perf`/`revert`/`deps` (o breaking change).
    3. Usa project-explorer para seguir la CI (`gh pr checks`, `gh run watch`).
 6. Usa code-reviewer sobre el PR (`gh pr diff`). Si pide cambios, vuelve a 3 solo con esos
    hallazgos (máx. 2 vueltas; si no se resuelve, detente y repórtame).
