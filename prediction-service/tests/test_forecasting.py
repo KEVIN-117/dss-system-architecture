@@ -142,7 +142,7 @@ class SeriesBuildingTests(unittest.TestCase):
 
 
 def seed_tied_runs(store: ForecastStore) -> None:
-    """SIS has two runs with the same created_at (run-a < run-b, distinct points); MED has one."""
+    """SIS and ENF tie on created_at, saved in opposite orders so only the run_id decides; MED has one run."""
     created_at = "2026-01-01T00:00:00"
 
     def run(run_id: str, program: str) -> dict[str, Any]:
@@ -155,6 +155,8 @@ def seed_tied_runs(store: ForecastStore) -> None:
 
     store.save_run(run("run-b", "SIS"), [point(20.0)])
     store.save_run(run("run-a", "SIS"), [point(10.0)])
+    store.save_run(run("run-c", "ENF"), [point(40.0)])
+    store.save_run(run("run-d", "ENF"), [point(50.0)])
     store.save_run(run("run-med", "MED"), [point(30.0)])
 
 
@@ -230,7 +232,8 @@ class ForecastJobTests(unittest.TestCase):
     def test_list_latest_breaks_created_at_ties_like_latest(self) -> None:
         seed_tied_runs(self.store)
         runs = self.store.list_latest(APPLICATIONS, "SEMESTRAL")
-        self.assertEqual([(r["program_ref"], r["run_id"]) for r in runs], [("MED", "run-med"), ("SIS", "run-b")])
+        self.assertEqual([(r["program_ref"], r["run_id"]) for r in runs],
+                         [("ENF", "run-d"), ("MED", "run-med"), ("SIS", "run-b")])
         latest = self.store.latest(APPLICATIONS, "SIS", "SEMESTRAL")
         assert latest is not None
         self.assertEqual(latest["run_id"], "run-b")
@@ -240,8 +243,9 @@ class ForecastJobTests(unittest.TestCase):
         seed_tied_runs(self.store)
         runs = self.store.list_latest(APPLICATIONS, "SEMESTRAL", include_points=True)
         by_program = {r["program_ref"]: r for r in runs}
-        self.assertEqual(len(runs), 2)
+        self.assertEqual(len(runs), 3)
         self.assertEqual([p["value"] for p in by_program["SIS"]["points"]], [20.0])
+        self.assertEqual([p["value"] for p in by_program["ENF"]["points"]], [50.0])
         self.assertEqual([p["value"] for p in by_program["MED"]["points"]], [30.0])
 
     def test_list_latest_with_points_reads_all_points_in_one_query(self) -> None:
@@ -492,8 +496,9 @@ class ForecastApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         forecasts = response.json()["forecasts"]
         self.assertEqual([(r["program_ref"], r["run_id"]) for r in forecasts],
-                         [("MED", "run-med"), ("SIS", "run-b")])
-        detail = self.client("reader-token").get(f"/v1/forecasts?series={APPLICATIONS}&program_ref=SIS")
+                         [("ENF", "run-d"), ("MED", "run-med"), ("SIS", "run-b")])
+        detail = self.client("reader-token").get(
+            f"/v1/forecasts?series={APPLICATIONS}&program_ref=SIS&cadence=SEMESTRAL")
         self.assertEqual(detail.json()["run_id"], "run-b")
 
     def test_listing_with_points_is_scoped_and_names_the_faculty(self) -> None:
