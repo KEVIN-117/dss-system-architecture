@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/KEVIN-117/dss-system-architecture/compare/landing-v1.4.0...landing-v1.5.0) (2026-12-06)
+
+
+### Features
+
+* **design-system:** permitir elegir el nivel de título en ChartFrame y Accordion (UI-106) ([#714](https://github.com/KEVIN-117/dss-system-architecture/issues/714)) ([7876aab](https://github.com/KEVIN-117/dss-system-architecture/commit/7876aabe8ae49dbe9a21f80f69c11a6506985765))
+
 ## [1.4.0](https://github.com/KEVIN-117/dss-system-architecture/compare/landing-v1.3.0...landing-v1.4.0) (2026-11-30)
 
 
