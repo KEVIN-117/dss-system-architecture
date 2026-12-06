@@ -77,6 +77,7 @@ export function ForecastProgramDetail({ run, title, cadence }: ForecastProgramDe
 
       <ChartFrame
         title={title}
+        headingLevel={3}
         description="Línea continua: histórico. Línea discontinua: proyección. Las bandas muestran el rango probable."
         empty={points.length === 0 ? { title: 'Sin datos para graficar' } : undefined}
       >
@@ -86,7 +87,7 @@ export function ForecastProgramDetail({ run, title, cadence }: ForecastProgramDe
         </p>
       </ChartFrame>
 
-      {points.length > 0 ? <ForecastChartData kind="series" title={title} points={points} cadence={cadence} withBands /> : null}
+      {points.length > 0 ? <ForecastChartData kind="series" title={title} points={points} cadence={cadence} withBands headingLevel={4} /> : null}
 
       <section aria-label="Evaluación retrospectiva" className="rounded-xl border border-border bg-card/50 p-4 text-sm">
         {evaluated ? (

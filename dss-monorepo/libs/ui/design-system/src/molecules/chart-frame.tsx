@@ -8,9 +8,13 @@ import {
   StatusBanner,
 } from './feedback';
 
+export type HeadingLevel = 2 | 3 | 4 | 5 | 6;
+
 export interface ChartFrameProps
   extends Omit<React.HTMLAttributes<HTMLElement>, 'title'> {
   title: React.ReactNode;
+  /** Level of the title heading; keeps the page outline coherent. */
+  headingLevel?: HeadingLevel;
   description?: React.ReactNode;
   /** Controls in the card header (toggles, selects). */
   actions?: React.ReactNode;
@@ -32,6 +36,7 @@ export interface ChartFrameProps
  */
 export function ChartFrame({
   title,
+  headingLevel = 2,
   description,
   actions,
   height = 280,
@@ -44,6 +49,7 @@ export function ChartFrame({
   ...props
 }: ChartFrameProps) {
   const headingId = React.useId();
+  const Heading: `h${HeadingLevel}` = `h${headingLevel}`;
   return (
     <Card
       data-reveal
@@ -56,9 +62,9 @@ export function ChartFrame({
       <RefreshIndicator active={refreshing} />
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <h2 id={headingId} className="font-heading text-base font-semibold tracking-tight">
+          <Heading id={headingId} className="font-heading text-base font-semibold tracking-tight">
             {title}
-          </h2>
+          </Heading>
           {description ? (
             <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
           ) : null}

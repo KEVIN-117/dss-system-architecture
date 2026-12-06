@@ -811,6 +811,43 @@ describe('ForecastPanel', () => {
     await waitFor(() => expect(announcement().textContent).toBe('Carreras de Facultad de Salud: 1 carrera.'));
   });
 
+  it('keeps a single h2 in the career detail', async () => {
+    stubBff();
+    open('global', '/pronosticos?programa=SIS');
+
+    await screen.findByTestId('forecast-chart');
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
+    const chartTitle = screen.getByRole('heading', { level: 3 });
+    expect(screen.getByTestId('forecast-chart').closest('[data-slot="chart-frame"]')?.contains(chartTitle)).toBe(true);
+    const dataTitle = screen.getByRole('heading', { level: 4 });
+    expect(within(dataTitle).getByRole('button', { name: /Ver datos en tabla/ })).toBeTruthy();
+  });
+
+  it('nests the comparison and the aggregate under the level title', async () => {
+    stubBff();
+    open('global');
+    await screen.findByRole('table');
+
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+    const rectorChart = screen.getByRole('heading', { level: 3 });
+    expect(screen.getByTestId('forecast-ranking-chart').closest('[data-slot="chart-frame"]')?.contains(rectorChart)).toBe(true);
+    expect(within(screen.getByRole('heading', { level: 4 })).getByRole('button', { name: /Ver datos en tabla/ })).toBeTruthy();
+    cleanup();
+
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1]] });
+    open('faculty');
+    await screen.findByRole('table', { name: /Pronóstico de postulaciones por carrera/ });
+
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+    const dean3 = screen.getAllByRole('heading', { level: 3 });
+    expect(dean3).toHaveLength(2);
+    expect(within(dean3[0]).getByRole('button', { name: /Ver datos en tabla/ })).toBeTruthy();
+    expect(within(dean3[1]).queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1);
+    expect(within(screen.getByRole('heading', { level: 4 })).getByRole('button', { name: /Ver datos en tabla/ })).toBeTruthy();
+  });
+
   it('reports a program outside the academic scope', async () => {
     stubBff({ status: 403 });
     open('faculty');
@@ -820,6 +857,8 @@ describe('ForecastPanel', () => {
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('img')).toBeNull();
     expect(screen.queryByRole('button', { name: /Ver datos en tabla/ })).toBeNull();
+    expect(screen.queryAllByRole('heading', { level: 3 })).toHaveLength(0);
+    expect(screen.queryAllByRole('heading', { level: 4 })).toHaveLength(0);
     expect(announcement().textContent).toBe('');
   });
 

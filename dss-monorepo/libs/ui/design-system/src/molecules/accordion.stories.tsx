@@ -5,6 +5,7 @@ import {
   AccordionTrigger,
   AccordionContent,
 } from './accordion';
+import { expect } from 'storybook/test';
 import { Badge } from '../atoms/badge';
 import {
   Terminal,
@@ -64,6 +65,28 @@ export const Default: Story = {
       </AccordionItem>
     </Accordion>
   ),
+};
+
+export const HeadingLevels: Story = {
+  render: () => (
+    <Accordion type="single" collapsible className="w-full max-w-lg">
+      <AccordionItem value="data">
+        <AccordionTrigger headingLevel={4}>Ver datos en tabla</AccordionTrigger>
+        <AccordionContent>
+          El encabezado que envuelve el botón es un h4, para quedar debajo de un
+          título h3 sin saltar niveles.
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const trigger = canvas.getByRole('button', { name: 'Ver datos en tabla' });
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.tab();
+    await expect(trigger).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  },
 };
 
 export const CyberpunkTerminal: Story = {

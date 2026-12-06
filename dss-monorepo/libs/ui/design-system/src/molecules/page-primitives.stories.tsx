@@ -233,12 +233,14 @@ export const ChartFrameStates: Story = {
       <ChartFrame title="Postulaciones" height={200} refreshing>
         <ChartSkeleton height={200} />
       </ChartFrame>
+      <ChartFrame title="Matrícula por sede" headingLevel={3} height={200} loading />
     </div>
   ),
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('heading', { name: 'Evolución por gestión' })).toBeInTheDocument();
     await expect(canvas.getByRole('alert')).toHaveTextContent('No se pudo cargar el gráfico');
     await expect(canvas.getByText('Actualizando datos…')).toBeInTheDocument();
+    await expect(canvas.getByRole('heading', { level: 3, name: 'Matrícula por sede' })).toBeInTheDocument();
   },
 };
 
