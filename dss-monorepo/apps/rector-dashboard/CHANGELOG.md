@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.2](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.23.1...rector-dashboard-v1.23.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **academic-analytics:** ajustar casos límite de la vista de pronósticos por rol (PRED-114) ([#727](https://github.com/KEVIN-117/dss-system-architecture/issues/727)) ([091236e](https://github.com/KEVIN-117/dss-system-architecture/commit/091236e55292f1253917f84a9b154b03cee6ca50))
+
 ## [1.23.1](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.23.0...rector-dashboard-v1.23.1) (2026-12-06)
 
 
