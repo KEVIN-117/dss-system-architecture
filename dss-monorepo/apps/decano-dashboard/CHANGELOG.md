@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.2](https://github.com/KEVIN-117/dss-system-architecture/compare/decano-dashboard-v1.15.1...decano-dashboard-v1.15.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **academic-analytics:** ajustar casos límite de la vista de pronósticos por rol (PRED-114) ([#727](https://github.com/KEVIN-117/dss-system-architecture/issues/727)) ([091236e](https://github.com/KEVIN-117/dss-system-architecture/commit/091236e55292f1253917f84a9b154b03cee6ca50))
+
 ## [1.15.1](https://github.com/KEVIN-117/dss-system-architecture/compare/decano-dashboard-v1.15.0...decano-dashboard-v1.15.1) (2026-12-06)
 
 
