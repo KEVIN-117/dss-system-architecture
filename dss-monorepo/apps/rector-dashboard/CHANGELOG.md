@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.1](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.23.0...rector-dashboard-v1.23.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **academic-analytics:** acotar el tiempo de espera de las consultas del pronóstico (PRED-113) ([#722](https://github.com/KEVIN-117/dss-system-architecture/issues/722)) ([b0fd4a7](https://github.com/KEVIN-117/dss-system-architecture/commit/b0fd4a786576c032f92ffda2335124e7406e0823))
+
 ## [1.23.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.22.0...rector-dashboard-v1.23.0) (2026-12-06)
 
 
