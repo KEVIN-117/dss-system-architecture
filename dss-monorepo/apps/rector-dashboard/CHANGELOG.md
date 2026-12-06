@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.22.0...rector-dashboard-v1.23.0) (2026-12-06)
+
+
+### Features
+
+* **academic-analytics:** permitir elegir el nivel de título en ChartFrame y Accordion (UI-106) ([#714](https://github.com/KEVIN-117/dss-system-architecture/issues/714)) ([d43f5aa](https://github.com/KEVIN-117/dss-system-architecture/commit/d43f5aadcacb418c7863a70e9a11eb424932d304))
+
 ## [1.22.0](https://github.com/KEVIN-117/dss-system-architecture/compare/rector-dashboard-v1.21.0...rector-dashboard-v1.22.0) (2026-12-05)
 
 
