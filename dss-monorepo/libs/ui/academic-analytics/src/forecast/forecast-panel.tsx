@@ -30,7 +30,6 @@ import {
   aggregateFaculty,
   getForecastJob,
   getProgramCatalog,
-  groupByFaculty,
   listProgramForecasts,
   RANKING_CHART_LIMIT,
   rankingRows,
@@ -189,7 +188,7 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
     () => resolveView(scope, runs, { faculty: rawFaculty, program: rawProgram }, scopeRefs),
     [scope, runs, rawFaculty, rawProgram, scopeRefs],
   );
-  const groups = useMemo(() => groupByFaculty(runs), [runs]);
+  const { groups } = view;
 
   // Invalid values are dropped from the URL (replace, so "back" does not return to them).
   useEffect(() => {
@@ -203,9 +202,13 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
       if (rawProgram !== null && !programs.some((run) => run.program_ref === rawProgram)) {
         updates[FORECAST_PARAMS.program] = null;
       }
+      // A hand-made link can pair a program with another faculty: the URL follows the faculty of the program.
+      if (view.level === 'program' && view.byFaculty && view.faculty && rawFaculty !== null && rawFaculty !== view.faculty.key) {
+        updates[FORECAST_PARAMS.faculty] = view.faculty.key;
+      }
     }
     if (Object.keys(updates).length > 0) router.replace(withParams(pathname, searchParams, updates));
-  }, [programs, groups, view.byFaculty, rawSeries, rawCadence, rawFaculty, rawProgram, pathname, searchParams, router]);
+  }, [programs, groups, view.byFaculty, view.level, view.faculty, rawSeries, rawCadence, rawFaculty, rawProgram, pathname, searchParams, router]);
 
   const hrefFor = useCallback(
     (updates: Record<string, string | null>) => withParams(pathname, searchParams, updates),
@@ -281,7 +284,8 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
       list.push({ label: scope === 'global' ? 'Institución' : 'Mis facultades', updates: { [FORECAST_PARAMS.faculty]: null, [FORECAST_PARAMS.program]: null } });
       if (facultyCrumb && view.level !== 'faculties') list.push(facultyCrumb);
     } else if (scope === 'faculty') {
-      if (facultyCrumb) list.push(facultyCrumb);
+      // Without a faculty to name (the DW did not place the runs) the dean starts from "Mis carreras".
+      list.push(facultyCrumb ?? { label: 'Mis carreras', updates: { [FORECAST_PARAMS.program]: null } });
     } else if (!view.singleProgram) {
       list.push({ label: 'Mis carreras', updates: { [FORECAST_PARAMS.program]: null } });
     }
@@ -319,7 +323,9 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
       ? 'Facultades'
       : view.level === 'programs'
         ? view.faculty && scope !== 'career'
-          ? `Carreras de ${view.faculty.name}`
+          ? view.faculty.id === null && view.faculty.name !== 'Sin facultad'
+            ? view.faculty.name
+            : `Carreras de ${view.faculty.name}`
           : 'Mis carreras'
         : `Detalle de ${view.program ? programName(view.program.program_ref) : ''}`;
   const levelCount =

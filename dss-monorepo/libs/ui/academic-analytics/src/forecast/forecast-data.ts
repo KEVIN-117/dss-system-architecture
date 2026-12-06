@@ -154,12 +154,14 @@ function parseBacktest(value: unknown): ProgramForecast['backtest'] {
 
 const INVALID_LISTING = 'No se pudieron cargar los pronósticos.';
 
-/** One run of the BFF listing, or ``null`` when it lacks the program or the cadence, or the requested points. */
+/** One run of the BFF listing, or ``null`` when it lacks the run id, the creation time, the program or the cadence, or the requested points. */
 function parseProgramForecast(value: unknown, includePoints: boolean): ProgramForecast | null {
   if (!isObject(value)) return null;
   const programRef = text(value['program_ref']);
+  const runId = text(value['run_id']);
+  const createdAt = text(value['created_at']);
   const cadence = value['cadence'];
-  if (programRef === null || (cadence !== 'ANUAL' && cadence !== 'SEMESTRAL')) return null;
+  if (programRef === null || runId === null || createdAt === null || (cadence !== 'ANUAL' && cadence !== 'SEMESTRAL')) return null;
   const rawPoints = value['points'];
   let points: ForecastBandPoint[] | undefined;
   if (Array.isArray(rawPoints)) {
@@ -170,14 +172,14 @@ function parseProgramForecast(value: unknown, includePoints: boolean): ProgramFo
     return null;
   }
   return {
-    run_id: text(value['run_id']) ?? '',
+    run_id: runId,
     series_code: text(value['series_code']) ?? '',
     program_ref: programRef,
     cadence,
     horizon: finiteNumber(value['horizon']) ?? 0,
     model_kind: text(value['model_kind']) ?? '',
     history_points: finiteNumber(value['history_points']) ?? 0,
-    created_at: text(value['created_at']) ?? '',
+    created_at: createdAt,
     faculty_id: finiteNumber(value['faculty_id']),
     faculty_name: text(value['faculty_name']),
     faculty_abbreviation: text(value['faculty_abbreviation']),
@@ -363,8 +365,11 @@ export interface FacultyGroup {
   programs: ProgramForecast[];
 }
 
-/** Groups runs by faculty, in order of appearance. */
-export function groupByFaculty(runs: readonly ProgramForecast[]): FacultyGroup[] {
+/** Groups runs by faculty, in order of appearance; ``noneLabel`` names the group of runs without faculty. */
+export function groupByFaculty(
+  runs: readonly ProgramForecast[],
+  { noneLabel = 'Sin facultad' }: { noneLabel?: string } = {},
+): FacultyGroup[] {
   const groups = new Map<string, FacultyGroup>();
   for (const run of runs) {
     const id = typeof run.faculty_id === 'number' ? run.faculty_id : null;
@@ -374,7 +379,7 @@ export function groupByFaculty(runs: readonly ProgramForecast[]): FacultyGroup[]
       group.programs.push(run);
       if (run.faculty_name) group.name = run.faculty_name;
     } else {
-      groups.set(key, { key, id, name: facultyLabel(run), programs: [run] });
+      groups.set(key, { key, id, name: id === null ? noneLabel : facultyLabel(run), programs: [run] });
     }
   }
   return [...groups.values()];
