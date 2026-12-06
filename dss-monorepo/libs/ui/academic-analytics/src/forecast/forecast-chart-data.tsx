@@ -5,6 +5,7 @@ import {
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
+  type HeadingLevel,
   Table,
   TableBody,
   TableCaption,
@@ -97,11 +98,11 @@ function RankingDataTable({ title, rows, limit }: Extract<ForecastChartDataProps
 }
 
 /** Table with the same data as a forecast chart, collapsed under "Ver datos en tabla" for keyboard and screen-reader users. */
-export function ForecastChartData(props: ForecastChartDataProps) {
+export function ForecastChartData({ headingLevel, ...props }: ForecastChartDataProps & { headingLevel?: HeadingLevel }) {
   return (
     <Accordion type="single" collapsible>
       <AccordionItem value="data">
-        <AccordionTrigger>
+        <AccordionTrigger headingLevel={headingLevel}>
           <span>
             Ver datos en tabla<span className="sr-only">{`: ${props.title}`}</span>
           </span>

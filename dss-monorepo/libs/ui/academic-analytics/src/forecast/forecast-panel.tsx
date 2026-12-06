@@ -518,6 +518,7 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
                   points={aggregate.points}
                   cadence={cadence}
                   withBands={false}
+                  headingLevel={3}
                 />
               </>
             ) : null
@@ -535,6 +536,7 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
           ) : (
             <ChartFrame
               title={rankingChartTitle}
+              headingLevel={3}
               description={`${topLabel(Math.min(TOP_N, rows.length), view.level === 'faculties')} con mayor proyección del próximo periodo; la marca es el último valor observado.`}
               empty={rows.every((row) => row.projected === null) ? { title: 'Sin datos para graficar' } : undefined}
             >
@@ -551,7 +553,7 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
           )}
 
           {noProjection || rows.every((row) => row.projected === null && row.lastObserved === null) ? null : (
-            <ForecastChartData kind="ranking" title={rankingChartTitle} rows={rows} limit={TOP_N} />
+            <ForecastChartData kind="ranking" title={rankingChartTitle} rows={rows} limit={TOP_N} headingLevel={4} />
           )}
 
           <ForecastRankingTable

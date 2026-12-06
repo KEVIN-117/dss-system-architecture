@@ -66,6 +66,20 @@ export const Default: Story = {
   ),
 };
 
+export const HeadingLevels: Story = {
+  render: () => (
+    <Accordion type="single" collapsible className="w-full max-w-lg">
+      <AccordionItem value="data">
+        <AccordionTrigger headingLevel={4}>Ver datos en tabla</AccordionTrigger>
+        <AccordionContent>
+          El encabezado que envuelve el botón es un h4, para quedar debajo de un
+          título h3 sin saltar niveles.
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
+  ),
+};
+
 export const CyberpunkTerminal: Story = {
   render: () => (
     <div className="p-6 bg-background/95 rounded-xl border border-primary/30 shadow-md max-w-2xl font-mono">
