@@ -110,7 +110,8 @@ jobs:
           name: dss-monorepo-coverage
           path: |
             dss-monorepo/apps/*/test-output/vitest/coverage/
-            dss-monorepo/libs/**/test-output/vitest/coverage/
+            dss-monorepo/libs/*/test-output/vitest/coverage/
+            dss-monorepo/libs/*/*/test-output/vitest/coverage/
           if-no-files-found: warn
           retention-days: 7
       - name: Run affected typecheck
