@@ -17,26 +17,32 @@ function renderAccordion(headingLevel?: HeadingLevel) {
   return screen.getByRole('button', { name: 'Ver datos en tabla' });
 }
 
+function expectNativeButtonOpensOnActivation(trigger: HTMLElement) {
+  expect(trigger.tagName).toBe('BUTTON');
+  expect(trigger.hasAttribute('disabled')).toBe(false);
+  trigger.focus();
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('Contenido')).toBeNull();
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  expect(trigger.parentElement?.getAttribute('data-state')).toBe('open');
+  expect(screen.getByText('Contenido')).toBeTruthy();
+}
+
 describe('AccordionTrigger heading level', () => {
-  it('wraps the trigger in an h3 by default', () => {
+  it('wraps a focusable native button in an h3 by default', () => {
     const trigger = renderAccordion();
     expect(trigger.parentElement?.tagName).toBe('H3');
     expect(screen.getByRole('heading', { level: 3 })).toBeTruthy();
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    trigger.focus();
-    fireEvent.keyDown(trigger, { key: 'Enter' });
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    expect(trigger.parentElement?.getAttribute('data-state')).toBe('open');
+    expectNativeButtonOpensOnActivation(trigger);
   });
 
-  it('wraps the trigger at the requested heading level', () => {
+  it('wraps a focusable native button at the requested heading level', () => {
     const trigger = renderAccordion(4);
     expect(trigger.parentElement?.tagName).toBe('H4');
     expect(screen.getByRole('heading', { level: 4 })).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expectNativeButtonOpensOnActivation(trigger);
   });
 });
