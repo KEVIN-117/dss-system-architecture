@@ -141,6 +141,25 @@ class SeriesBuildingTests(unittest.TestCase):
         self.assertEqual([(p.year, p.period) for p in annual["MED"]], [(2019, 1), (2020, 1), (2021, 1)])
 
 
+def seed_tied_runs(store: ForecastStore) -> None:
+    """SIS and ENF tie on created_at, saved in opposite orders so only the run_id decides; MED has one run."""
+    created_at = "2026-01-01T00:00:00"
+
+    def run(run_id: str, program: str) -> dict[str, Any]:
+        return {"run_id": run_id, "job_id": f"job-{run_id}", "series_code": APPLICATIONS, "program_ref": program,
+                "cadence": "SEMESTRAL", "horizon": 1, "model_kind": "linear_trend", "model": {}, "selection": {},
+                "backtest": {}, "history_points": 1, "created_by": "op", "created_at": created_at}
+
+    def point(value: float) -> dict[str, Any]:
+        return {"year": 2026, "period": 1, "point_kind": "FORECAST", "horizon": 1, "value": value}
+
+    store.save_run(run("run-b", "SIS"), [point(20.0)])
+    store.save_run(run("run-a", "SIS"), [point(10.0)])
+    store.save_run(run("run-c", "ENF"), [point(40.0)])
+    store.save_run(run("run-d", "ENF"), [point(50.0)])
+    store.save_run(run("run-med", "MED"), [point(30.0)])
+
+
 class ForecastJobTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -209,6 +228,25 @@ class ForecastJobTests(unittest.TestCase):
                          store=self.store, job_id="new", requested_by="op", extract=self.fake_extract)
         self.assertEqual(self.store.latest(APPLICATIONS, "SIS")["job_id"], "new")
         self.assertEqual(len(self.store.list_latest(APPLICATIONS)), 1)
+
+    def test_list_latest_breaks_created_at_ties_like_latest(self) -> None:
+        seed_tied_runs(self.store)
+        runs = self.store.list_latest(APPLICATIONS, "SEMESTRAL")
+        self.assertEqual([(r["program_ref"], r["run_id"]) for r in runs],
+                         [("ENF", "run-d"), ("MED", "run-med"), ("SIS", "run-b")])
+        latest = self.store.latest(APPLICATIONS, "SIS", "SEMESTRAL")
+        assert latest is not None
+        self.assertEqual(latest["run_id"], "run-b")
+        self.assertEqual(next(r for r in runs if r["program_ref"] == "SIS")["run_id"], latest["run_id"])
+
+    def test_list_latest_with_points_on_a_tie_reads_only_the_chosen_run(self) -> None:
+        seed_tied_runs(self.store)
+        runs = self.store.list_latest(APPLICATIONS, "SEMESTRAL", include_points=True)
+        by_program = {r["program_ref"]: r for r in runs}
+        self.assertEqual(len(runs), 3)
+        self.assertEqual([p["value"] for p in by_program["SIS"]["points"]], [20.0])
+        self.assertEqual([p["value"] for p in by_program["ENF"]["points"]], [50.0])
+        self.assertEqual([p["value"] for p in by_program["MED"]["points"]], [30.0])
 
     def test_list_latest_with_points_reads_all_points_in_one_query(self) -> None:
         run_forecast_job(ForecastParams("SEMESTRAL", (APPLICATIONS,), ("SIS", "MED", "ENF"), horizon=2),
@@ -450,6 +488,18 @@ class ForecastApiTests(unittest.TestCase):
                          dsn="postgresql://fake", store=ForecastStore(), job_id="listing", requested_by="op",
                          extract=ForecastJobTests.fake_extract)
         return f"/v1/forecasts?series={APPLICATIONS}&cadence=SEMESTRAL"
+
+    def test_listing_returns_one_run_per_program_on_a_tie(self) -> None:
+        seed_tied_runs(ForecastStore())
+        listing = f"/v1/forecasts?series={APPLICATIONS}&cadence=SEMESTRAL"
+        response = self.client("reader-token").get(listing)
+        self.assertEqual(response.status_code, 200, response.text)
+        forecasts = response.json()["forecasts"]
+        self.assertEqual([(r["program_ref"], r["run_id"]) for r in forecasts],
+                         [("ENF", "run-d"), ("MED", "run-med"), ("SIS", "run-b")])
+        detail = self.client("reader-token").get(
+            f"/v1/forecasts?series={APPLICATIONS}&program_ref=SIS&cadence=SEMESTRAL")
+        self.assertEqual(detail.json()["run_id"], "run-b")
 
     def test_listing_with_points_is_scoped_and_names_the_faculty(self) -> None:
         listing = self.seed_forecasts() + "&include_points=true"
