@@ -23,6 +23,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.olap4j.CellSet;
 import org.olap4j.OlapConnection;
+import org.olap4j.OlapException;
 import org.olap4j.OlapStatement;
 import org.saiku.olap.dto.SaikuCube;
 import org.saiku.olap.query2.ThinQuery;
@@ -118,21 +119,65 @@ public class ThinQueryServiceTimeoutTest {
         assertEquals(List.of("executeOlapQuery", "close"), calls);
     }
 
+    /** The exact shape MondrianOlap4jStatement produces on a timeout: no cause, no SQLState. */
+    private static OlapException mondrianTimeout() {
+        return new OlapException("Query timeout of 1 seconds reached");
+    }
+
     @Test
     public void closesTheStatementWhenTheQueryTimesOut() throws Exception {
         service.setQueryTimeoutSeconds(1);
-        executeFailure = new QueryTimeoutException("timed out");
+        executeFailure = mondrianTimeout();
 
         try {
             service.executeInternalQuery(query);
             fail("the timeout must propagate to the caller");
         } catch (QueryTimeoutException expected) {
-            // propagated as-is so the resource layer can classify it
+            assertSame("the original olap4j failure is kept as the cause", executeFailure, expected.getCause());
         }
 
         assertTrue("the statement is closed after the cut", calls.contains("close"));
         QueryContext qc = service.getContext("q-timeout");
         assertNotNull(qc);
         assertFalse("the statement is removed from the query context", qc.contains(ObjectKey.STATEMENT));
+    }
+
+    @Test
+    public void rewritesMondrianTimeoutAsAQueryTimeoutException() throws Exception {
+        service.setQueryTimeoutSeconds(1);
+        executeFailure = mondrianTimeout();
+
+        try {
+            service.executeInternalQuery(query);
+            fail("expected a QueryTimeoutException");
+        } catch (Exception e) {
+            assertTrue("recognised by QueryTimeouts", QueryTimeouts.isTimeout(e));
+        }
+    }
+
+    @Test
+    public void leavesOtherOlapExceptionsUntouched() throws Exception {
+        service.setQueryTimeoutSeconds(1);
+        executeFailure = new OlapException("MDX object '[X]' not found");
+
+        try {
+            service.executeInternalQuery(query);
+            fail("expected the original OlapException");
+        } catch (OlapException expected) {
+            assertSame(executeFailure, expected);
+        }
+    }
+
+    @Test
+    public void doesNotRewriteTheMessageWhenNoLimitIsConfigured() throws Exception {
+        service.setQueryTimeoutSeconds(0);
+        executeFailure = mondrianTimeout();
+
+        try {
+            service.executeInternalQuery(query);
+            fail("expected the original OlapException");
+        } catch (OlapException expected) {
+            assertSame(executeFailure, expected);
+        }
     }
 }

@@ -32,12 +32,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import mondrian.olap.QueryTimeoutException;
 import mondrian.olap4j.SaikuMondrianHelper;
 import org.apache.commons.lang3.StringUtils;
 import org.olap4j.Axis;
 import org.olap4j.CellSet;
 import org.olap4j.CellSetAxis;
 import org.olap4j.OlapConnection;
+import org.olap4j.OlapException;
 import org.olap4j.OlapStatement;
 import org.olap4j.Position;
 import org.olap4j.mdx.ParseTreeNode;
@@ -420,7 +422,19 @@ public class ThinQueryService implements Serializable {
             if (queryTimeoutSeconds > 0) {
                 stmt.setQueryTimeout(queryTimeoutSeconds);
             }
-            CellSet cs = stmt.executeOlapQuery(mdx);
+            CellSet cs;
+            try {
+                cs = stmt.executeOlapQuery(mdx);
+            } catch (OlapException e) {
+                // MondrianOlap4jStatement flattens QueryTimeoutException into a bare OlapException
+                // (message only). Restore the typed exception so callers can answer 504.
+                if (queryTimeoutSeconds > 0 && QueryTimeouts.isMondrianTimeoutMessage(e.getMessage())) {
+                    QueryTimeoutException timeout = new QueryTimeoutException(e.getMessage());
+                    timeout.initCause(e);
+                    throw timeout;
+                }
+                throw e;
+            }
             queryContext.store(ObjectKey.RESULT, cs);
             if (query != null) {
                 queryContext.store(ObjectKey.QUERY, query);

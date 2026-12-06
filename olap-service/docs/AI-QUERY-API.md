@@ -785,7 +785,7 @@ on the live Mondrian statement, not just a soft flag.
 
 Two limits keep one expensive query, or a burst of queries, from starving
 everyone else. The three properties below are Spring placeholders in `saiku-beans.xml`, so set
-them as JVM system properties (`-Dsaiku.query.timeoutSeconds=40`) or
+them as JVM system properties (`-Dsaiku.query.timeoutSeconds=20`) or
 environment variables; no rebuild is needed.
 
 | Property | Default | Meaning |
@@ -798,8 +798,13 @@ environment variables; no rebuild is needed.
 `saiku.query.timeoutSeconds`, Mondrian cancels it, the statement is closed
 and the response is `504` with `status: "TIMEOUT"`. The default sits below
 the 30 s a typical gateway allows, so the caller gets this structured answer
-instead of a dropped connection. Raise it only for cubes whose legitimate
-queries are slower, and raise the gateway timeout with it.
+instead of a dropped connection. The time limit applies to everything that
+runs through `ThinQueryService`: `/ai/query`, `/query/execute` (sync and
+async), exports, snapshots and subscriptions. Keep
+`timeoutSeconds + admissionWaitMs / 1000 + margin` below the BFF timeout
+(30 s), or the BFF gives up before olap-service can answer. Raise the limit
+only for cubes whose legitimate queries are slower, and raise the gateway
+timeout with it.
 
 **Saturation (HTTP 429).** When `maxConcurrent` queries are already running
 and no slot frees up within `saiku.query.admissionWaitMs`, the request is

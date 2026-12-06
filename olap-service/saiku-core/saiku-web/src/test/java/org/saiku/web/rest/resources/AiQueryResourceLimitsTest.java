@@ -10,15 +10,23 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import jakarta.ws.rs.core.Response;
+import java.lang.reflect.Proxy;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import mondrian.olap.QueryTimeoutException;
 import org.junit.Before;
 import org.junit.Test;
+import org.olap4j.OlapConnection;
+import org.olap4j.OlapException;
+import org.olap4j.OlapStatement;
+import org.saiku.olap.dto.SaikuCube;
 import org.saiku.olap.dto.resultset.CellDataSet;
 import org.saiku.olap.query2.ThinQuery;
+import org.saiku.service.olap.OlapDiscoverService;
 import org.saiku.service.olap.QueryAdmission;
 import org.saiku.service.olap.ThinQueryService;
 import org.saiku.service.olap.ai.AiAxisSelection;
@@ -149,14 +157,59 @@ public class AiQueryResourceLimitsTest {
     public void doesNotTakeASlotForAnInvalidQuery() {
         QueryAdmission admission = new QueryAdmission(1, 0);
         resource.setQueryAdmission(admission);
+        assertTrue("the only slot is busy", admission.tryAcquire());
         AiQueryRequest bad = request();
         bad.setMeasures(Collections.singletonList(new AiMeasureSelection("Bogus")));
 
         Response resp = resource.executeAi(bad, "records");
 
-        assertEquals(400, resp.getStatus());
-        assertTrue("a rejected request consumed no slot", admission.tryAcquire());
-        assertFalse("and nothing ran", executions.get() > 0);
+        assertEquals("validation runs before admission, so this is a 400 and not a 429", 400, resp.getStatus());
+        assertEquals(AiQueryResponse.Status.VALIDATION_ERROR, body(resp).getStatus());
+        assertEquals("and nothing ran", 0, executions.get());
+        admission.release();
+        assertTrue("the busy slot was not consumed or released by the rejected request", admission.tryAcquire());
+    }
+
+    /**
+     * End to end across the real ThinQueryService: the olap4j statement fails exactly as
+     * MondrianOlap4jStatement does on a timeout (OlapException with only the message), and the
+     * resource must still answer 504 TIMEOUT.
+     */
+    @Test
+    public void answersTimeoutForTheRealMondrianOlap4jShape() {
+        final OlapStatement stmt = (OlapStatement) Proxy.newProxyInstance(
+                OlapStatement.class.getClassLoader(), new Class<?>[] {OlapStatement.class}, (p, m, a) -> {
+                    if ("executeOlapQuery".equals(m.getName())) {
+                        throw new OlapException("Query timeout of 1 seconds reached");
+                    }
+                    return m.getReturnType() == boolean.class ? (Object) false : null;
+                });
+        final OlapConnection con = (OlapConnection) Proxy.newProxyInstance(
+                OlapConnection.class.getClassLoader(), new Class<?>[] {OlapConnection.class}, (p, m, a) -> {
+                    if ("createStatement".equals(m.getName())) {
+                        return stmt;
+                    }
+                    return m.getReturnType() == boolean.class ? (Object) false : null;
+                });
+        ThinQueryService real = new ThinQueryService();
+        real.setQueryTimeoutSeconds(1);
+        real.setOlapDiscoverService(new OlapDiscoverService() {
+            @Override
+            public OlapConnection getNativeConnection(String name) {
+                return con;
+            }
+
+            @Override
+            public Map<String, Object> getProperties(SaikuCube cube) {
+                return new HashMap<>();
+            }
+        });
+        resource.setThinQueryService(real);
+
+        Response resp = resource.executeAi(request(), "records");
+
+        assertEquals(504, resp.getStatus());
+        assertEquals(AiQueryResponse.Status.TIMEOUT, body(resp).getStatus());
     }
 
     @Test

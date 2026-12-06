@@ -66,6 +66,15 @@ describe('server-only OLAP transport', () => {
     expect((error as Error).message).not.toContain('secret detail');
   });
 
+  it('maps an HTTP 504 from OLAP to OLAP_TIMEOUT without exposing the body', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ status: 'TIMEOUT', error: 'secret detail' }), { status: 504 }),
+    ));
+    const error = await listServerOlapCubes(config).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ message: 'OLAP request timed out', code: 'OLAP_TIMEOUT', status: 504 });
+    expect((error as Error).message).not.toContain('secret detail');
+  });
+
   it('preserves only the field name from a structured query validation error', async () => {
     vi.stubGlobal(
       'fetch',
