@@ -1,3 +1,4 @@
 # Release marker managed by dss-monorepo/tools/release/mirror-lib-commits.mjs (CD-006).
 # When a library this app depends on changes, CI appends a line here in a mirror
 # commit so release-please sees a releasable change for the app. Do not edit by hand.
+6c4f12465e0beb630320444074e16ce54e6e4e4e feat(design-system)
