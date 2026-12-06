@@ -350,11 +350,16 @@ export function aggregateFaculty(runs: readonly ProgramForecast[]): FacultyAggre
   return { points, included: usable.length, total: runs.length };
 }
 
+/** Name the rector sees for the runs without faculty. */
+export const NO_FACULTY_LABEL = 'Sin facultad';
+/** Name the dean and the director see for the runs without faculty: for them it is not a faculty. */
+export const OTHER_PROGRAMS_LABEL = 'Otras carreras';
+
 /** Name of the faculty of a run: its name, else the abbreviation, else ``Facultad <id>``; ``Sin facultad`` without id. */
 export function facultyLabel(run: Pick<ProgramForecast, 'faculty_id' | 'faculty_name' | 'faculty_abbreviation'>): string {
   if (run.faculty_name) return run.faculty_name;
   if (run.faculty_abbreviation) return run.faculty_abbreviation;
-  return typeof run.faculty_id === 'number' ? `Facultad ${run.faculty_id}` : 'Sin facultad';
+  return typeof run.faculty_id === 'number' ? `Facultad ${run.faculty_id}` : NO_FACULTY_LABEL;
 }
 
 export interface FacultyGroup {
@@ -365,10 +370,13 @@ export interface FacultyGroup {
   programs: ProgramForecast[];
 }
 
-/** Groups runs by faculty, in order of appearance; ``noneLabel`` names the group of runs without faculty. */
+/**
+ * Groups runs by faculty, in order of appearance. ``noneLabel`` fixes the name of the group of runs without faculty;
+ * without it that group is named after its runs, like any other.
+ */
 export function groupByFaculty(
   runs: readonly ProgramForecast[],
-  { noneLabel = 'Sin facultad' }: { noneLabel?: string } = {},
+  { noneLabel }: { noneLabel?: string } = {},
 ): FacultyGroup[] {
   const groups = new Map<string, FacultyGroup>();
   for (const run of runs) {
@@ -377,9 +385,10 @@ export function groupByFaculty(
     const group = groups.get(key);
     if (group) {
       group.programs.push(run);
-      if (run.faculty_name) group.name = run.faculty_name;
+      if (run.faculty_name && (id !== null || noneLabel === undefined)) group.name = run.faculty_name;
     } else {
-      groups.set(key, { key, id, name: id === null ? noneLabel : facultyLabel(run), programs: [run] });
+      const name = id === null && noneLabel !== undefined ? noneLabel : facultyLabel(run);
+      groups.set(key, { key, id, name, programs: [run] });
     }
   }
   return [...groups.values()];

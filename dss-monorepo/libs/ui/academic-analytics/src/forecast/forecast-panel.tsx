@@ -323,7 +323,7 @@ function ForecastPanelContent({ scope }: { scope: AcademicScopeKind }) {
       ? 'Facultades'
       : view.level === 'programs'
         ? view.faculty && scope !== 'career'
-          ? view.faculty.id === null && view.faculty.name !== 'Sin facultad'
+          ? view.faculty.id === null && scope !== 'global'
             ? view.faculty.name
             : `Carreras de ${view.faculty.name}`
           : 'Mis carreras'

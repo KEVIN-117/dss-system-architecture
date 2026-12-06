@@ -133,7 +133,11 @@ describe('groupByFaculty and facultyLabel', () => {
 
   it('names the group without faculty after the noneLabel option', () => {
     const groups = groupByFaculty(
-      [run('A', [], { faculty_id: 1, faculty_name: 'Tecnología' }), run('D', [], { faculty_id: null, faculty_name: null, faculty_abbreviation: null })],
+      [
+        run('A', [], { faculty_id: 1, faculty_name: 'Tecnología' }),
+        run('D', [], { faculty_id: null, faculty_name: null, faculty_abbreviation: null }),
+        run('F', [], { faculty_id: null, faculty_name: 'Catálogo parcial', faculty_abbreviation: null }),
+      ],
       { noneLabel: 'Otras carreras' },
     );
 
@@ -141,6 +145,12 @@ describe('groupByFaculty and facultyLabel', () => {
       ['1', 'Tecnología'],
       ['none', 'Otras carreras'],
     ]);
+  });
+
+  it('keeps naming the group without faculty after its runs when there is no noneLabel', () => {
+    const groups = groupByFaculty([run('D', [], { faculty_id: null, faculty_name: null, faculty_abbreviation: 'FT' })]);
+
+    expect(groups.map((group) => [group.key, group.name])).toEqual([['none', 'FT']]);
   });
 });
 

@@ -2,6 +2,7 @@ import type { AcademicScopeKind } from '../panel/rendimiento-data';
 import {
   FORECAST_SERIES,
   groupByFaculty,
+  OTHER_PROGRAMS_LABEL,
   type FacultyGroup,
   type ForecastCadence,
   type ForecastSeriesCode,
@@ -52,7 +53,7 @@ export function resolveView(
   params: { faculty: string | null; program: string | null },
   scopeProgramRefs: readonly string[] | null = null,
 ): ForecastView {
-  const groups = groupByFaculty(runs, scope === 'global' ? {} : { noneLabel: 'Otras carreras' });
+  const groups = groupByFaculty(runs, scope === 'global' ? {} : { noneLabel: OTHER_PROGRAMS_LABEL });
   const named = groups.filter((group) => group.id !== null);
   const scopeRefs = scopeProgramRefs && scopeProgramRefs.length > 0 ? scopeProgramRefs : runs.map((run) => run.program_ref);
   const singleProgram = scope === 'career' && runs.length === 1 && new Set(scopeRefs).size === 1;

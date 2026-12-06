@@ -409,6 +409,21 @@ describe('ForecastPanel', () => {
     expect(screen.queryByText(/Otras carreras|Sin facultad/)).toBeNull();
   });
 
+  it('keeps "Sin facultad" for the rector', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], run('IND', NO_FACULTY, { points: pointsFrom(10) })] });
+    open('global');
+
+    await screen.findByRole('table');
+    expect(tableLinks()).toEqual(['Facultad de Tecnología', 'Sin facultad']);
+    const select = screen.getByLabelText('Facultad') as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.textContent)).toContain('Sin facultad');
+    expect(screen.queryByText(/Otras carreras/)).toBeNull();
+
+    fireEvent.click(within(table()).getByRole('link', { name: 'Sin facultad' }));
+    await screen.findByRole('heading', { level: 2, name: 'Carreras de Sin facultad' });
+    expect(within(screen.getByRole('navigation', { name: 'Ruta de navegación' })).getByText('Sin facultad')).toBeTruthy();
+  });
+
   it("lists a dean's runs without faculty as \"Otras carreras\"", async () => {
     stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[2], run('IND', NO_FACULTY, { points: pointsFrom(10) })] });
     open('faculty');
