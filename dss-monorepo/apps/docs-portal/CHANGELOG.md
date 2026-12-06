@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.23.0...docs-portal-v1.24.0) (2026-12-06)
+
+
+### Features
+
+* **design-system:** permitir elegir el nivel de título en ChartFrame y Accordion (UI-106) ([#714](https://github.com/KEVIN-117/dss-system-architecture/issues/714)) ([7876aab](https://github.com/KEVIN-117/dss-system-architecture/commit/7876aabe8ae49dbe9a21f80f69c11a6506985765))
+
 ## [1.23.0](https://github.com/KEVIN-117/dss-system-architecture/compare/docs-portal-v1.22.0...docs-portal-v1.23.0) (2026-12-05)
 
 
