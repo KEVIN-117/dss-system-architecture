@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/dw-control-service-ci.yml"
+      - ".github/scripts/jacoco_summary*.py"
       - ".github/workflows/container-release.yml"
       - ".github/release-please-config.json"
       - ".release-please-manifest.json"
@@ -50,6 +51,9 @@ jobs:
       - name: Run lint, tests, and build
         working-directory: dw-control-service
         run: bash ./gradlew --no-daemon lint test bootJar --stacktrace
+
+      - name: Test coverage summary script
+        run: python3 -m unittest discover -s .github/scripts -p '*_test.py'
 
       - name: Coverage summary
         run: python3 .github/scripts/jacoco_summary.py dw-control-service/build/reports/jacoco/test/jacocoTestReport.xml dw-control-service >> "$GITHUB_STEP_SUMMARY"

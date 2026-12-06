@@ -28,6 +28,7 @@
     </scm>
     <properties>
         <java.version>21</java.version>
+        <!-- Mantener igual a jacoco.toolVersion en dw-control-service/build.gradle -->
         <jacoco.version>0.8.16</jacoco.version>
     </properties>
     <dependencies>
@@ -178,6 +179,9 @@
                         <goals>
                             <goal>prepare-agent</goal>
                         </goals>
+                        <configuration>
+                            <append>false</append>
+                        </configuration>
                     </execution>
                     <execution>
                         <id>report</id>

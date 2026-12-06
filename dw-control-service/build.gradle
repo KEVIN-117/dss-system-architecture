@@ -68,6 +68,7 @@ tasks.named('test') {
 }
 
 jacoco {
+    // Mantener igual a jacoco.version en auth-service/pom.xml
     toolVersion = '0.8.16'
 }
 

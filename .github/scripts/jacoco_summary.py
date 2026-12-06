@@ -27,7 +27,12 @@ def main() -> None:
     args = parser.parse_args()
 
     covered, total = line_counter(args.xml)
-    pct = 100.0 * covered / total if total else 0.0
+    if total == 0:
+        sys.exit(
+            f"{args.xml}: reporte vacío (0 líneas instrumentadas); "
+            "¿el agente de JaCoCo se adjuntó a los tests?"
+        )
+    pct = 100.0 * covered / total
     sys.stdout.write(
         f"### Cobertura {args.service}: {pct:.1f} % de líneas ({covered}/{total})\n"
     )
