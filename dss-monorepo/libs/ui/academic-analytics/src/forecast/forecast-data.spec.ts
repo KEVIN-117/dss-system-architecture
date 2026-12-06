@@ -1,11 +1,14 @@
 import type { ForecastBandPoint } from '@dss-monorepo/charts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   aggregateFaculty,
+  FORECAST_REQUEST_TIMEOUT_MS,
   ForecastRequestError,
   facultyLabel,
+  getProgramCatalog,
   groupByFaculty,
+  listProgramForecasts,
   parseProgramForecasts,
   rankingRows,
   rankingSummary,
@@ -204,5 +207,116 @@ describe('summaries', () => {
     expect(rankingSummary(rows.slice(0, 1), 'facultad')).toBe('Muestra 1 facultad; la primera es Carrera SIS, con proyección 90.');
     expect(rankingSummary(rows, 'carrera', 1)).toBe('Muestra 1 carrera; la primera es Carrera SIS, con proyección 90.');
     expect(rankingSummary([], 'carrera')).toBe('Sin filas para describir.');
+  });
+});
+
+describe('request deadline', () => {
+  const TIMEOUT_MESSAGE = 'El servicio de pronósticos no respondió a tiempo.';
+
+  /** A fetch that never answers: it only rejects when its signal aborts, like the browser one. */
+  function stubSilentFetch() {
+    const fetchMock = vi.fn<typeof fetch>(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubEnv('NEXT_PUBLIC_BFF_URL', 'http://bff.test');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('gives up on a forecast request that does not answer in time', async () => {
+    stubSilentFetch();
+
+    const pending = listProgramForecasts('APPLICATIONS_BY_PROGRAM', 'SEMESTRAL');
+    const outcome = pending.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(FORECAST_REQUEST_TIMEOUT_MS);
+
+    const error = await outcome;
+    expect(error).toBeInstanceOf(ForecastRequestError);
+    expect(error).toMatchObject({ message: TIMEOUT_MESSAGE, status: 0 });
+  });
+
+  it('gives up on the catalog when the body does not arrive in time', async () => {
+    const fetchMock = vi.fn<typeof fetch>((_input, init) => {
+      // The headers arrive at once; the body never ends until the request is aborted.
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init?.signal?.addEventListener('abort', () => controller.error(new DOMException('The operation was aborted.', 'AbortError')));
+        },
+      });
+      return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const outcome = getProgramCatalog().then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(FORECAST_REQUEST_TIMEOUT_MS);
+
+    expect(await outcome).toMatchObject({ name: 'ForecastRequestError', message: TIMEOUT_MESSAGE });
+  });
+
+  it('keeps a caller abort as an AbortError', async () => {
+    const fetchMock = stubSilentFetch();
+    const controller = new AbortController();
+
+    const outcome = listProgramForecasts('APPLICATIONS_BY_PROGRAM', 'SEMESTRAL', { signal: controller.signal }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(FORECAST_REQUEST_TIMEOUT_MS * 2);
+
+    const error = await outcome;
+    expect(error).toBeInstanceOf(DOMException);
+    expect(error).toMatchObject({ name: 'AbortError' });
+    expect(error).not.toBeInstanceOf(ForecastRequestError);
+
+    const already = new AbortController();
+    already.abort();
+    fetchMock.mockClear();
+    await expect(listProgramForecasts('APPLICATIONS_BY_PROGRAM', 'SEMESTRAL', { signal: already.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the caller abort reason when the signal is already aborted', async () => {
+    const fetchMock = stubSilentFetch();
+    const reason = new Error('filter changed');
+    const already = new AbortController();
+    already.abort(reason);
+
+    await expect(listProgramForecasts('APPLICATIONS_BY_PROGRAM', 'SEMESTRAL', { signal: already.signal })).rejects.toBe(reason);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('clears the deadline once the response arrives', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(JSON.stringify({ forecasts: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(listProgramForecasts('APPLICATIONS_BY_PROGRAM', 'SEMESTRAL')).resolves.toEqual([]);
+
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(FORECAST_REQUEST_TIMEOUT_MS * 2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
