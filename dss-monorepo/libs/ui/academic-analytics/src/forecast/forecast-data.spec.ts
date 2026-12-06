@@ -130,6 +130,28 @@ describe('groupByFaculty and facultyLabel', () => {
     ]);
     expect(facultyLabel({ faculty_id: 3 })).toBe('Facultad 3');
   });
+
+  it('names the group without faculty after the noneLabel option', () => {
+    const groups = groupByFaculty(
+      [
+        run('A', [], { faculty_id: 1, faculty_name: 'Tecnología' }),
+        run('D', [], { faculty_id: null, faculty_name: null, faculty_abbreviation: null }),
+        run('F', [], { faculty_id: null, faculty_name: 'Catálogo parcial', faculty_abbreviation: null }),
+      ],
+      { noneLabel: 'Otras carreras' },
+    );
+
+    expect(groups.map((group) => [group.key, group.name])).toEqual([
+      ['1', 'Tecnología'],
+      ['none', 'Otras carreras'],
+    ]);
+  });
+
+  it('keeps naming the group without faculty after its runs when there is no noneLabel', () => {
+    const groups = groupByFaculty([run('D', [], { faculty_id: null, faculty_name: null, faculty_abbreviation: 'FT' })]);
+
+    expect(groups.map((group) => [group.key, group.name])).toEqual([['none', 'FT']]);
+  });
 });
 
 describe('parseProgramForecasts', () => {
@@ -161,6 +183,21 @@ describe('parseProgramForecasts', () => {
       parseProgramForecasts({ forecasts: [{ ...withoutPoints, points: [{ year: 'x' }] }] }, { includePoints: true }),
     ).toThrow(ForecastRequestError);
     expect(parseProgramForecasts({ forecasts: [withoutPoints] }, { includePoints: false })).toHaveLength(1);
+  });
+
+  it('rejects an entry without run_id or created_at', () => {
+    const options = { includePoints: true };
+
+    expect(() => parseProgramForecasts({ forecasts: [{ ...run('SIS', []), run_id: undefined }] }, options)).toThrow(
+      ForecastRequestError,
+    );
+    expect(() => parseProgramForecasts({ forecasts: [{ ...run('SIS', []), created_at: undefined }] }, options)).toThrow(
+      ForecastRequestError,
+    );
+    expect(() => parseProgramForecasts({ forecasts: [{ ...run('SIS', []), run_id: 7 }] }, options)).toThrow(ForecastRequestError);
+    expect(() => parseProgramForecasts({ forecasts: [{ ...run('SIS', []), created_at: null }] }, options)).toThrow(
+      ForecastRequestError,
+    );
   });
 
   it('keeps the most recent run of a program, breaking ties by run id', () => {

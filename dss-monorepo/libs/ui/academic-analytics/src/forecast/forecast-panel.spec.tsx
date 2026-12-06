@@ -66,6 +66,9 @@ const FT = { faculty_id: 1, faculty_name: 'Facultad de Tecnología', faculty_abb
 const FCE = { faculty_id: 2, faculty_name: 'Facultad de Ciencias Económicas', faculty_abbreviation: 'FCE' };
 const FS = { faculty_id: 3, faculty_name: 'Facultad de Salud', faculty_abbreviation: 'FS' };
 
+/** A run the DW catalog could not place in a faculty. */
+const NO_FACULTY = { faculty_id: null, faculty_name: null, faculty_abbreviation: null };
+
 const NAMES: Record<string, string> = {
   SIS: 'Ingeniería de Sistemas',
   IND: 'Ingeniería Industrial',
@@ -364,6 +367,96 @@ describe('ForecastPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     await screen.findByRole('table');
     expect(tableLinks()).toContain('Facultad de Tecnología');
+  });
+
+  it('shows the load error when an entry lacks its run id', async () => {
+    stubBff({ firstBody: { forecasts: [{ ...run('SIS', FT), run_id: undefined }] } });
+    open('global');
+
+    expect(await screen.findByText('No se pudieron cargar los pronósticos.')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await screen.findByRole('table');
+    expect(tableLinks()).toContain('Facultad de Tecnología');
+  });
+
+  it("does not label a dean's runs without faculty as \"Sin facultad\"", async () => {
+    stubBff({ listing: [run('SIS', NO_FACULTY), run('IND', NO_FACULTY, { points: pointsFrom(50) })] });
+    open('faculty');
+
+    await screen.findByRole('table');
+    expect(screen.getByRole('heading', { level: 2, name: 'Mis carreras' })).toBeTruthy();
+    expect(tableLinks()).toEqual(['Ingeniería de Sistemas (SIS)', 'Ingeniería Industrial (IND)']);
+    expect(screen.queryByText(/Sin facultad/)).toBeNull();
+    expect(within(screen.getByRole('navigation', { name: 'Ruta de navegación' })).getByText('Mis carreras')).toBeTruthy();
+
+    fireEvent.click(within(table()).getByRole('link', { name: 'Ingeniería de Sistemas (SIS)' }));
+    const crumbs = within(await screen.findByRole('navigation', { name: 'Ruta de navegación' }));
+    await crumbs.findByText('Ingeniería de Sistemas (SIS)');
+    expect(crumbs.getByRole('link', { name: 'Mis carreras' })).toBeTruthy();
+    expect(screen.queryByText(/Sin facultad/)).toBeNull();
+  });
+
+  it('keeps a dean with one faculty and runs without faculty on the careers level', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[1], run('ADM', NO_FACULTY)] });
+    open('faculty');
+
+    await screen.findByRole('table');
+    expect(screen.getByRole('heading', { level: 2, name: 'Carreras de Facultad de Tecnología' })).toBeTruthy();
+    expect([...tableLinks()].sort()).toEqual(['Administración de Empresas (ADM)', 'Ingeniería Industrial (IND)', 'Ingeniería de Sistemas (SIS)']);
+    expect(within(screen.getByRole('navigation', { name: 'Ruta de navegación' })).getByText('Facultad de Tecnología')).toBeTruthy();
+    expect(screen.queryByText(/Otras carreras|Sin facultad/)).toBeNull();
+  });
+
+  it('keeps "Sin facultad" for the rector', async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], run('IND', NO_FACULTY, { points: pointsFrom(10) })] });
+    open('global');
+
+    await screen.findByRole('table');
+    expect(tableLinks()).toEqual(['Facultad de Tecnología', 'Sin facultad']);
+    const select = screen.getByLabelText('Facultad') as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.textContent)).toContain('Sin facultad');
+    expect(screen.queryByText(/Otras carreras/)).toBeNull();
+
+    fireEvent.click(within(table()).getByRole('link', { name: 'Sin facultad' }));
+    await screen.findByRole('heading', { level: 2, name: 'Carreras de Sin facultad' });
+    expect(within(screen.getByRole('navigation', { name: 'Ruta de navegación' })).getByText('Sin facultad')).toBeTruthy();
+  });
+
+  it("lists a dean's runs without faculty as \"Otras carreras\"", async () => {
+    stubBff({ listing: [RECTOR_LISTING[0], RECTOR_LISTING[2], run('IND', NO_FACULTY, { points: pointsFrom(10) })] });
+    open('faculty');
+
+    await screen.findByRole('table');
+    expect(tableLinks()).toEqual(['Facultad de Ciencias Económicas', 'Facultad de Tecnología', 'Otras carreras']);
+    expect(screen.queryByText(/Sin facultad/)).toBeNull();
+
+    fireEvent.click(within(table()).getByRole('link', { name: 'Otras carreras' }));
+    await screen.findByRole('heading', { level: 2, name: 'Otras carreras' });
+    expect(tableLinks()).toEqual(['Ingeniería Industrial (IND)']);
+    expect(within(screen.getByRole('navigation', { name: 'Ruta de navegación' })).getByText('Otras carreras')).toBeTruthy();
+    expect(screen.queryByText(/Sin facultad/)).toBeNull();
+  });
+
+  it('corrects a faculty that does not match the program in the URL', async () => {
+    stubBff();
+    open('global', '/pronosticos?facultad=1&programa=ADM');
+
+    await waitFor(() => expect(query()).toContain('facultad=2'));
+    expect(query()).toContain('programa=ADM');
+    expect(nav.replace).toHaveBeenCalledTimes(1);
+    expect(nav.push).not.toHaveBeenCalled();
+    cleanup();
+
+    // A matching faculty, or none at all, is left alone.
+    for (const url of ['/pronosticos?facultad=2&programa=ADM', '/pronosticos?programa=ADM']) {
+      open('global', url);
+      await screen.findByTestId('forecast-chart');
+      await act(() => Promise.resolve());
+      expect(nav.replace).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   it('keeps both filter changes made before the URL updates', async () => {

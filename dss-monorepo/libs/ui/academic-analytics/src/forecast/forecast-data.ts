@@ -154,12 +154,14 @@ function parseBacktest(value: unknown): ProgramForecast['backtest'] {
 
 const INVALID_LISTING = 'No se pudieron cargar los pronósticos.';
 
-/** One run of the BFF listing, or ``null`` when it lacks the program or the cadence, or the requested points. */
+/** One run of the BFF listing, or ``null`` when it lacks the run id, the creation time, the program or the cadence, or the requested points. */
 function parseProgramForecast(value: unknown, includePoints: boolean): ProgramForecast | null {
   if (!isObject(value)) return null;
   const programRef = text(value['program_ref']);
+  const runId = text(value['run_id']);
+  const createdAt = text(value['created_at']);
   const cadence = value['cadence'];
-  if (programRef === null || (cadence !== 'ANUAL' && cadence !== 'SEMESTRAL')) return null;
+  if (programRef === null || runId === null || createdAt === null || (cadence !== 'ANUAL' && cadence !== 'SEMESTRAL')) return null;
   const rawPoints = value['points'];
   let points: ForecastBandPoint[] | undefined;
   if (Array.isArray(rawPoints)) {
@@ -170,14 +172,14 @@ function parseProgramForecast(value: unknown, includePoints: boolean): ProgramFo
     return null;
   }
   return {
-    run_id: text(value['run_id']) ?? '',
+    run_id: runId,
     series_code: text(value['series_code']) ?? '',
     program_ref: programRef,
     cadence,
     horizon: finiteNumber(value['horizon']) ?? 0,
     model_kind: text(value['model_kind']) ?? '',
     history_points: finiteNumber(value['history_points']) ?? 0,
-    created_at: text(value['created_at']) ?? '',
+    created_at: createdAt,
     faculty_id: finiteNumber(value['faculty_id']),
     faculty_name: text(value['faculty_name']),
     faculty_abbreviation: text(value['faculty_abbreviation']),
@@ -348,11 +350,16 @@ export function aggregateFaculty(runs: readonly ProgramForecast[]): FacultyAggre
   return { points, included: usable.length, total: runs.length };
 }
 
+/** Name the rector sees for the runs without faculty. */
+export const NO_FACULTY_LABEL = 'Sin facultad';
+/** Name the dean and the director see for the runs without faculty: for them it is not a faculty. */
+export const OTHER_PROGRAMS_LABEL = 'Otras carreras';
+
 /** Name of the faculty of a run: its name, else the abbreviation, else ``Facultad <id>``; ``Sin facultad`` without id. */
 export function facultyLabel(run: Pick<ProgramForecast, 'faculty_id' | 'faculty_name' | 'faculty_abbreviation'>): string {
   if (run.faculty_name) return run.faculty_name;
   if (run.faculty_abbreviation) return run.faculty_abbreviation;
-  return typeof run.faculty_id === 'number' ? `Facultad ${run.faculty_id}` : 'Sin facultad';
+  return typeof run.faculty_id === 'number' ? `Facultad ${run.faculty_id}` : NO_FACULTY_LABEL;
 }
 
 export interface FacultyGroup {
@@ -363,8 +370,14 @@ export interface FacultyGroup {
   programs: ProgramForecast[];
 }
 
-/** Groups runs by faculty, in order of appearance. */
-export function groupByFaculty(runs: readonly ProgramForecast[]): FacultyGroup[] {
+/**
+ * Groups runs by faculty, in order of appearance. ``noneLabel`` fixes the name of the group of runs without faculty;
+ * without it that group is named after its runs, like any other.
+ */
+export function groupByFaculty(
+  runs: readonly ProgramForecast[],
+  { noneLabel }: { noneLabel?: string } = {},
+): FacultyGroup[] {
   const groups = new Map<string, FacultyGroup>();
   for (const run of runs) {
     const id = typeof run.faculty_id === 'number' ? run.faculty_id : null;
@@ -372,9 +385,10 @@ export function groupByFaculty(runs: readonly ProgramForecast[]): FacultyGroup[]
     const group = groups.get(key);
     if (group) {
       group.programs.push(run);
-      if (run.faculty_name) group.name = run.faculty_name;
+      if (run.faculty_name && (id !== null || noneLabel === undefined)) group.name = run.faculty_name;
     } else {
-      groups.set(key, { key, id, name: facultyLabel(run), programs: [run] });
+      const name = id === null && noneLabel !== undefined ? noneLabel : facultyLabel(run);
+      groups.set(key, { key, id, name, programs: [run] });
     }
   }
   return [...groups.values()];
