@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.18.0...director-dashboard-v1.19.0) (2026-12-06)
+
+
+### Features
+
+* **academic-analytics:** permitir elegir el nivel de título en ChartFrame y Accordion (UI-106) ([#714](https://github.com/KEVIN-117/dss-system-architecture/issues/714)) ([d43f5aa](https://github.com/KEVIN-117/dss-system-architecture/commit/d43f5aadcacb418c7863a70e9a11eb424932d304))
+
 ## [1.18.0](https://github.com/KEVIN-117/dss-system-architecture/compare/director-dashboard-v1.17.0...director-dashboard-v1.18.0) (2026-12-05)
 
 
