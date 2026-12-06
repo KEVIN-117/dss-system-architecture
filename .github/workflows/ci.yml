@@ -100,8 +100,19 @@ jobs:
       - uses: ./.github/actions/setup-dss-monorepo
         with:
           nx-cache-scope: quality
-      - name: Run affected lint and tests
-        run: bun nx affected -t lint test --parallel=3
+      - name: Run affected lint
+        run: bun nx affected -t lint --parallel=3
+      - name: Run affected tests with coverage
+        run: bun nx affected -t test --parallel=3 --coverage
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: dss-monorepo-coverage
+          path: |
+            dss-monorepo/apps/*/test-output/vitest/coverage/
+            dss-monorepo/libs/**/test-output/vitest/coverage/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Run affected typecheck
         run: bun nx affected -t typecheck --parallel=3
       # Application builds run in their e2e shard next to the tests that use them.
