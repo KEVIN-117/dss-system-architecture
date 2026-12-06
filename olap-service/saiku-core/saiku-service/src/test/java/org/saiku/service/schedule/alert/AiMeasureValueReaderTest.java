@@ -135,6 +135,45 @@ public class AiMeasureValueReaderTest {
         }
     }
 
+    // ---------------- OLAP-108: query timeout reaches the per-run executor ----------------
+
+    /** Records the timeout it is given, then answers a one-cell result. */
+    private static final class TimeoutRecordingService extends ThinQueryService {
+        volatile int appliedTimeout = -1;
+
+        @Override
+        public void setQueryTimeoutSeconds(int queryTimeoutSeconds) {
+            this.appliedTimeout = queryTimeoutSeconds;
+            super.setQueryTimeoutSeconds(queryTimeoutSeconds);
+        }
+
+        @Override
+        public CellDataSet execute(ThinQuery tq) {
+            return oneCell(1.0);
+        }
+    }
+
+    @Test
+    public void appliesTheConfiguredQueryTimeoutToTheExecutorItMints() throws Exception {
+        TimeoutRecordingService executor = new TimeoutRecordingService();
+        AiMeasureValueReader reader = new AiMeasureValueReader(schemaService(), () -> executor);
+        reader.setQueryTimeoutSeconds(7);
+
+        reader.readMeasure(new AiCubeRef("conn", "cat", "schema", "Sales"), "Unit Sales", List.of());
+
+        assertEquals("alerts and snapshots honour saiku.query.timeoutSeconds", 7, executor.appliedTimeout);
+    }
+
+    @Test
+    public void keepsTheDefaultQueryTimeoutWhenNoneIsConfigured() throws Exception {
+        TimeoutRecordingService executor = new TimeoutRecordingService();
+        AiMeasureValueReader reader = new AiMeasureValueReader(schemaService(), () -> executor);
+
+        reader.readMeasure(new AiCubeRef("conn", "cat", "schema", "Sales"), "Unit Sales", List.of());
+
+        assertEquals(ThinQueryService.DEFAULT_QUERY_TIMEOUT_SECONDS, executor.appliedTimeout);
+    }
+
     // ---------------- helpers ----------------
 
     /** A minimal cube-metadata service returning a one-measure schema so the converter succeeds. */

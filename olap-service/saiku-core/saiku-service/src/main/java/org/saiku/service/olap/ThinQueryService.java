@@ -32,12 +32,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import mondrian.olap.QueryTimeoutException;
 import mondrian.olap4j.SaikuMondrianHelper;
 import org.apache.commons.lang3.StringUtils;
 import org.olap4j.Axis;
 import org.olap4j.CellSet;
 import org.olap4j.CellSetAxis;
 import org.olap4j.OlapConnection;
+import org.olap4j.OlapException;
 import org.olap4j.OlapStatement;
 import org.olap4j.Position;
 import org.olap4j.mdx.ParseTreeNode;
@@ -114,6 +116,25 @@ public class ThinQueryService implements Serializable {
     private static final AtomicLong ID_GENERATOR = new AtomicLong();
 
     private OlapDiscoverService olapDiscoverService;
+
+    /** Default cut-off for one MDX statement, below the BFF's 30 s so olap-service answers first. */
+    public static final int DEFAULT_QUERY_TIMEOUT_SECONDS = 25;
+
+    /**
+     * Seconds before Mondrian cancels a running statement; 0 or less disables the limit. Boxed so a
+     * session serialized before this field existed (absent, hence null) means "not configured" and
+     * falls back to the default instead of silently reading as 0 (no limit).
+     */
+    private Integer queryTimeoutSeconds = DEFAULT_QUERY_TIMEOUT_SECONDS;
+
+    public void setQueryTimeoutSeconds(int queryTimeoutSeconds) {
+        this.queryTimeoutSeconds = queryTimeoutSeconds;
+    }
+
+    private int effectiveQueryTimeoutSeconds() {
+        Integer configured = queryTimeoutSeconds;
+        return configured == null ? DEFAULT_QUERY_TIMEOUT_SECONDS : configured;
+    }
 
     /**
      * Optional Ossie-flavoured executor. Only invoked for {@code ThinQuery} instances with
@@ -398,6 +419,10 @@ public class ThinQueryService implements Serializable {
             queryContext.remove(ObjectKey.STATEMENT);
         }
 
+        // A rerun under the same name must never be answered with the previous run's cellset if
+        // this one fails or times out.
+        queryContext.remove(ObjectKey.RESULT);
+
         OlapStatement stmt = con.createStatement();
         queryContext.store(ObjectKey.STATEMENT, stmt);
 
@@ -405,17 +430,36 @@ public class ThinQueryService implements Serializable {
 
         try {
             String mdx = query.getParameterResolvedMdx();
-            log.info(runId + "\tType:" + query.getType() + ":\n" + mdx);
+            log.info("{}	Type:{}", runId, query.getType());
 
-            CellSet cs = stmt.executeOlapQuery(mdx);
+            final int timeoutSeconds = effectiveQueryTimeoutSeconds();
+            if (timeoutSeconds > 0) {
+                stmt.setQueryTimeout(timeoutSeconds);
+            }
+            CellSet cs;
+            try {
+                cs = stmt.executeOlapQuery(mdx);
+            } catch (OlapException e) {
+                // MondrianOlap4jStatement flattens QueryTimeoutException into a bare OlapException
+                // (message only). Restore the typed exception so callers can answer 504.
+                if (timeoutSeconds > 0 && QueryTimeouts.isMondrianTimeoutMessage(e.getMessage())) {
+                    QueryTimeoutException timeout = new QueryTimeoutException(e.getMessage());
+                    timeout.initCause(e);
+                    throw timeout;
+                }
+                throw e;
+            }
             queryContext.store(ObjectKey.RESULT, cs);
             if (query != null) {
                 queryContext.store(ObjectKey.QUERY, query);
             }
             return cs;
         } finally {
-            stmt.close();
-            queryContext.remove(ObjectKey.STATEMENT);
+            try {
+                stmt.close();
+            } finally {
+                queryContext.remove(ObjectKey.STATEMENT);
+            }
         }
     }
 
@@ -847,7 +891,7 @@ public class ThinQueryService implements Serializable {
                 return SaikuMondrianHelper.isMondrianDrillthrough(con, mdx);
             }
         } catch (Exception | Error e) {
-            log.warn("Error checking for DRILLTHROUGH: " + query.getName() + " DRILLTHROUGH MDX:" + query.getMdx(), e);
+            log.warn("Error checking for DRILLTHROUGH: " + query.getName(), e);
         }
         return false;
     }

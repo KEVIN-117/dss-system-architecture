@@ -241,6 +241,13 @@ public class AiQueryResource {
         this.asyncQueryService = a;
     }
 
+    /** OLAP-108: global admission control for {@code POST /query}; null leaves it unlimited. */
+    private org.saiku.service.olap.QueryAdmission queryAdmission;
+
+    public void setQueryAdmission(org.saiku.service.olap.QueryAdmission q) {
+        this.queryAdmission = q;
+    }
+
     /**
      * Resolve the current caller's principal name (the async-handle owner) from
      * the Spring Security context. {@code null} when unauthenticated / no
@@ -469,10 +476,36 @@ public class AiQueryResource {
             return error("validation failed");
         }
 
+        // OLAP-108: take a slot only now, after authentication and validation, so a rejected
+        // request never consumes capacity. Released in the finally below on every outcome.
+        boolean admitted = false;
+        if (queryAdmission != null) {
+            if (!queryAdmission.tryAcquire()) {
+                log.warn("OLAP query refused reason=RATE_LIMITED cube={}", req.getCube());
+                return limitResponse(
+                        Response.Status.TOO_MANY_REQUESTS,
+                        AiQueryResponse.Status.RATE_LIMITED,
+                        "Too many queries are running. Retry shortly.");
+            }
+            admitted = true;
+        }
+
         CellDataSet cds;
         try {
             cds = thinQueryService.execute(tq);
         } catch (RuntimeException e) {
+            // OLAP-108: Mondrian cut the query at saiku.query.timeoutSeconds.
+            if (org.saiku.service.olap.QueryTimeouts.isTimeout(e)) {
+                log.warn(
+                        "OLAP query cut reason=TIMEOUT cube={} elapsedMs={}",
+                        req.getCube(),
+                        System.currentTimeMillis() - start);
+                releaseFailedQueryContext(tq);
+                return limitResponse(
+                        Response.Status.GATEWAY_TIMEOUT,
+                        AiQueryResponse.Status.TIMEOUT,
+                        "The query exceeded the time limit.");
+            }
             // Translate well-known Mondrian "MDX object not found" errors into
             // a clean 400 VALIDATION_ERROR pointing at the offending member.
             // Without this, agents that supply a member ref the schema accepts
@@ -489,6 +522,10 @@ public class AiQueryResource {
             if (pathErr != null) return pathErr;
             log.error("AI query execution failed", e);
             return error("execute failed");
+        } finally {
+            if (admitted) {
+                queryAdmission.release();
+            }
         }
 
         // saiku#915 / saiku-cloud MCP smoke-test 2026-05-23: a follow-up
@@ -1837,6 +1874,13 @@ public class AiQueryResource {
             // is thrown the moment the worker touches thinQueryService.
             RequestAttributes attrs = RequestContextHolder.getRequestAttributes();
             handle = asyncQueryService.submit(tq, attrs);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // OLAP-108: the async queue is full (or shutting down) - saturation, not a fault.
+            log.warn("AI async submit refused reason=RATE_LIMITED");
+            return limitResponse(
+                    Response.Status.TOO_MANY_REQUESTS,
+                    AiQueryResponse.Status.RATE_LIMITED,
+                    "Too many queries are queued. Retry shortly.");
         } catch (RuntimeException e) {
             log.error("AI async submit failed", e);
             return error("submit failed");
@@ -2993,7 +3037,7 @@ public class AiQueryResource {
             String mdx = "SELECT {[Measures].[" + measure + "]} ON COLUMNS, " + level
                     + ".Members ON ROWS FROM [" + cube + "] WHERE [Scenario].[Scenario].[" + scenario.getId()
                     + "]";
-            log.info("Scenario what-if MDX: {}", mdx);
+            log.info("Scenario what-if cube={} scenario={}", cube, scenario.getId());
             try (org.olap4j.OlapStatement st = con.createStatement()) {
                 // 1) actuals under the (empty) scenario
                 org.olap4j.CellSet actual = st.executeOlapQuery(mdx);
@@ -3144,6 +3188,27 @@ public class AiQueryResource {
                 .entity(resp)
                 .type(MediaType.APPLICATION_JSON)
                 .build();
+    }
+
+    /** OLAP-108: drop the per-session context of a cut query so repeated timeouts do not pile up. */
+    private void releaseFailedQueryContext(ThinQuery tq) {
+        try {
+            thinQueryService.deleteQuery(tq.getName());
+        } catch (RuntimeException e) {
+            log.warn("Could not release the context of a timed-out query");
+        }
+    }
+
+    /** OLAP-108: 429 / 504 envelope; the body carries no MDX, user or scope. */
+    private Response limitResponse(Response.Status http, AiQueryResponse.Status status, String message) {
+        AiQueryResponse resp = new AiQueryResponse();
+        resp.setStatus(status);
+        resp.setError(message);
+        Response.ResponseBuilder b = Response.status(http).entity(resp).type(MediaType.APPLICATION_JSON);
+        if (http == Response.Status.TOO_MANY_REQUESTS) {
+            b.header("Retry-After", "1");
+        }
+        return b.build();
     }
 
     private Response error(String message) {

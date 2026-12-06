@@ -69,6 +69,8 @@ public class OlapQuery implements IQuery {
 
     private OlapStatement statement = null;
 
+    private int queryTimeoutSeconds;
+
     private final OlapConnection connection;
 
     private ICellSetFormatter formatter;
@@ -250,6 +252,11 @@ public class OlapQuery implements IQuery {
         return query.getName();
     }
 
+    public void setQueryTimeoutSeconds(int seconds) {
+        this.queryTimeoutSeconds = seconds;
+    }
+
+    @Override
     public CellSet execute() throws Exception {
         try {
             if (statement != null) {
@@ -275,6 +282,9 @@ public class OlapQuery implements IQuery {
             this.connection.setCatalog(catalog.getName());
             OlapStatement stmt = connection.createStatement();
             this.statement = stmt;
+            if (queryTimeoutSeconds > 0) {
+                stmt.setQueryTimeout(queryTimeoutSeconds);
+            }
             CellSet cellSet = stmt.executeOlapQuery(mdx);
             if (scenario != null && query.getDimension(SCENARIO) != null) {
                 QueryDimension dimension = query.getDimension(SCENARIO);

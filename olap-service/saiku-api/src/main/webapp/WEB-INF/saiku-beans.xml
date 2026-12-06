@@ -148,6 +148,8 @@
     <bean id="olapQueryBean" scope="session" class="org.saiku.service.olap.OlapQueryService" destroy-method="destroy">
         <aop:scoped-proxy/>
         <property name="olapDiscoverService" ref="olapDiscoverServiceBean"/>
+        <!-- OLAP-108: same per-statement limit as thinQueryBean, for the legacy query resources -->
+        <property name="queryTimeoutSeconds" value="${saiku.query.timeoutSeconds:25}"/>
     </bean>
 
 
@@ -196,6 +198,16 @@
         <property name="queryCoalescer" ref="queryCoalescerBean"/>
         <!-- Ossie query executor: takes over when ThinQuery.queryType = "OSSIE". -->
         <property name="ossieQueryService" ref="ossieQueryServiceBean"/>
+        <!-- OLAP-108: per-statement time limit in seconds (0 = no limit). Applies to everything that runs
+             through ThinQueryService: ai/query, /query/execute, /query/execute-async, exports, snapshots and
+             subscriptions. timeoutSeconds + admissionWaitMs/1000 + margin must stay below the BFF's 30 s. -->
+        <property name="queryTimeoutSeconds" value="${saiku.query.timeoutSeconds:25}"/>
+    </bean>
+
+    <!-- OLAP-108: global cap on concurrent POST /ai/query executions; singleton, shared by all requests -->
+    <bean id="queryAdmissionBean" class="org.saiku.service.olap.QueryAdmission">
+        <constructor-arg index="0" value="${saiku.query.maxConcurrent:16}"/>
+        <constructor-arg index="1" value="${saiku.query.admissionWaitMs:0}"/>
     </bean>
 
     <!-- Ossie query executor. Consults OssieDiscoverService for the semantic model
@@ -512,6 +524,7 @@
         <property name="thinQueryService" ref="thinQueryBean"/>
         <property name="cubeMetadataService" ref="aiCubeMetadataServiceBean"/>
         <property name="asyncQueryService" ref="asyncQueryServiceBean"/>
+        <property name="queryAdmission" ref="queryAdmissionBean"/>
         <!-- Saved-query resolver (POST /query/saved) loads a .saiku
              file from the JCR + runs it as a ThinQuery. Powers the
              dashboard reference-tile binding. -->
@@ -1256,6 +1269,8 @@
         <constructor-arg ref="userServiceBean"/>
         <constructor-arg ref="queryCoalescerBean"/>
         <constructor-arg ref="ossieQueryServiceBean"/>
+        <!-- OLAP-108: same per-statement limit as thinQueryBean, so alerts and snapshots honour it -->
+        <property name="queryTimeoutSeconds" value="${saiku.query.timeoutSeconds:25}"/>
     </bean>
 
     <!-- Webhook channel: POSTs a small JSON body via the JDK HttpClient to the
