@@ -43,7 +43,7 @@ Un hook (`.claude/hooks/guard-heavy-commands.sh`) bloquea los comandos que rompe
 
 ```bash
 ./mvnw -q -DskipTests compile
-./mvnw -q test -Dtest='MiClaseTest'
+./mvnw -q test -Dtest='MiClaseTest'   # deja target/site/jacoco/index.html (con un solo test, el % es parcial)
 ./mvnw -q test -Dtest='MiClaseTest#metodo'
 ./mvnw -q test -Dtest='ArchitectureTest'
 # formato: todavía no hay Spotless (deuda D10). No corras spotless:apply.
@@ -53,7 +53,7 @@ Un hook (`.claude/hooks/guard-heavy-commands.sh`) bloquea los comandos que rompe
 
 ```bash
 ./gradlew --no-daemon compileJava
-./gradlew --no-daemon test --tests 'chronos.dw.admin.MiClaseTest'
+./gradlew --no-daemon test --tests 'chronos.dw.admin.MiClaseTest'   # deja build/reports/jacoco/test/html/index.html (con un solo test, el % es parcial)
 ./gradlew --no-daemon test --tests 'chronos.dw.admin.MiClaseTest.metodo'
 ./gradlew --no-daemon spotlessApply
 ./gradlew --no-daemon lint

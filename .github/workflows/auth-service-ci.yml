@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/auth-service-ci.yml"
+      - ".github/scripts/jacoco_summary*.py"
       - ".env.example"
       - "docker-compose.yml"
       - "auth-service/**"
@@ -72,6 +73,20 @@ jobs:
       - name: Build and run complete test suite
         working-directory: auth-service
         run: bash ./mvnw --batch-mode --no-transfer-progress clean package
+
+      - name: Test coverage summary script
+        run: python3 -m unittest discover -s .github/scripts -p '*_test.py'
+
+      - name: Coverage summary
+        run: python3 .github/scripts/jacoco_summary.py auth-service/target/site/jacoco/jacoco.xml auth-service >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: auth-service-coverage
+          path: auth-service/target/site/jacoco/
+          if-no-files-found: error
+          retention-days: 7
 
       - uses: docker/setup-buildx-action@v3
 

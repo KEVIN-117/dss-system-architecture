@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/**"
+      - ".github/scripts/jacoco_summary*.py"
       - ".github/release-please-config.json"
       - ".release-please-manifest.json"
       - ".env.example"
@@ -142,6 +143,7 @@ jobs:
             auth:
               - *shared
               - ".github/workflows/auth-service-ci.yml"
+              - ".github/scripts/jacoco_summary*.py"
               - "auth-service/**"
               - "infra/keycloak/realm/**"
               - "infra/rabbitmq/**"
@@ -172,6 +174,7 @@ jobs:
             dw_control:
               - *shared
               - ".github/workflows/dw-control-service-ci.yml"
+              - ".github/scripts/jacoco_summary*.py"
               - "dw-control-service/**"
               - "infra/keycloak/realm/**"
               - "docs/envs/dw-control-service.md"
