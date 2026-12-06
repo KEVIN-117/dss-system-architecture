@@ -297,6 +297,16 @@ describe('request deadline', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('keeps the caller abort reason when the signal is already aborted', async () => {
+    const fetchMock = stubSilentFetch();
+    const reason = new Error('filter changed');
+    const already = new AbortController();
+    already.abort(reason);
+
+    await expect(listProgramForecasts('APPLICATIONS_BY_PROGRAM', 'SEMESTRAL', { signal: already.signal })).rejects.toBe(reason);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('clears the deadline once the response arrives', async () => {
     const fetchMock = vi.fn<typeof fetch>(() =>
       Promise.resolve(new Response(JSON.stringify({ forecasts: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })),

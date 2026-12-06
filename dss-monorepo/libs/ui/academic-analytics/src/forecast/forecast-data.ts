@@ -69,7 +69,7 @@ const timeoutError = () => new ForecastRequestError('El servicio de pronósticos
 const isAbortError = (error: unknown): boolean => error instanceof DOMException && error.name === 'AbortError';
 
 async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
-  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+  signal?.throwIfAborted();
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
