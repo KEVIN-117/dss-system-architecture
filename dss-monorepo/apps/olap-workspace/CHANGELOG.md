@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.11.0...olap-workspace-v1.12.0) (2026-12-06)
+
+
+### Features
+
+* **academic-analytics:** permitir elegir el nivel de título en ChartFrame y Accordion (UI-106) ([#714](https://github.com/KEVIN-117/dss-system-architecture/issues/714)) ([d43f5aa](https://github.com/KEVIN-117/dss-system-architecture/commit/d43f5aadcacb418c7863a70e9a11eb424932d304))
+
 ## [1.11.0](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-workspace-v1.10.0...olap-workspace-v1.11.0) (2026-12-05)
 
 
