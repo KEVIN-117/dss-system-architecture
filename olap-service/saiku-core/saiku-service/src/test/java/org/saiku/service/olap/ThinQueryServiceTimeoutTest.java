@@ -7,6 +7,7 @@ package org.saiku.service.olap;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -38,6 +39,7 @@ public class ThinQueryServiceTimeoutTest {
 
     private final List<String> calls = new ArrayList<>();
     private Throwable executeFailure;
+    private Throwable closeFailure;
     private CellSet executeResult;
     private ThinQueryService service;
     private ThinQuery query;
@@ -62,6 +64,9 @@ public class ThinQueryServiceTimeoutTest {
                     return executeResult;
                 case "close":
                     calls.add("close");
+                    if (closeFailure != null) {
+                        throw closeFailure;
+                    }
                     return null;
                 default:
                     return defaultValue(m);
@@ -181,5 +186,59 @@ public class ThinQueryServiceTimeoutTest {
         } catch (OlapException expected) {
             assertSame(executeFailure, expected);
         }
+    }
+
+    @Test
+    public void removesTheStatementFromTheContextEvenWhenCloseFails() throws Exception {
+        service.setQueryTimeoutSeconds(1);
+        closeFailure = new java.sql.SQLException("close failed");
+
+        try {
+            service.executeInternalQuery(query);
+            fail("the close failure surfaces");
+        } catch (java.sql.SQLException expected) {
+            assertSame(closeFailure, expected);
+        }
+
+        assertFalse(
+                "a failing close must not leave the statement in the context",
+                service.getContext("q-timeout").contains(ObjectKey.STATEMENT));
+    }
+
+    @Test
+    public void aTimedOutRerunDoesNotKeepThePreviousResult() throws Exception {
+        service.setQueryTimeoutSeconds(1);
+        service.executeInternalQuery(query);
+        assertSame(executeResult, service.getContext("q-timeout").getOlapResult());
+
+        executeFailure = mondrianTimeout();
+        try {
+            service.executeInternalQuery(query);
+            fail("the rerun times out");
+        } catch (QueryTimeoutException expected) {
+            // expected
+        }
+
+        assertNull(
+                "the cellset of the earlier run is not served for the failed one",
+                service.getContext("q-timeout").getOlapResult());
+    }
+
+    @Test
+    public void aSessionRestoredWithoutTheTimeoutFieldKeepsTheDefaultLimit() throws Exception {
+        // A session serialized before this field existed deserializes it as absent (null), which
+        // must mean "not configured" and never "0 = no limit".
+        java.lang.reflect.Field f = ThinQueryService.class.getDeclaredField("queryTimeoutSeconds");
+        f.setAccessible(true);
+        f.set(service, null);
+
+        service.executeInternalQuery(query);
+
+        assertEquals(
+                List.of(
+                        "setQueryTimeout=" + ThinQueryService.DEFAULT_QUERY_TIMEOUT_SECONDS,
+                        "executeOlapQuery",
+                        "close"),
+                calls);
     }
 }

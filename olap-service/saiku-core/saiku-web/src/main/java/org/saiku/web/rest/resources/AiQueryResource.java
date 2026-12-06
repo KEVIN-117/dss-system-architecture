@@ -500,6 +500,7 @@ public class AiQueryResource {
                         "OLAP query cut reason=TIMEOUT cube={} elapsedMs={}",
                         req.getCube(),
                         System.currentTimeMillis() - start);
+                releaseFailedQueryContext(tq);
                 return limitResponse(
                         Response.Status.GATEWAY_TIMEOUT,
                         AiQueryResponse.Status.TIMEOUT,
@@ -1873,6 +1874,13 @@ public class AiQueryResource {
             // is thrown the moment the worker touches thinQueryService.
             RequestAttributes attrs = RequestContextHolder.getRequestAttributes();
             handle = asyncQueryService.submit(tq, attrs);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // OLAP-108: the async queue is full (or shutting down) - saturation, not a fault.
+            log.warn("AI async submit refused reason=RATE_LIMITED");
+            return limitResponse(
+                    Response.Status.TOO_MANY_REQUESTS,
+                    AiQueryResponse.Status.RATE_LIMITED,
+                    "Too many queries are queued. Retry shortly.");
         } catch (RuntimeException e) {
             log.error("AI async submit failed", e);
             return error("submit failed");
@@ -3029,7 +3037,7 @@ public class AiQueryResource {
             String mdx = "SELECT {[Measures].[" + measure + "]} ON COLUMNS, " + level
                     + ".Members ON ROWS FROM [" + cube + "] WHERE [Scenario].[Scenario].[" + scenario.getId()
                     + "]";
-            log.info("Scenario what-if MDX: {}", mdx);
+            log.info("Scenario what-if cube={} scenario={}", cube, scenario.getId());
             try (org.olap4j.OlapStatement st = con.createStatement()) {
                 // 1) actuals under the (empty) scenario
                 org.olap4j.CellSet actual = st.executeOlapQuery(mdx);
@@ -3180,6 +3188,15 @@ public class AiQueryResource {
                 .entity(resp)
                 .type(MediaType.APPLICATION_JSON)
                 .build();
+    }
+
+    /** OLAP-108: drop the per-session context of a cut query so repeated timeouts do not pile up. */
+    private void releaseFailedQueryContext(ThinQuery tq) {
+        try {
+            thinQueryService.deleteQuery(tq.getName());
+        } catch (RuntimeException e) {
+            log.warn("Could not release the context of a timed-out query");
+        }
     }
 
     /** OLAP-108: 429 / 504 envelope; the body carries no MDX, user or scope. */

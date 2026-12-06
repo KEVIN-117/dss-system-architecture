@@ -15,6 +15,9 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import mondrian.olap.QueryTimeoutException;
@@ -42,6 +45,7 @@ public class AiQueryResourceLimitsTest {
 
     private AiQueryResource resource;
     private final AtomicInteger executions = new AtomicInteger();
+    private final java.util.List<String> deletedQueries = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     /** Behaviour of the stubbed execute, swapped per test. */
     private interface Execution {
@@ -64,6 +68,11 @@ public class AiQueryResourceLimitsTest {
         resource = new AiQueryResource();
         resource.setCubeMetadataService(ref -> schema);
         resource.setThinQueryService(new ThinQueryService() {
+            @Override
+            public void deleteQuery(String queryName) {
+                deletedQueries.add(queryName);
+            }
+
             @Override
             public CellDataSet execute(ThinQuery tq) {
                 executions.incrementAndGet();
@@ -105,6 +114,36 @@ public class AiQueryResourceLimitsTest {
     }
 
     @Test
+    public void dropsTheQueryContextOfATimedOutQuery() {
+        execution = () -> {
+            throw new SaikuServiceException("cut", new QueryTimeoutException("cut"));
+        };
+
+        assertEquals(504, resource.executeAi(request(), "records").getStatus());
+        assertEquals("the failed query's context is released", 1, deletedQueries.size());
+
+        assertEquals(504, resource.executeAi(request(), "records").getStatus());
+        assertEquals("every repeated timeout releases its own context", 2, deletedQueries.size());
+    }
+
+    @Test
+    public void answersRateLimitedWhenTheAiAsyncQueueIsFull() {
+        resource.setAsyncQueryService(new org.saiku.service.async.AsyncQueryService() {
+            @Override
+            public org.saiku.service.async.AsyncQueryHandle submit(
+                    ThinQuery query, org.springframework.web.context.request.RequestAttributes attrs) {
+                throw new java.util.concurrent.RejectedExecutionException("queue full");
+            }
+        });
+
+        Response resp = resource.executeAiAsync(request());
+
+        assertEquals(429, resp.getStatus());
+        assertEquals(AiQueryResponse.Status.RATE_LIMITED, body(resp).getStatus());
+        assertEquals("1", resp.getHeaderString("Retry-After"));
+    }
+
+    @Test
     public void answersRateLimitedWhenNoSlotIsFree() throws Exception {
         QueryAdmission admission = new QueryAdmission(1, 0);
         resource.setQueryAdmission(admission);
@@ -115,20 +154,26 @@ public class AiQueryResourceLimitsTest {
             release.await(10, TimeUnit.SECONDS);
             return new CellDataSet();
         };
-        Thread first = new Thread(() -> {
-            try {
-                resource.executeAi(request(), "records");
-            } catch (RuntimeException ignored) {
-                // the empty result set may not render; only the admission outcome matters here
-            }
-        });
-        first.start();
-        assertTrue("first query is running", inside.await(10, TimeUnit.SECONDS));
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        Response resp;
+        try {
+            Future<?> first = pool.submit(() -> {
+                try {
+                    resource.executeAi(request(), "records");
+                } catch (RuntimeException ignored) {
+                    // the empty result set may not render; only the admission outcome matters here
+                }
+            });
+            assertTrue("first query is running", inside.await(10, TimeUnit.SECONDS));
 
-        Response resp = resource.executeAi(request(), "records");
+            resp = resource.executeAi(request(), "records");
 
-        release.countDown();
-        first.join(10_000);
+            release.countDown();
+            first.get(10, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
         assertEquals(429, resp.getStatus());
         assertEquals(AiQueryResponse.Status.RATE_LIMITED, body(resp).getStatus());
         assertNotNull("tells the client when to retry", resp.getHeaderString("Retry-After"));

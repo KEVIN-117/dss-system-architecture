@@ -7,6 +7,11 @@ package org.saiku.service.olap;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 
 /** OLAP-108: global (not per-user) admission control for MDX queries. */
@@ -31,19 +36,21 @@ public class QueryAdmissionTest {
 
     @Test
     public void waitsForASlotWithinTheAdmissionWindow() throws Exception {
-        final QueryAdmission admission = new QueryAdmission(1, 2000);
+        final QueryAdmission admission = new QueryAdmission(1, 5000);
         assertTrue(admission.tryAcquire());
-        Thread releaser = new Thread(() -> {
-            try {
-                Thread.sleep(100);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            CountDownLatch waiting = new CountDownLatch(1);
+            Future<Boolean> second = pool.submit(() -> {
+                waiting.countDown();
+                return admission.tryAcquire();
+            });
+            assertTrue(waiting.await(10, TimeUnit.SECONDS));
             admission.release();
-        });
-        releaser.start();
-        assertTrue("a slot freed inside the wait window is granted", admission.tryAcquire());
-        releaser.join();
+            assertTrue("a slot freed inside the wait window is granted", second.get(10, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test

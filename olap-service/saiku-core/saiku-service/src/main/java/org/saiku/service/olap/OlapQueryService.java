@@ -69,6 +69,21 @@ public class OlapQueryService implements Serializable {
      */
     private static final long serialVersionUID = -7615296596528274904L;
 
+    /**
+     * OLAP-108: per-statement limit in seconds for the legacy query path (0 = no limit). Boxed so a
+     * session serialized before this field existed falls back to the default, not to "no limit".
+     */
+    private Integer queryTimeoutSeconds = ThinQueryService.DEFAULT_QUERY_TIMEOUT_SECONDS;
+
+    public void setQueryTimeoutSeconds(int queryTimeoutSeconds) {
+        this.queryTimeoutSeconds = queryTimeoutSeconds;
+    }
+
+    private int effectiveQueryTimeoutSeconds() {
+        Integer configured = queryTimeoutSeconds;
+        return configured == null ? ThinQueryService.DEFAULT_QUERY_TIMEOUT_SECONDS : configured;
+    }
+
     private static final Logger log = LoggerFactory.getLogger(OlapQueryService.class);
 
     private OlapDiscoverService olapDiscoverService;
@@ -198,9 +213,10 @@ public class OlapQueryService implements Serializable {
                 query = applyTag(query, con, query.getTag());
             }
 
-            String mdx = query.getMdx();
-            log.info(runId + "\tType:" + query.getType() + ":\n" + mdx);
+            // OLAP-108: never log the MDX; it carries the academic-scope filters.
+            log.info("{}\tType:{}", runId, query.getType());
 
+            query.setQueryTimeoutSeconds(effectiveQueryTimeoutSeconds());
             CellSet cellSet = query.execute();
             Long exec = (new Date()).getTime();
 
@@ -547,7 +563,7 @@ public class OlapQueryService implements Serializable {
                     getQuery(queryName).getCube().getConnection());
             return SaikuMondrianHelper.isMondrianDrillthrough(con, drillthroughMdx);
         } catch (Exception | Error e) {
-            log.warn("Error checking for DRILLTHROUGH: " + queryName + " DRILLTHROUGH MDX:" + drillthroughMdx, e);
+            log.warn("Error checking for DRILLTHROUGH: " + queryName, e);
         }
         return false;
     }
@@ -560,8 +576,7 @@ public class OlapQueryService implements Serializable {
             stmt = con.createStatement();
             return stmt.executeQuery(drillthroughMdx);
         } catch (SQLException e) {
-            throw new SaikuServiceException(
-                    "Error DRILLTHROUGH: " + queryName + " DRILLTHROUGH MDX:" + drillthroughMdx, e);
+            throw new SaikuServiceException("Error DRILLTHROUGH: " + queryName, e);
         } finally {
             try {
                 if (stmt != null) stmt.close();
@@ -722,6 +737,7 @@ public class OlapQueryService implements Serializable {
                 log.info("Using scenario:" + s + " : cell:" + position + " value" + value);
             }
 
+            query.setQueryTimeoutSeconds(effectiveQueryTimeoutSeconds());
             CellSet cs1 = query.execute();
             query.storeCellset(cs1);
 

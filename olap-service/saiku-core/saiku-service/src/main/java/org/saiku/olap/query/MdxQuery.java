@@ -57,6 +57,7 @@ public class MdxQuery implements IQuery {
     private Scenario scenario;
     private CellSet cellset;
     private OlapStatement statement;
+    private int queryTimeoutSeconds;
 
     private ICellSetFormatter formatter;
 
@@ -134,6 +135,11 @@ public class MdxQuery implements IQuery {
         return false;
     }
 
+    @Override
+    public void setQueryTimeoutSeconds(int seconds) {
+        this.queryTimeoutSeconds = seconds;
+    }
+
     public CellSet execute() throws Exception {
         try {
             if (statement != null) {
@@ -145,6 +151,9 @@ public class MdxQuery implements IQuery {
             con.setCatalog(getSaikuCube().getCatalog());
             OlapStatement stmt = con.createStatement();
             this.statement = stmt;
+            if (queryTimeoutSeconds > 0) {
+                stmt.setQueryTimeout(queryTimeoutSeconds);
+            }
 
             return stmt.executeOlapQuery(mdx);
         } finally {

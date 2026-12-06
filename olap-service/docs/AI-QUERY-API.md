@@ -791,7 +791,7 @@ environment variables; no rebuild is needed.
 | Property | Default | Meaning |
 |---|---|---|
 | `saiku.query.timeoutSeconds` | `25` | Maximum run time of one MDX statement. `0` disables the limit. |
-| `saiku.query.maxConcurrent` | `16` | Maximum `POST /ai/query` executions running at once, across all users. |
+| `saiku.query.maxConcurrent` | `16` | Maximum concurrent executions of `AiQueryResource.executeAi`, across all users. It counts every caller of that method, including the internal ones (GraphQL, MCP), not only `POST /ai/query`. |
 | `saiku.query.admissionWaitMs` | `0` | How long a request waits for a free slot before it is refused. |
 
 **Timeout (HTTP 504).** When a statement runs past
@@ -800,7 +800,8 @@ and the response is `504` with `status: "TIMEOUT"`. The default sits below
 the 30 s a typical gateway allows, so the caller gets this structured answer
 instead of a dropped connection. The time limit applies to everything that
 runs through `ThinQueryService`: `/ai/query`, `/query/execute`,
-`/query/execute-async`, exports, snapshots and subscriptions. Keep
+`/query/execute-async`, exports, snapshots and subscriptions. The legacy
+query resources (`OlapQueryService`) apply the same limit. Keep
 `timeoutSeconds + admissionWaitMs / 1000 + margin` below the BFF timeout
 (30 s), or the BFF gives up before olap-service can answer. Raise the limit
 only for cubes whose legitimate queries are slower, and raise the gateway
@@ -813,8 +814,8 @@ query is not run. The slot is taken only after authentication and
 validation succeed, and it is always released, even when the query fails or
 times out. A short wait (for example `500`) smooths small bursts; raise
 `maxConcurrent` only if the warehouse connection pool can serve it.
-`POST /query/execute-async` answers `429` with `status: "RATE_LIMITED"` the
-same way when its queue is full.
+`POST /query/execute-async` and `POST /ai/query/execute-async` answer `429`
+with `status: "RATE_LIMITED"` the same way when their queue is full.
 
 Neither response includes the MDX, the user, or the caller's academic scope.
 

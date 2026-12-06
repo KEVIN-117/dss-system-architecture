@@ -44,6 +44,9 @@ public interface IQuery {
 
     CellSet execute() throws Exception;
 
+    /** OLAP-108: per-statement time limit in seconds applied by {@link #execute()}; 0 or less means none. */
+    void setQueryTimeoutSeconds(int seconds);
+
     String getMdx();
 
     void resetQuery();

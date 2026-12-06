@@ -148,6 +148,8 @@
     <bean id="olapQueryBean" scope="session" class="org.saiku.service.olap.OlapQueryService" destroy-method="destroy">
         <aop:scoped-proxy/>
         <property name="olapDiscoverService" ref="olapDiscoverServiceBean"/>
+        <!-- OLAP-108: same per-statement limit as thinQueryBean, for the legacy query resources -->
+        <property name="queryTimeoutSeconds" value="${saiku.query.timeoutSeconds:25}"/>
     </bean>
 
 
