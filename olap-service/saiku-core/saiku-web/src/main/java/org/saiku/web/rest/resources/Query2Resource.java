@@ -421,6 +421,17 @@ public class Query2Resource {
                     .entity(body)
                     .type(MediaType.APPLICATION_JSON)
                     .build();
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // OLAP-108: the async queue is full (or shutting down). That is saturation, not a fault.
+            log.warn("Async query refused reason=RATE_LIMITED");
+            Map<String, Object> limited = new java.util.LinkedHashMap<>();
+            limited.put("status", "RATE_LIMITED");
+            limited.put("error", "Too many queries are queued. Retry shortly.");
+            return Response.status(429)
+                    .header("Retry-After", "1")
+                    .entity(limited)
+                    .type(MediaType.APPLICATION_JSON)
+                    .build();
         } catch (Exception e) {
             log.error("Cannot submit async query", e);
             // saiku#1973 — a denied datasource is a 403 with a generic body, not a 500 that

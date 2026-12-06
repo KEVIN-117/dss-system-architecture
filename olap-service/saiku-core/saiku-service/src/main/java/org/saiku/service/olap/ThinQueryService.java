@@ -115,6 +115,16 @@ public class ThinQueryService implements Serializable {
 
     private OlapDiscoverService olapDiscoverService;
 
+    /** Default cut-off for one MDX statement, below the BFF's 30 s so olap-service answers first. */
+    static final int DEFAULT_QUERY_TIMEOUT_SECONDS = 25;
+
+    /** Seconds before Mondrian cancels a running statement; 0 or less disables the limit. */
+    private int queryTimeoutSeconds = DEFAULT_QUERY_TIMEOUT_SECONDS;
+
+    public void setQueryTimeoutSeconds(int queryTimeoutSeconds) {
+        this.queryTimeoutSeconds = queryTimeoutSeconds;
+    }
+
     /**
      * Optional Ossie-flavoured executor. Only invoked for {@code ThinQuery} instances with
      * {@code queryType=OSSIE}; null in non-Ossie deployments (existing MDX-only setups continue
@@ -407,6 +417,9 @@ public class ThinQueryService implements Serializable {
             String mdx = query.getParameterResolvedMdx();
             log.info(runId + "\tType:" + query.getType() + ":\n" + mdx);
 
+            if (queryTimeoutSeconds > 0) {
+                stmt.setQueryTimeout(queryTimeoutSeconds);
+            }
             CellSet cs = stmt.executeOlapQuery(mdx);
             queryContext.store(ObjectKey.RESULT, cs);
             if (query != null) {

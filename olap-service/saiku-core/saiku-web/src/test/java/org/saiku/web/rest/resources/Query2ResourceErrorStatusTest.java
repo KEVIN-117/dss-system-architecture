@@ -177,4 +177,29 @@ public class Query2ResourceErrorStatusTest {
         assertNotNull("media type must be set", resp.getMediaType());
         assertEquals(MediaType.APPLICATION_JSON, resp.getMediaType().toString());
     }
+
+    /** OLAP-108: a full async queue is saturation, not a server fault. */
+    @Test
+    public void answersRateLimitedWhenTheAsyncQueueIsFull() {
+        Query2Resource resource = new Query2Resource();
+        resource.setThinQueryService(new ExplodingThinQueryService(new IllegalStateException("unused")));
+        resource.setAsyncQueryService(new org.saiku.service.async.AsyncQueryService() {
+            @Override
+            public org.saiku.service.async.AsyncQueryHandle submit(
+                    ThinQuery query, org.springframework.web.context.request.RequestAttributes attrs) {
+                throw new java.util.concurrent.RejectedExecutionException("queue full: SELECT secret");
+            }
+        });
+        ThinQuery tq = new ThinQuery();
+        tq.setName("async-limit");
+        tq.setMdx("SELECT secret FROM [stub]");
+
+        Response resp = resource.executeAsync(tq);
+
+        assertEquals(429, resp.getStatus());
+        assertNotNull("tells the client when to retry", resp.getHeaderString("Retry-After"));
+        java.util.Map<?, ?> body = (java.util.Map<?, ?>) resp.getEntity();
+        assertEquals("RATE_LIMITED", body.get("status"));
+        assertTrue("the body must not echo the MDX", !body.toString().contains("SELECT"));
+    }
 }

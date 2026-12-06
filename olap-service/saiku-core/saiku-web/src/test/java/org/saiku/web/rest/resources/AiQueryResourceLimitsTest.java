@@ -1,0 +1,180 @@
+/*
+ *   Copyright 2026 Spicule Ltd
+ *   Apache License, Version 2.0.
+ */
+package org.saiku.web.rest.resources;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import jakarta.ws.rs.core.Response;
+import java.util.Collections;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import mondrian.olap.QueryTimeoutException;
+import org.junit.Before;
+import org.junit.Test;
+import org.saiku.olap.dto.resultset.CellDataSet;
+import org.saiku.olap.query2.ThinQuery;
+import org.saiku.service.olap.QueryAdmission;
+import org.saiku.service.olap.ThinQueryService;
+import org.saiku.service.olap.ai.AiAxisSelection;
+import org.saiku.service.olap.ai.AiCubeRef;
+import org.saiku.service.olap.ai.AiMeasureSelection;
+import org.saiku.service.olap.ai.AiQueryRequest;
+import org.saiku.service.olap.ai.AiQueryResponse;
+import org.saiku.service.olap.ai.AiSchema;
+import org.saiku.service.util.exception.SaikuServiceException;
+
+/** OLAP-108: query timeout (504) and admission control (429) on {@code POST /ai/query}. */
+public class AiQueryResourceLimitsTest {
+
+    private AiQueryResource resource;
+    private final AtomicInteger executions = new AtomicInteger();
+
+    /** Behaviour of the stubbed execute, swapped per test. */
+    private interface Execution {
+        CellDataSet run() throws Exception;
+    }
+
+    private Execution execution;
+
+    @Before
+    public void setUp() {
+        AiSchema schema = new AiSchema("foodmart/FoodMart/FoodMart/Sales", "Sales", "[FoodMart].[Sales]");
+        schema.measures.put(
+                AiSchema.key("Store Sales"), new AiSchema.Measure("Store Sales", "[Measures].[Store Sales]"));
+        AiSchema.Dimension time = new AiSchema.Dimension("Time", "[Time]");
+        AiSchema.Hierarchy timeBy = new AiSchema.Hierarchy("Time By", "[Time].[Time By]");
+        timeBy.levels.put(AiSchema.key("Year"), new AiSchema.Level("Year", "[Time].[Time By].[Year]"));
+        time.hierarchies.put(AiSchema.key("Time By"), timeBy);
+        schema.dimensions.put(AiSchema.key("Time"), time);
+
+        resource = new AiQueryResource();
+        resource.setCubeMetadataService(ref -> schema);
+        resource.setThinQueryService(new ThinQueryService() {
+            @Override
+            public CellDataSet execute(ThinQuery tq) {
+                executions.incrementAndGet();
+                try {
+                    return execution.run();
+                } catch (RuntimeException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new SaikuServiceException("Can't execute query", e);
+                }
+            }
+        });
+        execution = CellDataSet::new;
+    }
+
+    private static AiQueryRequest request() {
+        AiQueryRequest req = new AiQueryRequest();
+        req.setCube(new AiCubeRef("foodmart", "FoodMart", "FoodMart", "Sales"));
+        req.setMeasures(Collections.singletonList(new AiMeasureSelection("Store Sales")));
+        req.setRows(Collections.singletonList(new AiAxisSelection("Time", "Time By", "Year")));
+        return req;
+    }
+
+    private static AiQueryResponse body(Response r) {
+        return (AiQueryResponse) r.getEntity();
+    }
+
+    @Test
+    public void answersTimeoutWhenTheQueryIsCut() {
+        execution = () -> {
+            throw new SaikuServiceException(
+                    "Can't execute query: abc", new RuntimeException("wrapper", new QueryTimeoutException("cut")));
+        };
+
+        Response resp = resource.executeAi(request(), "records");
+
+        assertEquals(504, resp.getStatus());
+        assertEquals(AiQueryResponse.Status.TIMEOUT, body(resp).getStatus());
+    }
+
+    @Test
+    public void answersRateLimitedWhenNoSlotIsFree() throws Exception {
+        QueryAdmission admission = new QueryAdmission(1, 0);
+        resource.setQueryAdmission(admission);
+        CountDownLatch inside = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        execution = () -> {
+            inside.countDown();
+            release.await(10, TimeUnit.SECONDS);
+            return new CellDataSet();
+        };
+        Thread first = new Thread(() -> {
+            try {
+                resource.executeAi(request(), "records");
+            } catch (RuntimeException ignored) {
+                // the empty result set may not render; only the admission outcome matters here
+            }
+        });
+        first.start();
+        assertTrue("first query is running", inside.await(10, TimeUnit.SECONDS));
+
+        Response resp = resource.executeAi(request(), "records");
+
+        release.countDown();
+        first.join(10_000);
+        assertEquals(429, resp.getStatus());
+        assertEquals(AiQueryResponse.Status.RATE_LIMITED, body(resp).getStatus());
+        assertNotNull("tells the client when to retry", resp.getHeaderString("Retry-After"));
+        assertEquals("the refused query never ran", 1, executions.get());
+    }
+
+    @Test
+    public void releasesTheSlotWhenTheQueryFails() {
+        QueryAdmission admission = new QueryAdmission(1, 0);
+        resource.setQueryAdmission(admission);
+        execution = () -> {
+            throw new IllegalStateException("boom");
+        };
+        assertEquals(500, resource.executeAi(request(), "records").getStatus());
+
+        execution = () -> {
+            throw new SaikuServiceException("cut", new QueryTimeoutException("cut"));
+        };
+        assertEquals(504, resource.executeAi(request(), "records").getStatus());
+
+        assertTrue("the slot is free after a failure and after a timeout", admission.tryAcquire());
+        admission.release();
+    }
+
+    @Test
+    public void doesNotTakeASlotForAnInvalidQuery() {
+        QueryAdmission admission = new QueryAdmission(1, 0);
+        resource.setQueryAdmission(admission);
+        AiQueryRequest bad = request();
+        bad.setMeasures(Collections.singletonList(new AiMeasureSelection("Bogus")));
+
+        Response resp = resource.executeAi(bad, "records");
+
+        assertEquals(400, resp.getStatus());
+        assertTrue("a rejected request consumed no slot", admission.tryAcquire());
+        assertFalse("and nothing ran", executions.get() > 0);
+    }
+
+    @Test
+    public void refusalBodiesDoNotRevealTheQueryOrTheCaller() {
+        QueryAdmission admission = new QueryAdmission(1, 0);
+        resource.setQueryAdmission(admission);
+        assertTrue(admission.tryAcquire());
+        AiQueryResponse limited = body(resource.executeAi(request(), "records"));
+        admission.release();
+        execution = () -> {
+            throw new SaikuServiceException("cut", new QueryTimeoutException("SELECT secret FROM [Sales]"));
+        };
+        AiQueryResponse timeout = body(resource.executeAi(request(), "records"));
+
+        for (AiQueryResponse r : new AiQueryResponse[] {limited, timeout}) {
+            String text = String.valueOf(r.getError());
+            assertFalse(text.contains("SELECT"));
+            assertTrue(r.getMetadata() == null || r.getMetadata().getGeneratedMdx() == null);
+        }
+    }
+}

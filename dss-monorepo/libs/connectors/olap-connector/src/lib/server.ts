@@ -173,7 +173,9 @@ async function requestJson<T>(
           ? 'OLAP_FORBIDDEN'
           : response.status === 400
             ? 'OLAP_INVALID_QUERY'
-            : 'OLAP_UPSTREAM_ERROR';
+            : response.status === 429
+              ? 'OLAP_RATE_LIMITED'
+              : 'OLAP_UPSTREAM_ERROR';
       const field =
         typeof body === 'object' &&
         body !== null &&

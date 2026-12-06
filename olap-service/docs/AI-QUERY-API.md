@@ -781,6 +781,40 @@ on the live Mondrian statement, not just a soft flag.
 
 ---
 
+## Limits — query timeout and admission control
+
+Two limits keep one expensive query, or a burst of queries, from starving
+everyone else. The three properties below are Spring placeholders in `saiku-beans.xml`, so set
+them as JVM system properties (`-Dsaiku.query.timeoutSeconds=40`) or
+environment variables; no rebuild is needed.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `saiku.query.timeoutSeconds` | `25` | Maximum run time of one MDX statement. `0` disables the limit. |
+| `saiku.query.maxConcurrent` | `16` | Maximum `POST /ai/query` executions running at once, across all users. |
+| `saiku.query.admissionWaitMs` | `0` | How long a request waits for a free slot before it is refused. |
+
+**Timeout (HTTP 504).** When a statement runs past
+`saiku.query.timeoutSeconds`, Mondrian cancels it, the statement is closed
+and the response is `504` with `status: "TIMEOUT"`. The default sits below
+the 30 s a typical gateway allows, so the caller gets this structured answer
+instead of a dropped connection. Raise it only for cubes whose legitimate
+queries are slower, and raise the gateway timeout with it.
+
+**Saturation (HTTP 429).** When `maxConcurrent` queries are already running
+and no slot frees up within `saiku.query.admissionWaitMs`, the request is
+refused with `429`, `status: "RATE_LIMITED"` and a `Retry-After` header; the
+query is not run. The slot is taken only after authentication and
+validation succeed, and it is always released, even when the query fails or
+times out. A short wait (for example `500`) smooths small bursts; raise
+`maxConcurrent` only if the warehouse connection pool can serve it.
+`POST /query/execute-async` answers `429` with `status: "RATE_LIMITED"` the
+same way when its queue is full.
+
+Neither response includes the MDX, the user, or the caller's academic scope.
+
+---
+
 ## Step 7 — analytics: anomaly detection + forecast
 
 Two server-side analytics endpoints run a query through the **same path**

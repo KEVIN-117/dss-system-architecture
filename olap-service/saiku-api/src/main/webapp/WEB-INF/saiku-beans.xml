@@ -196,6 +196,14 @@
         <property name="queryCoalescer" ref="queryCoalescerBean"/>
         <!-- Ossie query executor: takes over when ThinQuery.queryType = "OSSIE". -->
         <property name="ossieQueryService" ref="ossieQueryServiceBean"/>
+        <!-- OLAP-108: per-statement time limit in seconds (0 = no limit); below the BFF's 30 s -->
+        <property name="queryTimeoutSeconds" value="${saiku.query.timeoutSeconds:25}"/>
+    </bean>
+
+    <!-- OLAP-108: global cap on concurrent POST /ai/query executions; singleton, shared by all requests -->
+    <bean id="queryAdmissionBean" class="org.saiku.service.olap.QueryAdmission">
+        <constructor-arg index="0" value="${saiku.query.maxConcurrent:16}"/>
+        <constructor-arg index="1" value="${saiku.query.admissionWaitMs:0}"/>
     </bean>
 
     <!-- Ossie query executor. Consults OssieDiscoverService for the semantic model
@@ -512,6 +520,7 @@
         <property name="thinQueryService" ref="thinQueryBean"/>
         <property name="cubeMetadataService" ref="aiCubeMetadataServiceBean"/>
         <property name="asyncQueryService" ref="asyncQueryServiceBean"/>
+        <property name="queryAdmission" ref="queryAdmissionBean"/>
         <!-- Saved-query resolver (POST /query/saved) loads a .saiku
              file from the JCR + runs it as a ThinQuery. Powers the
              dashboard reference-tile binding. -->
