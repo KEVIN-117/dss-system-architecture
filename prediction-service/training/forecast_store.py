@@ -150,8 +150,9 @@ class ForecastStore:
         where = f"series_code={ph}" + (f" AND cadence={ph}" if cadence else "")
         args: list[Any] = [series_code] + ([cadence] if cadence else [])
         sql = (f"SELECT r.* FROM {self._runs} r WHERE {where.replace('series_code', 'r.series_code').replace('cadence', 'r.cadence')} "
-               f"AND r.created_at = (SELECT max(o.created_at) FROM {self._runs} o "
-               f"WHERE o.series_code = r.series_code AND o.program_ref = r.program_ref AND o.cadence = r.cadence) "
+               f"AND NOT EXISTS (SELECT 1 FROM {self._runs} o "
+               f"WHERE o.series_code = r.series_code AND o.program_ref = r.program_ref AND o.cadence = r.cadence "
+               f"AND (o.created_at > r.created_at OR (o.created_at = r.created_at AND o.run_id > r.run_id))) "
                f"ORDER BY r.program_ref")
         with self._connect() as c:
             rows = c.execute(sql, args).fetchall()
