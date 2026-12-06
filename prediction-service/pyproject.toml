@@ -30,6 +30,7 @@ test = [
     "prediction-service[ml]",
     "pytest>=8.0",
     "openpyxl>=3.1",
+    "coverage>=7.18",
 ]
 
 [dependency-groups]
@@ -408,3 +409,18 @@ module = [
     "training.trainer",
 ]
 disable_error_code = ["assignment", "call-overload", "dict-item", "no-any-return", "no-redef", "no-untyped-def", "return"]
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*", "scripts/*", ".venv/*", ".agents/*", ".claude/*"]
+
+[tool.coverage.report]
+precision = 1
+skip_empty = true
+show_missing = true
+
+[tool.coverage.xml]
+output = "coverage.xml"
+
+[tool.coverage.html]
+directory = "htmlcov"

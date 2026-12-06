@@ -73,6 +73,8 @@ bunx playwright test --config apps/<app>-e2e/playwright.config.mts <archivo.spec
 
 ```bash
 uv run --extra test python -m pytest tests/ruta/test_x.py::test_caso -x
+uv run --extra test python -m coverage run -m unittest tests/test_x.py   # mide un archivo de test
+uv run --extra test python -m coverage report   # % en consola; `coverage html` deja htmlcov/index.html (con un solo test, el % es parcial)
 uv run --extra test ruff check .
 uv run --extra test ruff format --check .
 uv run --extra test mypy .

@@ -15,3 +15,9 @@ wheels/
 # Environment variables
 .env
 .env.*
+
+# Coverage
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
