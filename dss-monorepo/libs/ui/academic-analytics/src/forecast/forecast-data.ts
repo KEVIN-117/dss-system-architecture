@@ -58,25 +58,55 @@ function bffUrl(path: string): string {
   return `${base}/api/prediction/${path}`;
 }
 
+/**
+ * Time a read of the forecasts may take, body included. It is longer than the 15 s of the BFF so that, normally, its
+ * 504 and its message arrive first; this deadline covers the BFF itself not answering.
+ */
+export const FORECAST_REQUEST_TIMEOUT_MS = 20_000;
+
+const timeoutError = () => new ForecastRequestError('El servicio de pronósticos no respondió a tiempo.', 0);
+
+const isAbortError = (error: unknown): boolean => error instanceof DOMException && error.name === 'AbortError';
+
 async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
-  let response: Response;
+  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, FORECAST_REQUEST_TIMEOUT_MS);
+  const forwardAbort = () => controller.abort();
+  signal?.addEventListener('abort', forwardAbort, { once: true });
   try {
-    response = await fetch(bffUrl(path), { credentials: 'include', cache: 'no-store', signal });
-  } catch (error) {
-    if (error instanceof ForecastRequestError) throw error;
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new ForecastRequestError('No se pudo conectar con el servicio de pronósticos.', 0);
+    let response: Response;
+    try {
+      response = await fetch(bffUrl(path), { credentials: 'include', cache: 'no-store', signal: controller.signal });
+    } catch (error) {
+      if (error instanceof ForecastRequestError) throw error;
+      if (timedOut && !signal?.aborted) throw timeoutError();
+      if (isAbortError(error)) throw error;
+      throw new ForecastRequestError('No se pudo conectar con el servicio de pronósticos.', 0);
+    }
+    if (!response.ok) {
+      const message =
+        response.status === 403
+          ? 'Los pronósticos están fuera de tu alcance académico o tu cuenta no puede leerlos.'
+          : response.status === 404
+            ? 'Aún no hay un pronóstico generado para este programa.'
+            : 'No se pudieron cargar los pronósticos.';
+      throw new ForecastRequestError(message, response.status);
+    }
+    try {
+      return await response.json();
+    } catch (error) {
+      if (timedOut && !signal?.aborted) throw timeoutError();
+      throw error;
+    }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', forwardAbort);
   }
-  if (!response.ok) {
-    const message =
-      response.status === 403
-        ? 'Los pronósticos están fuera de tu alcance académico o tu cuenta no puede leerlos.'
-        : response.status === 404
-          ? 'Aún no hay un pronóstico generado para este programa.'
-          : 'No se pudieron cargar los pronósticos.';
-    throw new ForecastRequestError(message, response.status);
-  }
-  return response.json();
 }
 
 type JsonObject = Record<string, unknown>;

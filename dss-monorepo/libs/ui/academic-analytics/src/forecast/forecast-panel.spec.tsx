@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useRouter, useSearchParams } from 'next/navigation';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { FORECAST_REQUEST_TIMEOUT_MS } from './forecast-data';
 import { ForecastPanel } from './forecast-panel';
 
 const auth = vi.hoisted(() => ({ permissions: new Set<string>() }));
@@ -144,6 +145,29 @@ function gate(path: string) {
   return { calls: () => release.length, release: (index: number) => release[index]() };
 }
 
+/**
+ * Leaves the requests to one BFF path unanswered: they only reject when their signal aborts, like the browser.
+ * ``times`` limits how many requests hang; later ones go to the stubbed BFF.
+ */
+function silence(path: string, times = Infinity) {
+  const original = globalThis.fetch;
+  let hung = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((input, init) => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith(path) || hung >= times) return original(input, init);
+      hung += 1;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+      });
+    }),
+  );
+}
+
+/** Fake timers that still let Testing Library poll; the test moves the clock past the deadline on purpose. */
+const pastDeadline = (extra = 0) => act(() => vi.advanceTimersByTimeAsync(FORECAST_REQUEST_TIMEOUT_MS + extra));
+
 /** Elements that received the focus, in order. */
 function recordFocus(): Element[] {
   const focused: Element[] = [];
@@ -206,6 +230,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -846,6 +871,53 @@ describe('ForecastPanel', () => {
     expect(within(dean3[1]).queryByRole('button')).toBeNull();
     expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1);
     expect(within(screen.getByRole('heading', { level: 4 })).getByRole('button', { name: /Ver datos en tabla/ })).toBeTruthy();
+  });
+
+  describe('when the BFF does not answer', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+
+    it('shows the retry banner when the forecasts do not answer in time', async () => {
+      stubBff();
+      silence('/v1/forecasts', 1);
+      open('global');
+      expect(await screen.findByText('Cargando pronósticos…')).toBeTruthy();
+
+      await pastDeadline();
+
+      expect(await screen.findByText('El servicio de pronósticos no respondió a tiempo.')).toBeTruthy();
+      expect(screen.queryByText('Cargando pronósticos…')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+      await screen.findByRole('table');
+    });
+
+    it("shows the director's careers when the catalog does not answer in time", async () => {
+      stubBff({ listing: [RECTOR_LISTING[0]] });
+      silence('/v1/academic-options');
+      open('career');
+
+      await pastDeadline();
+
+      expect((await screen.findByTestId('forecast-chart')).textContent).toContain('4 puntos');
+      expect(screen.queryByText('El servicio de pronósticos no respondió a tiempo.')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+    });
+
+    it('does not report a timeout after the filter changes', async () => {
+      stubBff();
+      silence('/v1/forecasts', 1);
+      open('global');
+      expect(await screen.findByText('Cargando pronósticos…')).toBeTruthy();
+
+      fireEvent.change(screen.getByLabelText('Cadencia'), { target: { value: 'ANUAL' } });
+      await screen.findByRole('table');
+      await pastDeadline(FORECAST_REQUEST_TIMEOUT_MS);
+
+      expect(screen.queryByText('El servicio de pronósticos no respondió a tiempo.')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+      expect(screen.getByRole('table')).toBeTruthy();
+    });
   });
 
   it('reports a program outside the academic scope', async () => {
