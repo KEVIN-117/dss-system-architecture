@@ -799,8 +799,8 @@ environment variables; no rebuild is needed.
 and the response is `504` with `status: "TIMEOUT"`. The default sits below
 the 30 s a typical gateway allows, so the caller gets this structured answer
 instead of a dropped connection. The time limit applies to everything that
-runs through `ThinQueryService`: `/ai/query`, `/query/execute` (sync and
-async), exports, snapshots and subscriptions. Keep
+runs through `ThinQueryService`: `/ai/query`, `/query/execute`,
+`/query/execute-async`, exports, snapshots and subscriptions. Keep
 `timeoutSeconds + admissionWaitMs / 1000 + margin` below the BFF timeout
 (30 s), or the BFF gives up before olap-service can answer. Raise the limit
 only for cubes whose legitimate queries are slower, and raise the gateway

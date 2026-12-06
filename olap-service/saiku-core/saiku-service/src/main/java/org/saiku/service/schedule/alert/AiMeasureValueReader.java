@@ -81,6 +81,13 @@ public final class AiMeasureValueReader implements MeasureValueReader {
     private final ThinQueryServiceFactory thinQueryServiceFactory;
     private final AiSchemaConverter converter = new AiSchemaConverter();
 
+    /** Per-statement time limit handed to every executor this reader mints (saiku.query.timeoutSeconds). */
+    private volatile int queryTimeoutSeconds = ThinQueryService.DEFAULT_QUERY_TIMEOUT_SECONDS;
+
+    public void setQueryTimeoutSeconds(int queryTimeoutSeconds) {
+        this.queryTimeoutSeconds = queryTimeoutSeconds;
+    }
+
     /**
      * Production constructor — takes the SAME singleton collaborators the {@code thinQueryBean}
      * definition wires, and constructs a fresh {@link ThinQueryService} per run (no scoped proxy).
@@ -147,6 +154,7 @@ public final class AiMeasureValueReader implements MeasureValueReader {
         // Build a fresh executor per run from singleton collaborators — NEVER a session-scoped proxy,
         // so this is safe on the scheduler worker thread (no bound request).
         ThinQueryService thinQueryService = thinQueryServiceFactory.create();
+        thinQueryService.setQueryTimeoutSeconds(queryTimeoutSeconds);
         CellDataSet cds = thinQueryService.execute(tq);
         return extractScalar(cds, measure);
     }

@@ -197,7 +197,7 @@
         <!-- Ossie query executor: takes over when ThinQuery.queryType = "OSSIE". -->
         <property name="ossieQueryService" ref="ossieQueryServiceBean"/>
         <!-- OLAP-108: per-statement time limit in seconds (0 = no limit). Applies to everything that runs
-             through ThinQueryService: ai/query, /query/execute (sync and async), exports, snapshots and
+             through ThinQueryService: ai/query, /query/execute, /query/execute-async, exports, snapshots and
              subscriptions. timeoutSeconds + admissionWaitMs/1000 + margin must stay below the BFF's 30 s. -->
         <property name="queryTimeoutSeconds" value="${saiku.query.timeoutSeconds:25}"/>
     </bean>
@@ -1267,6 +1267,8 @@
         <constructor-arg ref="userServiceBean"/>
         <constructor-arg ref="queryCoalescerBean"/>
         <constructor-arg ref="ossieQueryServiceBean"/>
+        <!-- OLAP-108: same per-statement limit as thinQueryBean, so alerts and snapshots honour it -->
+        <property name="queryTimeoutSeconds" value="${saiku.query.timeoutSeconds:25}"/>
     </bean>
 
     <!-- Webhook channel: POSTs a small JSON body via the JDK HttpClient to the

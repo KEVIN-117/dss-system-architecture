@@ -118,7 +118,7 @@ public class ThinQueryService implements Serializable {
     private OlapDiscoverService olapDiscoverService;
 
     /** Default cut-off for one MDX statement, below the BFF's 30 s so olap-service answers first. */
-    static final int DEFAULT_QUERY_TIMEOUT_SECONDS = 25;
+    public static final int DEFAULT_QUERY_TIMEOUT_SECONDS = 25;
 
     /** Seconds before Mondrian cancels a running statement; 0 or less disables the limit. */
     private int queryTimeoutSeconds = DEFAULT_QUERY_TIMEOUT_SECONDS;

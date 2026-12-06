@@ -42,6 +42,13 @@ public class QueryTimeoutsTest {
     }
 
     @Test
+    public void acceptsNonBreakingSpacesAsThousandsSeparators() {
+        assertTrue(QueryTimeouts.isTimeout(new OlapException("Query timeout of 1 000 seconds reached")));
+        assertTrue(QueryTimeouts.isTimeout(new OlapException("Query timeout of 1 000 seconds reached")));
+        assertTrue(QueryTimeouts.isTimeout(new OlapException("Query timeout of 1 000 seconds reached")));
+    }
+
+    @Test
     public void otherOlapExceptionsAreNotTimeouts() {
         assertFalse(QueryTimeouts.isTimeout(new OlapException("Query canceled")));
         assertFalse(QueryTimeouts.isTimeout(new OlapException("mondrian gave exception while executing query")));

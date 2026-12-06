@@ -20,7 +20,7 @@ public final class QueryTimeouts {
      * {@code OlapException(message)}: no cause and no SQLState, so the text is the only signal.
      */
     private static final Pattern MONDRIAN_TIMEOUT_MESSAGE =
-            Pattern.compile("^Query timeout of [\\d.,\\s]+ seconds reached$");
+            Pattern.compile("^Query timeout of [\\d.,\\s\\u00a0\\u202f]+ seconds reached$");
 
     private QueryTimeouts() {}
 

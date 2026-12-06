@@ -151,6 +151,8 @@ public class ThinQueryServiceTimeoutTest {
             service.executeInternalQuery(query);
             fail("expected a QueryTimeoutException");
         } catch (Exception e) {
+            assertTrue("rewritten as the typed Mondrian exception", e instanceof QueryTimeoutException);
+            assertSame("the original olap4j failure is the cause", executeFailure, e.getCause());
             assertTrue("recognised by QueryTimeouts", QueryTimeouts.isTimeout(e));
         }
     }
