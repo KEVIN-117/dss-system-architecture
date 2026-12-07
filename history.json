@@ -1,0 +1,12 @@
+[
+  {
+    "service": "prediction-service",
+    "date": "2026-12-07T00:55:03+00:00",
+    "commit": "ab9012330a9af8e607f2c9a8615867a4cb648a44",
+    "line_pct": 84.0,
+    "covered": 5058,
+    "total": 6018,
+    "report": "prediction-service/htmlcov/index.html",
+    "run_url": "https://github.com/KEVIN-117/dss-system-architecture/actions/runs/47725413850"
+  }
+]
