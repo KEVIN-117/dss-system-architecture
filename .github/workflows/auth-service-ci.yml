@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/auth-service-ci.yml"
       - ".github/scripts/jacoco_summary*.py"
+      - ".github/scripts/coverage_site*.py"
+      - ".github/workflows/coverage-pages.yml"
       - ".env.example"
       - "docker-compose.yml"
       - "auth-service/**"
