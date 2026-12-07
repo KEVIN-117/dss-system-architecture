@@ -64,7 +64,8 @@ Un hook (`.claude/hooks/guard-heavy-commands.sh`) bloquea los comandos que rompe
 ```bash
 bunx nx lint <proyecto>
 bunx nx typecheck <proyecto>
-bunx vitest run <ruta/archivo.spec.ts> --config <apps|libs>/<proyecto>/vite.config.mts   # TODO: verificar config
+bunx vitest run <ruta/archivo.spec.ts> --config <apps|libs>/<proyecto>/{vite,vitest}.config.mts
+bunx vitest run <ruta/archivo.spec.ts> --coverage --config <…>   # deja <proyecto>/test-output/vitest/coverage/index.html (con un solo spec, el % es parcial)
 bunx nx affected -t lint typecheck test --parallel=1   # solo antes de abrir PR
 bunx playwright test --config apps/<app>-e2e/playwright.config.mts <archivo.spec.ts>
 ```

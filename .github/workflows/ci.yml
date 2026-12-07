@@ -100,8 +100,20 @@ jobs:
       - uses: ./.github/actions/setup-dss-monorepo
         with:
           nx-cache-scope: quality
-      - name: Run affected lint and tests
-        run: bun nx affected -t lint test --parallel=3
+      - name: Run affected lint
+        run: bun nx affected -t lint --parallel=3
+      - name: Run affected tests with coverage
+        run: bun nx affected -t test --parallel=3 --coverage
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: dss-monorepo-coverage
+          path: |
+            dss-monorepo/apps/*/test-output/vitest/coverage/
+            dss-monorepo/libs/*/test-output/vitest/coverage/
+            dss-monorepo/libs/*/*/test-output/vitest/coverage/
+          if-no-files-found: warn
+          retention-days: 7
       # Cada typecheck corre tsc --build y reconstruye en su dist/ las librerías
       # referenciadas. En paralelo, dos tareas escriben el mismo dist/ a la vez y la
       # que lee falla con TS6305 (pasó en el PR de release #751). Por eso va en serie.
