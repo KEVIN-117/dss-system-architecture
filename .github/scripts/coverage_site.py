@@ -14,6 +14,8 @@ from jacoco_summary import line_counter
 SERVICES = ("auth-service", "dw-control-service", "prediction-service")
 ENTRY_CANDIDATES = ("index.html", "html/index.html", "htmlcov/index.html")
 HISTORY_FILE = "history.json"
+HISTORY_LIMIT = 10
+LOGO_PATH = "assets/dsa.png"
 type HistoryEntry = dict[str, object]
 
 
@@ -75,41 +77,270 @@ def _latest(history: list[HistoryEntry], service: str) -> HistoryEntry | None:
     return max(entries, key=lambda e: str(e.get("date", "")))
 
 
-def render_index(history: list[HistoryEntry], repo: str) -> str:
-    """Genera la portada estática con la última entrada de cada servicio."""
-    rows: list[str] = []
-    for service in SERVICES:
-        name = html.escape(service)
-        last = _latest(history, service)
-        if last is None:
-            rows.append(f'<tr>\n<td>{name}</td><td colspan="4">sin datos</td>\n</tr>')
-            continue
-        commit = str(last.get("commit", ""))
-        commit_url = html.escape(f"https://github.com/{repo}/commit/{commit}")
-        pct = html.escape(f"{float(str(last.get('line_pct', 0))):.1f} %")
-        date = html.escape(str(last.get("date", "")))
-        report = html.escape(str(last.get("report", "")))
-        rows.append(
-            "<tr>\n"
-            f"<td>{name}</td><td>{pct}</td><td>{date}</td>"
-            f'<td><a href="{commit_url}">{html.escape(commit[:7])}</a></td>'
-            f'<td><a href="{report}">Ver reporte</a></td>\n'
-            "</tr>"
-        )
-    body = "\n".join(rows)
+# Tokens copiados a mano de dss-monorepo/libs/ui/design-system/src/styles/globals.css
+# (`:root` claro y `.dark` Pizarra). Si cambian allí, hay que actualizarlos aquí.
+_CSS = """\
+:root {
+  color-scheme: light dark;
+  --radius: 0.75rem;
+  --background: #f5f9ff;
+  --foreground: #0b1a38;
+  --card: #ffffff;
+  --card-foreground: #0b1a38;
+  --primary: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --secondary: #e8f0fb;
+  --muted: #edf3fa;
+  --muted-foreground: #456181;
+  --border: #cbd9eb;
+  --ring: #06b6d4;
+  --success: #0e7490;
+  --destructive: #dc2626;
+  --shadow: 0 1px 2px rgb(11 26 56 / 6%), 0 4px 16px rgb(11 26 56 / 6%);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1d2431;
+    --foreground: #eef2f8;
+    --card: #252d3c;
+    --card-foreground: #eef2f8;
+    --primary: #7cb0ff;
+    --primary-foreground: #0d1626;
+    --secondary: #2e3748;
+    --muted: #2a3240;
+    --muted-foreground: #b3bdcd;
+    --border: #455064;
+    --ring: #7cc8ff;
+    --success: #6ee7d2;
+    --destructive: #ff9aa2;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 16px rgb(0 0 0 / 25%);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: 'Geist Variable', 'Geist', ui-sans-serif, system-ui, sans-serif;
+  line-height: 1.5;
+}
+.wrap { max-width: 72rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+a { color: var(--primary); text-decoration: none; }
+a:hover, a:focus-visible { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mono, .num {
+  font-family: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+header { display: flex; align-items: center; gap: 1rem; margin-bottom: 2.5rem; }
+header img { height: 2.5rem; width: auto; border-radius: calc(var(--radius) / 2); }
+.brand { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--muted-foreground); }
+h1 { margin: 0; font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.2; }
+.subtitle { margin: 0.25rem 0 0; color: var(--muted-foreground); font-size: 0.9375rem; }
+h2 { margin: 0 0 1rem; font-size: 1.125rem; }
+section + section { margin-top: 3rem; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1.25rem;
+}
+article {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+article h2 { margin: 0; font-size: 1rem; }
+.pct { margin: 0; font-size: 2.5rem; font-weight: 700; line-height: 1; }
+.bar { height: 0.5rem; background: var(--muted); border-radius: 999px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--primary); border-radius: 999px; }
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.375rem 1rem;
+  margin: 0;
+}
+dt { font-size: 0.8125rem; color: var(--muted-foreground); }
+dd {
+  margin: 0;
+  font-family: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  text-align: right;
+}
+.empty { margin: 0; color: var(--muted-foreground); }
+.button {
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 0.5rem 1rem;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: calc(var(--radius) - 0.25rem);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.button:hover, .button:focus-visible { color: var(--primary-foreground); }
+.table-wrap {
+  overflow-x: auto;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+caption { padding: 1rem 1rem 0.5rem; text-align: left; color: var(--muted-foreground); }
+th, td { padding: 0.625rem 1rem; text-align: left; white-space: nowrap; }
+thead th { background: var(--secondary); border-bottom: 1px solid var(--border); }
+tbody tr + tr td { border-top: 1px solid var(--border); }
+.up { color: var(--success); }
+.down { color: var(--destructive); }
+footer { margin-top: 3rem; color: var(--muted-foreground); font-size: 0.875rem; }
+"""
+
+
+def _pct(entry: HistoryEntry) -> float:
+    return float(str(entry.get("line_pct", 0)))
+
+
+def recent_history(
+    history: list[HistoryEntry],
+) -> list[tuple[HistoryEntry, float | None]]:
+    """Últimas HISTORY_LIMIT publicaciones (más nuevas primero) con su variación.
+
+    La variación es en puntos porcentuales contra la publicación anterior del mismo
+    servicio, calculada sobre todo el historial; es None en la primera de cada uno.
+    """
+    previous: dict[str, float] = {}
+    rows: list[tuple[HistoryEntry, float | None]] = []
+    for item in sorted(history, key=lambda e: str(e.get("date", ""))):
+        service = str(item.get("service", ""))
+        pct = _pct(item)
+        before = previous.get(service)
+        rows.append((item, None if before is None else round(pct - before, 1)))
+        previous[service] = pct
+    return rows[::-1][:HISTORY_LIMIT]
+
+
+def _format_delta(delta: float | None) -> tuple[str, str]:
+    """Devuelve (texto, clase CSS). Las bajadas usan el signo menos U+2212."""
+    if delta is None:
+        return "—", ""
+    if delta > 0:
+        return f"+{delta:.1f}", "up"
+    if delta < 0:
+        return f"−{abs(delta):.1f}", "down"
+    return "0.0", ""
+
+
+def _time(raw: object) -> str:
+    """Fecha como `AAAA-MM-DD HH:MM UTC` en <time>; si no parsea, el texto original."""
+    text = str(raw)
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        shown = text
+    else:
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(UTC)
+        shown = f"{parsed:%Y-%m-%d %H:%M} UTC"
+    return f'<time datetime="{html.escape(text)}">{html.escape(shown)}</time>'
+
+
+def _card(service: str, last: HistoryEntry | None, repo: str) -> str:
+    name = html.escape(service)
+    if last is None:
+        return f'<article>\n<h2>{name}</h2>\n<p class="empty">Sin datos</p>\n</article>'
+    commit = str(last.get("commit", ""))
+    commit_url = html.escape(f"https://github.com/{repo}/commit/{commit}")
+    pct = _pct(last)
+    width = min(max(pct, 0.0), 100.0)
+    covered = html.escape(str(last.get("covered", "")))
+    total = html.escape(str(last.get("total", "")))
     return (
-        "<!doctype html>\n"
-        '<html lang="es">\n<head>\n<meta charset="utf-8">\n'
-        "<title>Cobertura de pruebas</title>\n</head>\n<body>\n"
-        "<h1>Cobertura de pruebas en main</h1>\n"
-        "<table>\n<tr>\n<th>Servicio</th><th>Líneas</th><th>Fecha (UTC)</th>"
-        "<th>Commit</th><th>Reporte</th>\n</tr>\n"
-        f"{body}\n</table>\n</body>\n</html>\n"
+        f"<article>\n<h2>{name}</h2>\n"
+        f'<p class="pct num">{html.escape(f"{pct:.1f} %")}</p>\n'
+        f'<div class="bar" aria-hidden="true"><div style="width: {width:.1f}%"></div></div>\n'
+        "<dl>\n"
+        f"<dt>Líneas</dt><dd>{covered} de {total}</dd>\n"
+        f"<dt>Actualizado</dt><dd>{_time(last.get('date', ''))}</dd>\n"
+        f'<dt>Commit</dt><dd><a href="{commit_url}">{html.escape(commit[:7])}</a></dd>\n'
+        "</dl>\n"
+        f'<a class="button" href="{html.escape(str(last.get("report", "")))}">'
+        "Ver reporte</a>\n</article>"
     )
 
 
+def _history_row(item: HistoryEntry, delta: float | None, repo: str) -> str:
+    text, css = _format_delta(delta)
+    commit = str(item.get("commit", ""))
+    commit_url = html.escape(f"https://github.com/{repo}/commit/{commit}")
+    cls = f' class="num {css}"' if css else ' class="num"'
+    return (
+        f'<tr><td class="num">{_time(item.get("date", ""))}</td>'
+        f"<td>{html.escape(str(item.get('service', '')))}</td>"
+        f'<td class="num">{html.escape(f"{_pct(item):.1f} %")}</td>'
+        f"<td{cls}>{text}</td>"
+        f'<td><a class="mono" href="{commit_url}">{html.escape(commit[:7])}</a></td></tr>'
+    )
+
+
+def render_index(
+    history: list[HistoryEntry], repo: str, *, logo: str | None = None
+) -> str:
+    """Genera la portada estática: una tarjeta por servicio y el historial reciente."""
+    cards = "\n".join(_card(s, _latest(history, s), repo) for s in SERVICES)
+    rows = "\n".join(_history_row(e, d, repo) for e, d in recent_history(history))
+    dates = [str(e.get("date", "")) for e in history]
+    updated = _time(max(dates)) if dates else "sin publicaciones"
+    img = f'<img src="{html.escape(logo)}" alt="Logo de DSS-Chronos">\n' if logo else ""
+    repo_url = html.escape(f"https://github.com/{repo}")
+    return (
+        "<!doctype html>\n"
+        '<html lang="es">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>Cobertura de pruebas</title>\n<style>\n{_CSS}</style>\n</head>\n<body>\n"
+        '<div class="wrap">\n'
+        f'<header>\n{img}<div>\n<p class="brand">DSS-Chronos</p>\n'
+        "<h1>Cobertura de pruebas en main</h1>\n"
+        f'<p class="subtitle">Última actualización: <span class="num">{updated}</span></p>\n'
+        "</div>\n</header>\n<main>\n"
+        '<section aria-labelledby="servicios">\n<h2 id="servicios">Servicios</h2>\n'
+        f'<div class="grid">\n{cards}\n</div>\n</section>\n'
+        '<section aria-labelledby="historial">\n<h2 id="historial">Historial reciente</h2>\n'
+        '<div class="table-wrap">\n<table>\n'
+        f"<caption>Últimas {HISTORY_LIMIT} publicaciones, más nuevas primero</caption>\n"
+        '<thead><tr><th scope="col">Fecha</th><th scope="col">Servicio</th>'
+        '<th scope="col">Líneas</th><th scope="col">Variación</th>'
+        '<th scope="col">Commit</th></tr></thead>\n'
+        f"<tbody>\n{rows}\n</tbody>\n</table>\n</div>\n</section>\n</main>\n"
+        f'<footer>\n<p><a href="{repo_url}">{html.escape(repo)}</a> · '
+        "Generado por coverage_site.py</p>\n</footer>\n</div>\n</body>\n</html>\n"
+    )
+
+
+def _site_logo(site: Path, logo: Path | None) -> str | None:
+    """Copia el logo al sitio y devuelve su ruta relativa, o None si no hay."""
+    target = site / LOGO_PATH
+    if logo is not None and logo.is_file():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(logo, target)
+    return LOGO_PATH if target.is_file() else None
+
+
 def publish(
-    *, site: Path, service: str, report: Path, commit: str, repo: str, run_url: str
+    *,
+    site: Path,
+    service: str,
+    report: Path,
+    commit: str,
+    repo: str,
+    run_url: str,
+    logo: Path | None = None,
 ) -> None:
     """Reemplaza site/<service>/, agrega la entrada al historial y regenera la portada."""
     if service not in SERVICES:
@@ -144,7 +375,9 @@ def publish(
     (site / HISTORY_FILE).write_text(
         json.dumps(history, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    (site / "index.html").write_text(render_index(history, repo), encoding="utf-8")
+    (site / "index.html").write_text(
+        render_index(history, repo, logo=_site_logo(site, logo)), encoding="utf-8"
+    )
 
 
 def main() -> None:
@@ -157,6 +390,7 @@ def main() -> None:
     pub.add_argument("--commit", required=True)
     pub.add_argument("--repo", required=True)
     pub.add_argument("--run-url", required=True)
+    pub.add_argument("--logo", type=Path)
     args = parser.parse_args()
     publish(
         site=args.site,
@@ -165,6 +399,7 @@ def main() -> None:
         commit=args.commit,
         repo=args.repo,
         run_url=args.run_url,
+        logo=args.logo,
     )
 
 

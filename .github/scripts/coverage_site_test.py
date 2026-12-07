@@ -107,26 +107,83 @@ class EntryHtmlTest(unittest.TestCase):
             coverage_site.entry_html(Path(tmp))
 
 
+def day(n: int) -> str:
+    return f"2026-01-{n:02d}T00:00:00+00:00"
+
+
+def table_of(page: str) -> str:
+    return page[page.index("<table") : page.index("</table>")]
+
+
 class RenderIndexTest(unittest.TestCase):
-    def test_portada_marca_sin_datos(self) -> None:
+    def test_portada_tarjetas_y_sin_datos(self) -> None:
         history = [
             entry("auth-service", commit="a" * 40, pct=81.25),
             entry("dw-control-service", commit="b" * 40, pct=70.0),
         ]
         page = coverage_site.render_index(history, REPO)
-        self.assertEqual(page.count("<tr>"), 4)  # cabecera + 3 servicios
+        self.assertEqual(page.count("<article"), 3)
         self.assertIn("81.2 %", page)
         self.assertIn("70.0 %", page)
-        self.assertIn("2026-01-01T00:00:00+00:00", page)
+        self.assertIn("<dt>Líneas</dt><dd>1 de 2</dd>", page)
+        self.assertIn("<dt>Actualizado</dt>", page)
+        self.assertIn("<dt>Commit</dt>", page)
+        self.assertIn(
+            '<time datetime="2026-01-01T00:00:00+00:00">2026-01-01 00:00 UTC</time>',
+            page,
+        )
         self.assertIn(f"https://github.com/{REPO}/commit/{'a' * 40}", page)
         self.assertIn(">aaaaaaa</a>", page)
+        self.assertEqual(page.count(">Ver reporte</a>"), 2)
         self.assertIn('href="auth-service/index.html"', page)
-        self.assertIn("prediction-service", page)
-        self.assertEqual(page.count("sin datos"), 1)
+        self.assertIn('href="dw-control-service/index.html"', page)
+        self.assertEqual(page.count("Sin datos"), 1)
+        orden = [page.index(f"<h2>{s}</h2>") for s in coverage_site.SERVICES]
+        self.assertEqual(orden, sorted(orden))
+        sin_datos = page[page.index("<h2>prediction-service</h2>") :]
+        sin_datos = sin_datos[: sin_datos.index("</article>")]
+        self.assertIn("Sin datos", sin_datos)
+        self.assertNotIn("<a ", sin_datos)
+
+    def test_portada_estructura_semantica(self) -> None:
+        page = coverage_site.render_index([entry("auth-service")], REPO)
+        self.assertIn('<html lang="es">', page)
+        self.assertIn('name="viewport"', page)
+        for tag in ("<header", "<main", "<footer", "<h1>", "<caption>"):
+            self.assertIn(tag, page)
+        self.assertIn('scope="col"', page)
+        self.assertIn('aria-hidden="true"', page)
+        self.assertIn("width: 50.0%", page)
+        self.assertIn(f"https://github.com/{REPO}", page.split("<footer")[1])
+
+    def test_fechas_formateadas_en_time(self) -> None:
+        iso = "2026-12-07T00:57:20+00:00"
+        page = coverage_site.render_index([entry("auth-service", date=iso)], REPO)
+        time_tag = f'<time datetime="{iso}">2026-12-07 00:57 UTC</time>'
+        # subtitulo, tarjeta e historial
+        self.assertEqual(page.count(time_tag), 3)
+        self.assertNotIn(f">{iso}<", page)
+
+    def test_fecha_con_otra_zona_se_muestra_en_utc(self) -> None:
+        iso = "2026-12-07T01:30:00-03:00"
+        page = coverage_site.render_index([entry("auth-service", date=iso)], REPO)
+        self.assertIn("2026-12-07 04:30 UTC</time>", page)
+
+    def test_fecha_invalida_no_rompe(self) -> None:
+        raw = "ayer <b>tarde</b>"
+        page = coverage_site.render_index([entry("auth-service", date=raw)], REPO)
+        self.assertIn(
+            '<time datetime="ayer &lt;b&gt;tarde&lt;/b&gt;">'
+            "ayer &lt;b&gt;tarde&lt;/b&gt;</time>",
+            page,
+        )
+        self.assertNotIn("<b>", page)
 
     def test_historia_vacia(self) -> None:
         page = coverage_site.render_index([], REPO)
-        self.assertEqual(page.count("sin datos"), 3)
+        self.assertEqual(page.count("Sin datos"), 3)
+        self.assertEqual(page.count("<article"), 3)
+        self.assertNotIn("Ver reporte", page)
 
     def test_toma_la_entrada_mas_reciente(self) -> None:
         history = [
@@ -135,20 +192,95 @@ class RenderIndexTest(unittest.TestCase):
             entry("auth-service", date="2026-01-01T00:00:00+00:00", pct=10.0),
         ]
         page = coverage_site.render_index(history, REPO)
-        self.assertIn("60.0 %", page)
-        self.assertNotIn("90.0 %", page)
-        self.assertNotIn("10.0 %", page)
+        card = page[page.index("<article") : page.index("</article>")]
+        self.assertIn("60.0 %", card)
+        self.assertNotIn("90.0 %", card)
+        self.assertNotIn("10.0 %", card)
+
+    def test_historial_ultimas_diez_con_variacion(self) -> None:
+        pcts = [50.0, 51.2, 50.8, 50.8, 52.0, 52.0, 53.0, 52.6, 52.6, 54.0, 55.0]
+        history = [
+            entry("auth-service", date=day(n), commit=f"{n:02d}" * 20, pct=pct)
+            for n, pct in zip(range(2, 13), pcts, strict=True)
+        ]
+        history.append(entry("dw-control-service", date=day(20), commit="d" * 40))
+        self.assertEqual(len(history), 12)
+
+        recent = coverage_site.recent_history(history)
+        self.assertEqual(len(recent), coverage_site.HISTORY_LIMIT)
+        self.assertEqual(
+            [str(e["date"]) for e, _ in recent],
+            [day(20)] + [day(n) for n in range(12, 3, -1)],
+        )
+        deltas = [d for _, d in recent]
+        self.assertIsNone(deltas[0])
+        # El día 4 se compara con el día 3, que queda fuera de las 10 mostradas.
+        self.assertAlmostEqual(deltas[-1] or 0.0, -0.4)
+
+        rows = table_of(coverage_site.render_index(history, REPO)).split("<tbody>")[1]
+        self.assertEqual(rows.count("<tr"), 10)
+        self.assertEqual(rows.count("\u2014"), 1)  # solo dw-control-service
+        # Signo menos tipográfico (U+2212) para bajadas; "+" para subidas.
+        self.assertIn("+1.2", rows)
+        self.assertIn("\u22120.4", rows)
+        self.assertIn(">0.0<", rows)
+        self.assertLess(rows.index(day(20)), rows.index(day(12)))
+        self.assertNotIn(day(3), rows)
+
+    def test_portada_tokens_claro_y_oscuro_sin_script(self) -> None:
+        page = coverage_site.render_index([entry("auth-service")], REPO)
+        claro, oscuro = page.split("@media (prefers-color-scheme: dark)")
+        for token in (
+            "--background: #f5f9ff",
+            "--foreground: #0b1a38",
+            "--card: #ffffff",
+            "--primary: #1d4ed8",
+            "--primary-foreground: #ffffff",
+            "--muted: #edf3fa",
+            "--muted-foreground: #456181",
+            "--border: #cbd9eb",
+            "--ring: #06b6d4",
+            "--success: #0e7490",
+            "--destructive: #dc2626",
+            "--radius: 0.75rem",
+            "color-scheme: light dark",
+        ):
+            self.assertIn(token, claro)
+        for token in (
+            "--background: #1d2431",
+            "--foreground: #eef2f8",
+            "--card: #252d3c",
+            "--primary: #7cb0ff",
+            "--primary-foreground: #0d1626",
+            "--muted: #2a3240",
+            "--muted-foreground: #b3bdcd",
+            "--border: #455064",
+            "--ring: #7cc8ff",
+            "--success: #6ee7d2",
+            "--destructive: #ff9aa2",
+        ):
+            self.assertIn(token, oscuro)
+        self.assertNotIn("<script", page.lower())
+        self.assertIn(":focus-visible", page)
 
     def test_escapa_html(self) -> None:
         history = [
             entry("auth-service", commit="<script>alert(1)</script>"),
         ]
         history[0]["report"] = 'auth-service/"><img src=x>'
+        history[0]["date"] = "<b>fecha</b>"
         page = coverage_site.render_index(history, "o/r<b>")
-        self.assertNotIn("<script>", page)
+        self.assertNotIn("<script", page.lower())
         self.assertNotIn("<img", page)
         self.assertNotIn("<b>", page)
         self.assertIn("&lt;script&gt;", page)
+
+    def test_logo_opcional(self) -> None:
+        sin = coverage_site.render_index([], REPO)
+        self.assertNotIn("<img", sin)
+        con = coverage_site.render_index([], REPO, logo="assets/dsa.png")
+        self.assertIn('<img src="assets/dsa.png"', con)
+        self.assertIn('alt="', con)
 
 
 class PublishTest(unittest.TestCase):
@@ -162,7 +294,9 @@ class PublishTest(unittest.TestCase):
         write(self.report / "jacoco.xml", JACOCO_XML)
         write(self.report / "index.html", "<html>nuevo</html>")
 
-    def publish(self, service: str, commit: str = "c" * 40) -> None:
+    def publish(
+        self, service: str, commit: str = "c" * 40, logo: Path | None = None
+    ) -> None:
         coverage_site.publish(
             site=self.site,
             service=service,
@@ -170,6 +304,7 @@ class PublishTest(unittest.TestCase):
             commit=commit,
             repo=REPO,
             run_url="https://github.com/org/repo/actions/runs/9",
+            logo=logo,
         )
 
     def history(self) -> list[dict[str, object]]:
@@ -221,9 +356,35 @@ class PublishTest(unittest.TestCase):
         index = (self.site / "index.html").read_text("utf-8")
         self.assertEqual(index.count("<td>auth-service</td>"), 1)
         self.assertEqual(index.count("<td>dw-control-service</td>"), 1)
+        self.assertEqual(index.count("<article"), 3)
         # Otro commit del mismo servicio sí agrega.
         self.publish("auth-service", commit="2" * 40)
         self.assertEqual(len(self.history()), 3)
+
+    def test_publish_copia_logo(self) -> None:
+        logo = self.root / "dsa.png"
+        logo.write_bytes(b"png")
+        self.publish("auth-service", logo=logo)
+        self.assertEqual((self.site / "assets/dsa.png").read_bytes(), b"png")
+        self.assertIn(
+            '<img src="assets/dsa.png"', (self.site / "index.html").read_text("utf-8")
+        )
+
+    def test_publish_reutiliza_logo_existente(self) -> None:
+        write(self.site / "assets/dsa.png", "previo")
+        self.publish("auth-service")
+        self.assertEqual((self.site / "assets/dsa.png").read_text("utf-8"), "previo")
+        self.assertIn(
+            '<img src="assets/dsa.png"', (self.site / "index.html").read_text("utf-8")
+        )
+
+    def test_publish_sin_logo_no_falla(self) -> None:
+        self.publish("auth-service")
+        self.assertFalse((self.site / "assets").exists())
+        self.assertNotIn("<img", (self.site / "index.html").read_text("utf-8"))
+        self.publish("dw-control-service", logo=self.root / "no-existe.png")
+        self.assertFalse((self.site / "assets").exists())
+        self.assertNotIn("<img", (self.site / "index.html").read_text("utf-8"))
 
     def test_publish_sin_history_previo(self) -> None:
         self.assertFalse((self.site / "history.json").exists())
