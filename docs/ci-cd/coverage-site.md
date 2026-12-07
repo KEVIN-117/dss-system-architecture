@@ -4,7 +4,20 @@ Los reportes de cobertura vigentes en `main` de auth-service, dw-control-service
 
 <https://kevin-117.github.io/dss-system-architecture/>
 
-La portada muestra, por servicio, el % de líneas cubiertas, la fecha, el commit enlazado y el enlace al último reporte. Si un servicio todavía no publicó, la fila dice "sin datos".
+La portada es HTML estático sin JavaScript, con el estilo del design system de DSS (tema claro y, vía `prefers-color-scheme`, el oscuro Pizarra). Contiene:
+
+- Encabezado con el logo (si hay), "DSS-Chronos", el título y la fecha de la última actualización.
+- Una tarjeta por servicio, en el orden de `SERVICES`: % de líneas con barra, `cubiertas de total líneas`, fecha, commit enlazado y botón "Ver reporte". Si un servicio todavía no publicó, la tarjeta dice "Sin datos" y no tiene enlaces.
+- Historial reciente: las 10 publicaciones más nuevas (`HISTORY_LIMIT`) con su variación en puntos contra la publicación anterior del mismo servicio (`+1.2`, `−0.4` con signo menos U+2212, `0.0`, y `—` en la primera de cada servicio).
+- Pie con el enlace al repositorio.
+
+### Logo
+
+`publish` acepta `--logo <ruta>`; el workflow pasa `dss-monorepo/apps/landing/public/images/dsa.png`. Se copia a `assets/dsa.png` del sitio. Sin `--logo` (o con una ruta inexistente) se reutiliza el `assets/dsa.png` ya publicado, y si no hay ninguno la portada se genera sin imagen.
+
+### Riesgo: deriva de tokens
+
+Los colores y el radio de la portada están copiados a mano en `_CSS` (`coverage_site.py`) desde `dss-monorepo/libs/ui/design-system/src/styles/globals.css` (`:root` claro y `.dark` Pizarra). Si esos tokens cambian, la portada no se entera: hay que actualizar `_CSS` y su test (`test_portada_tokens_claro_y_oscuro_sin_script`). Las fuentes Geist no se sirven; sin ellas el navegador usa la fuente del sistema.
 
 ## Flujo
 
@@ -17,7 +30,7 @@ Si un servicio no cambia en un push a `main`, no se vuelve a publicar: su report
 
 ## Qué contiene y qué no
 
-- Contiene: la carpeta `<servicio>/` con los archivos del artefacto de cobertura, `history.json` (datos para tendencias) e `index.html`.
+- Contiene: la carpeta `<servicio>/` con los archivos del artefacto de cobertura, `history.json` (datos para tendencias), `index.html` y `assets/dsa.png` (logo).
 - No contiene: logs, variables de entorno, reportes E2E ni de carga.
 - `jacoco-sessions.html` incluye el hostname efímero del runner; se publica tal cual.
 

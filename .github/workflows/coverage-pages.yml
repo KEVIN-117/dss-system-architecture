@@ -79,7 +79,8 @@ jobs:
               --report report \
               --commit "$GITHUB_SHA" \
               --repo "$GITHUB_REPOSITORY" \
-              --run-url "$run_url"
+              --run-url "$run_url" \
+              --logo src/dss-monorepo/apps/landing/public/images/dsa.png
             git -C site add -A
             git -C site commit -m "coverage($SERVICE): $short_sha"
             if git -C site push origin coverage-site; then
