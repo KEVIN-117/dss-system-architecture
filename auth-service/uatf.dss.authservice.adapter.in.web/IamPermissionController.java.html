@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IamPermissionController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.web</a> &gt; <span class="el_source">IamPermissionController.java</span></div><h1>IamPermissionController.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import uatf.dss.authservice.application.port.in.IamRoleAdministrationUseCase;
+import uatf.dss.authservice.application.port.in.IamRoleCommands;
+import uatf.dss.authservice.application.port.in.IamRoleViews;
+
+import java.net.URI;
+import java.util.List;
+
+/**
+ * The permission catalog ({@code dss-permissions} client roles, {@code resource:action}) and the role × permission
+ * matrix (IAM-007). Reads need {@code iam:roles:read}, writes {@code iam:roles:write}.
+ */
+@Validated
+@RestController
+@RequestMapping(&quot;/admin/iam/permissions&quot;)
+@Tag(name = &quot;Administración&quot;)
+@SecurityRequirement(name = &quot;bearerAuth&quot;)
+public class IamPermissionController {
+
+    private final IamRoleAdministrationUseCase useCase;
+
+<span class="fc" id="L43">    public IamPermissionController(IamRoleAdministrationUseCase useCase) {</span>
+<span class="fc" id="L44">        this.useCase = useCase;</span>
+<span class="fc" id="L45">    }</span>
+
+<span class="fc" id="L47">    public record CreatePermissionRequest(@NotBlank @Size(max = 100) String name,</span>
+                                          @NotBlank @Size(max = 255) String description) {
+    }
+
+<span class="fc" id="L51">    public record UpdatePermissionRequest(@NotBlank @Size(max = 255) String description) {</span>
+    }
+
+    @GetMapping
+    @PreAuthorize(&quot;hasAuthority('iam:roles:read')&quot;)
+    @Operation(summary = &quot;Listar el catálogo de permisos&quot;)
+    public ResponseEntity&lt;List&lt;IamRoleViews.Permission&gt;&gt; list() {
+<span class="fc" id="L58">        return ResponseEntity.ok(useCase.listPermissions());</span>
+    }
+
+    @GetMapping(&quot;/matrix&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:roles:read')&quot;)
+    @Operation(summary = &quot;Matriz rol × permiso&quot;)
+    public ResponseEntity&lt;IamRoleViews.Matrix&gt; matrix() {
+<span class="fc" id="L65">        return ResponseEntity.ok(useCase.matrix());</span>
+    }
+
+    @PostMapping
+    @PreAuthorize(&quot;hasAuthority('iam:roles:write')&quot;)
+    @Operation(summary = &quot;Crear un permiso&quot;, description = &quot;Nombre recurso:acción en minúsculas, por ejemplo reports:export.&quot;)
+    public ResponseEntity&lt;IamRoleViews.Permission&gt; create(@Valid @RequestBody CreatePermissionRequest request,
+                                                          JwtAuthenticationToken authentication,
+                                                          HttpServletRequest httpRequest) {
+<span class="fc" id="L74">        IamRoleViews.Permission created = useCase.createPermission(new IamRoleCommands.CreatePermission(</span>
+<span class="fc" id="L75">                AuditActors.from(authentication, httpRequest), request.name(), request.description()));</span>
+<span class="fc" id="L76">        return ResponseEntity.created(URI.create(&quot;/admin/iam/permissions/&quot; + created.name())).body(created);</span>
+    }
+
+    @PatchMapping(&quot;/{name}&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:roles:write')&quot;)
+    @Operation(summary = &quot;Actualizar la descripción de un permiso&quot;, description = &quot;El nombre no cambia.&quot;)
+    public ResponseEntity&lt;IamRoleViews.Permission&gt; update(@PathVariable String name,
+                                                          @Valid @RequestBody UpdatePermissionRequest request,
+                                                          JwtAuthenticationToken authentication,
+                                                          HttpServletRequest httpRequest) {
+<span class="fc" id="L86">        return ResponseEntity.ok(useCase.updatePermission(new IamRoleCommands.UpdatePermission(</span>
+<span class="fc" id="L87">                AuditActors.from(authentication, httpRequest), name, request.description())));</span>
+    }
+
+    @DeleteMapping(&quot;/{name}&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:roles:write')&quot;)
+    @Operation(summary = &quot;Eliminar un permiso&quot;,
+            description = &quot;Los permisos del sistema no se eliminan. Uno en uso por roles o usuarios requiere force=true.&quot;)
+    public ResponseEntity&lt;Void&gt; delete(@PathVariable String name,
+                                       @RequestParam(defaultValue = &quot;false&quot;) boolean force,
+                                       JwtAuthenticationToken authentication,
+                                       HttpServletRequest httpRequest) {
+<span class="fc" id="L98">        useCase.deletePermission(new IamRoleCommands.DeletePermission(</span>
+<span class="fc" id="L99">                AuditActors.from(authentication, httpRequest), name, force));</span>
+<span class="fc" id="L100">        return ResponseEntity.noContent().build();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KeycloakUserEvent.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.port.in</a> &gt; <span class="el_source">KeycloakUserEvent.java</span></div><h1>KeycloakUserEvent.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.port.in;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Message published by the {@code uatf-webhook} Keycloak listener on {@code keycloak.user.events}.
+ *
+ * &lt;p&gt;Schema history (fields are only ever added, so older messages still parse):
+ * &lt;ul&gt;
+ *   &lt;li&gt;1 (no {@code schemaVersion}): USER_CREATED, USER_UPDATED, USER_ROLES_UPDATED with direct {@code roles}.&lt;/li&gt;
+ *   &lt;li&gt;2 (IAM-010): {@code effectiveRoles} on user snapshots, USER_DELETED and ROLE_CHANGED (with {@code role}).&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+<span class="fc" id="L15">public record KeycloakUserEvent(</span>
+        Integer schemaVersion,
+        String eventId,
+        String realmId,
+        String eventType,
+        Long timestamp,
+        UserSnapshot user,
+        RoleChange role) {
+
+    public static final String USER_CREATED = &quot;USER_CREATED&quot;;
+    public static final String USER_UPDATED = &quot;USER_UPDATED&quot;;
+    public static final String USER_ROLES_UPDATED = &quot;USER_ROLES_UPDATED&quot;;
+    public static final String USER_DELETED = &quot;USER_DELETED&quot;;
+    public static final String ROLE_CHANGED = &quot;ROLE_CHANGED&quot;;
+
+    /** Messages without {@code schemaVersion} were published before IAM-010. */
+    public int effectiveSchemaVersion() {
+<span class="pc bpc" id="L32" title="1 of 2 branches missed.">        return schemaVersion == null ? 1 : schemaVersion;</span>
+    }
+
+    public record UserSnapshot(
+            UUID keycloakId,
+            String username,
+            String email,
+            String firstName,
+            String lastName,
+            boolean isActive,
+            List&lt;RoleSnapshot&gt; roles,
+            List&lt;RoleSnapshot&gt; effectiveRoles) {
+<span class="fc" id="L44">        public UserSnapshot {</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">            roles = roles == null ? null : List.copyOf(roles);</span>
+<span class="fc bfc" id="L46" title="All 2 branches covered.">            effectiveRoles = effectiveRoles == null ? null : List.copyOf(effectiveRoles);</span>
+<span class="fc" id="L47">        }</span>
+
+        /** Effective roles when the publisher sent them (schema 2), otherwise the direct ones (schema 1). */
+        public List&lt;RoleSnapshot&gt; rolesForSnapshot() {
+<span class="fc bfc" id="L51" title="All 2 branches covered.">            return effectiveRoles != null ? effectiveRoles : roles;</span>
+        }
+    }
+
+<span class="fc" id="L55">    public record RoleSnapshot(</span>
+            String id,
+            String name,
+            String description,
+            boolean clientRole,
+            String containerId) {}
+
+    /**
+     * A role whose holders may have different effective roles now.
+     *
+     * @param name              role name; {@code null} when Keycloak only gave the id of a role that no longer exists
+     * @param clientId          public client id of a client role
+     * @param change            COMPOSITES_ADDED, COMPOSITES_REMOVED, UPDATED (renamed) or DELETED
+     * @param affectsRealmRoles {@code false} when only client roles (permissions) were added or removed; a missing
+     *                          value is treated as {@code true}
+     */
+<span class="fc" id="L71">    public record RoleChange(</span>
+            String id,
+            String name,
+            boolean clientRole,
+            String clientId,
+            String change,
+            Boolean affectsRealmRoles) {
+
+        public boolean mayAffectRealmRoles() {
+<span class="pc bpc" id="L80" title="1 of 2 branches missed.">            return !Boolean.FALSE.equals(affectsRealmRoles);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

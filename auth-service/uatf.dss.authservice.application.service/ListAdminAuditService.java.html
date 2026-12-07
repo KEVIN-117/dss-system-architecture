@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ListAdminAuditService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.service</a> &gt; <span class="el_source">ListAdminAuditService.java</span></div><h1>ListAdminAuditService.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.service;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import uatf.dss.authservice.application.port.in.AdminAuditCursor;
+import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
+import uatf.dss.authservice.application.port.in.ListAdminAuditUseCase;
+import uatf.dss.authservice.application.port.in.ScrollAdminAuditUseCase;
+import uatf.dss.authservice.application.port.out.AdminAuditLogRepository;
+import uatf.dss.authservice.domain.exception.validation.ValidationException;
+import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
+
+import java.util.List;
+
+public class ListAdminAuditService implements ListAdminAuditUseCase, ScrollAdminAuditUseCase {
+
+    private final AdminAuditLogRepository repository;
+
+<span class="fc" id="L19">    public ListAdminAuditService(AdminAuditLogRepository repository) {</span>
+<span class="fc" id="L20">        this.repository = repository;</span>
+<span class="fc" id="L21">    }</span>
+
+    @Override
+    public Page&lt;AdminAuditEntry&gt; execute(ListAdminAuditQuery query, Pageable pageable) {
+<span class="fc" id="L25">        validateRange(query);</span>
+<span class="fc" id="L26">        return repository.search(query, pageable);</span>
+    }
+
+    @Override
+    public List&lt;AdminAuditEntry&gt; execute(ListAdminAuditQuery query, AdminAuditCursor after, int limit) {
+<span class="fc" id="L31">        validateRange(query);</span>
+<span class="fc" id="L32">        return repository.scroll(query, after, limit);</span>
+    }
+
+    private static void validateRange(ListAdminAuditQuery query) {
+<span class="pc bpc" id="L36" title="2 of 6 branches missed.">        if (query.from() != null &amp;&amp; query.to() != null &amp;&amp; !query.from().isBefore(query.to())) {</span>
+<span class="fc" id="L37">            throw new ValidationException(&quot;El inicio del rango de fechas debe ser anterior al final.&quot;);</span>
+        }
+<span class="fc" id="L39">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

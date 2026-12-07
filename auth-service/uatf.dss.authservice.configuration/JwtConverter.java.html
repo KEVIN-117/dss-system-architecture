@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JwtConverter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.configuration</a> &gt; <span class="el_source">JwtConverter.java</span></div><h1>JwtConverter.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.configuration;
+
+import lombok.NonNull;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.convert.converter.Converter;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.stereotype.Component;
+
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
+
+/**
+ * Turns a Keycloak access token into Spring Security authorities (IAM-004, decision D1):
+ * &lt;ul&gt;
+ *     &lt;li&gt;{@code resource_access.&lt;permissions-client-id&gt;.roles} (default {@code dss-permissions}): functional
+ *     permissions, kept as-is without prefix, e.g. {@code iam:users:write}. Checked with {@code hasAuthority}.&lt;/li&gt;
+ *     &lt;li&gt;{@code realm_access.roles}: realm roles as {@code ROLE_&lt;name&gt;}, e.g. {@code ROLE_SUPERADMIN}.&lt;/li&gt;
+ *     &lt;li&gt;{@code scope}: {@code SCOPE_&lt;scope&gt;}.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Roles of any other client are ignored; the legacy {@code uatf-auth-service} client roles were retired in IAM-019.
+ */
+@Component
+public class JwtConverter implements Converter&lt;Jwt, AbstractAuthenticationToken&gt; {
+
+    private static final String ROLE_PREFIX = &quot;ROLE_&quot;;
+
+<span class="fc" id="L35">    private final JwtGrantedAuthoritiesConverter scopesConverter = new JwtGrantedAuthoritiesConverter();</span>
+    private final String principalAttribute;
+    private final String permissionsClientId;
+
+    public JwtConverter(
+            @Value(&quot;${jwt.auth.converter.principal-attribute:preferred_username}&quot;) String principalAttribute,
+<span class="fc" id="L41">            @Value(&quot;${jwt.auth.converter.permissions-client-id:dss-permissions}&quot;) String permissionsClientId) {</span>
+<span class="fc" id="L42">        this.principalAttribute = principalAttribute;</span>
+<span class="fc" id="L43">        this.permissionsClientId = permissionsClientId;</span>
+<span class="fc" id="L44">    }</span>
+
+    @Override
+<span class="pc bpc" id="L47" title="1 of 2 branches missed.">    public AbstractAuthenticationToken convert(@NonNull Jwt jwt) {</span>
+<span class="fc" id="L48">        Set&lt;GrantedAuthority&gt; authorities = new LinkedHashSet&lt;&gt;(scopesConverter.convert(jwt));</span>
+<span class="fc" id="L49">        clientRoles(jwt, permissionsClientId).map(SimpleGrantedAuthority::new).forEach(authorities::add);</span>
+<span class="fc" id="L50">        realmRoles(jwt).map(role -&gt; new SimpleGrantedAuthority(ROLE_PREFIX + role)).forEach(authorities::add);</span>
+<span class="fc" id="L51">        return new JwtAuthenticationToken(jwt, authorities, principalName(jwt));</span>
+    }
+
+    private String principalName(Jwt jwt) {
+<span class="pc bpc" id="L55" title="1 of 4 branches missed.">        if (principalAttribute != null &amp;&amp; jwt.hasClaim(principalAttribute)) {</span>
+<span class="fc" id="L56">            return jwt.getClaimAsString(principalAttribute);</span>
+        }
+<span class="pc bpc" id="L58" title="1 of 2 branches missed.">        return jwt.hasClaim(&quot;preferred_username&quot;) ? jwt.getClaimAsString(&quot;preferred_username&quot;) : jwt.getSubject();</span>
+    }
+
+    private static Stream&lt;String&gt; realmRoles(Jwt jwt) {
+<span class="fc" id="L62">        return roles(jwt.getClaim(&quot;realm_access&quot;));</span>
+    }
+
+    private static Stream&lt;String&gt; clientRoles(Jwt jwt, String clientId) {
+<span class="pc bpc" id="L66" title="2 of 4 branches missed.">        if (clientId == null || clientId.isBlank()</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">                || !(jwt.getClaim(&quot;resource_access&quot;) instanceof Map&lt;?, ?&gt; resourceAccess)) {</span>
+<span class="fc" id="L68">            return Stream.empty();</span>
+        }
+<span class="fc" id="L70">        return roles(resourceAccess.get(clientId));</span>
+    }
+
+    private static Stream&lt;String&gt; roles(Object container) {
+<span class="fc bfc" id="L74" title="All 4 branches covered.">        if (!(container instanceof Map&lt;?, ?&gt; map) || !(map.get(&quot;roles&quot;) instanceof Collection&lt;?&gt; roles)) {</span>
+<span class="fc" id="L75">            return Stream.empty();</span>
+        }
+<span class="fc" id="L77">        return roles.stream()</span>
+<span class="fc" id="L78">                .filter(String.class::isInstance)</span>
+<span class="fc" id="L79">                .map(String.class::cast)</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">                .filter(role -&gt; !role.isBlank());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

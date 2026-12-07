@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminUserDirectoryController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.web</a> &gt; <span class="el_source">AdminUserDirectoryController.java</span></div><h1>AdminUserDirectoryController.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+import uatf.dss.authservice.application.service.AdminAuditRecorder;
+import uatf.dss.authservice.domain.exception.validation.ExportLimitExceededException;
+import uatf.dss.authservice.domain.model.UserAcademicContext;
+import uatf.dss.authservice.domain.model.audit.AuditTargetType;
+import uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
+import uatf.dss.authservice.application.port.in.AdminUserSortField;
+import uatf.dss.authservice.application.port.in.GetAdminUserByIdUseCase;
+import uatf.dss.authservice.application.port.in.ListAdminUsersQuery;
+import uatf.dss.authservice.application.port.in.ListAdminUsersUseCase;
+import uatf.dss.authservice.application.port.in.PagedResult;
+import uatf.dss.authservice.application.port.in.ScrollAdminUsersUseCase;
+
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+@Validated
+@RestController
+@RequestMapping(&quot;/admin/users&quot;)
+@Tag(name = &quot;Administración&quot;)
+@SecurityRequirement(name = &quot;bearerAuth&quot;)
+public class AdminUserDirectoryController {
+
+    private final ListAdminUsersUseCase listUsers;
+    private final ScrollAdminUsersUseCase scrollUsers;
+    private final GetAdminUserByIdUseCase getUser;
+    private final AdminAuditRecorder auditRecorder;
+    private final int exportMaxRows;
+<span class="fc" id="L62">    private final Clock clock = Clock.systemUTC();</span>
+
+    public AdminUserDirectoryController(ListAdminUsersUseCase listUsers, ScrollAdminUsersUseCase scrollUsers,
+                                        GetAdminUserByIdUseCase getUser,
+                                        AdminAuditRecorder auditRecorder,
+<span class="fc" id="L67">                                        @Value(&quot;${app.export.max-rows:10000}&quot;) int exportMaxRows) {</span>
+<span class="fc" id="L68">        this.listUsers = listUsers;</span>
+<span class="fc" id="L69">        this.scrollUsers = scrollUsers;</span>
+<span class="fc" id="L70">        this.getUser = getUser;</span>
+<span class="fc" id="L71">        this.auditRecorder = auditRecorder;</span>
+<span class="fc" id="L72">        this.exportMaxRows = exportMaxRows;</span>
+<span class="fc" id="L73">    }</span>
+
+    @GetMapping
+    @PreAuthorize(&quot;hasAuthority('iam:users:read')&quot;)
+    @Parameter(name = &quot;sort&quot;, in = ParameterIn.QUERY, array = @ArraySchema(schema = @Schema(type = &quot;string&quot;)),
+            description = &quot;Orden `campo,asc|desc`; se puede repetir (máximo 3). Campos: username, name, email, active&quot;)
+    @Parameter(name = &quot;page&quot;, in = ParameterIn.QUERY, description = &quot;Página, desde 0&quot;,
+            schema = @Schema(type = &quot;integer&quot;, minimum = &quot;0&quot;, defaultValue = &quot;0&quot;))
+    @Parameter(name = &quot;size&quot;, in = ParameterIn.QUERY,
+            description = &quot;Filas por página, de 1 al máximo configurado (app.pagination.max-page-size, 500 por defecto)&quot;,
+            schema = @Schema(type = &quot;integer&quot;, minimum = &quot;1&quot;, maximum = &quot;500&quot;, defaultValue = &quot;20&quot;))
+    @Operation(summary = &quot;Listar usuarios para administración&quot;, description = &quot;Directorio paginado, filtrable y ordenable. Requiere el permiso iam:users:read. &quot;
+            + &quot;Orden por defecto: username ascendente. Siempre se desempata por id.&quot;)
+    public ResponseEntity&lt;PagedResult&lt;AdminUserDirectoryEntry&gt;&gt; listUsers(
+            @Parameter(description = &quot;Búsqueda parcial por username, correo, nombre o apellido&quot;)
+            @RequestParam(required = false) @Size(max = 120) String q,
+            @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) @Size(max = 50) String role,
+            @RequestParam(required = false) @Min(0) Integer facultyId,
+            @RequestParam(required = false) @Pattern(regexp = &quot;[A-Za-z0-9]{3}&quot;) String careerId,
+            @Parameter(hidden = true) @PageableDefault(size = 20) Pageable pageable,
+            HttpServletRequest request) {
+        // Read raw: Spring would split &quot;username,asc&quot; into two list items.
+<span class="fc" id="L96">        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AdminUserSortField.class);</span>
+<span class="fc" id="L97">        var result = listUsers.execute(new ListAdminUsersQuery(q, active, role, facultyId, careerId, sort),</span>
+<span class="fc" id="L98">                PageableParams.unsorted(pageable));</span>
+<span class="fc" id="L99">        return ResponseEntity.ok(PagedResults.from(result));</span>
+    }
+
+    @GetMapping(&quot;/export&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:users:export')&quot;)
+    @Parameter(name = &quot;sort&quot;, in = ParameterIn.QUERY, array = @ArraySchema(schema = @Schema(type = &quot;string&quot;)),
+            description = &quot;Orden `campo,asc|desc`; se puede repetir (máximo 3). Campos: username, name, email, active&quot;)
+    @Operation(summary = &quot;Exportar usuarios a CSV&quot;,
+            description = &quot;Mismos filtros, búsqueda y orden que el listado, sin paginación: devuelve todas las filas &quot;
+                    + &quot;coincidentes en un CSV (UTF-8 con BOM) por streaming. Si superan el máximo configurado &quot;
+                    + &quot;(app.export.max-rows, 10000 por defecto) responde 422 sin enviar datos. Requiere el permiso &quot;
+                    + &quot;iam:users:export y deja una entrada de auditoría USERS_EXPORTED. Solo incluye campos del directorio.&quot;)
+    public ResponseEntity&lt;StreamingResponseBody&gt; exportUsers(
+            @Parameter(description = &quot;Búsqueda parcial por username, correo, nombre o apellido&quot;)
+            @RequestParam(required = false) @Size(max = 120) String q,
+            @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) @Size(max = 50) String role,
+            @RequestParam(required = false) @Min(0) Integer facultyId,
+            @RequestParam(required = false) @Pattern(regexp = &quot;[A-Za-z0-9]{3}&quot;) String careerId,
+            HttpServletRequest request,
+            JwtAuthenticationToken authentication) {
+<span class="fc" id="L120">        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AdminUserSortField.class);</span>
+<span class="fc" id="L121">        var actor = AuditActors.from(authentication, request);</span>
+<span class="fc" id="L122">        String[] rawSort = request.getParameterValues(SortParams.PARAM);</span>
+<span class="fc" id="L123">        String filters = CsvExports.describe(params -&gt; {</span>
+<span class="fc" id="L124">            params.put(&quot;q&quot;, q);</span>
+<span class="fc" id="L125">            params.put(&quot;active&quot;, active);</span>
+<span class="fc" id="L126">            params.put(&quot;role&quot;, role);</span>
+<span class="fc" id="L127">            params.put(&quot;facultyId&quot;, facultyId);</span>
+<span class="fc" id="L128">            params.put(&quot;careerId&quot;, careerId);</span>
+<span class="fc bfc" id="L129" title="All 2 branches covered.">            params.put(&quot;sort&quot;, rawSort == null ? null : String.join(&quot;|&quot;, rawSort));</span>
+<span class="fc" id="L130">        });</span>
+<span class="fc" id="L131">        var operation = new AdminAuditRecorder.Operation(actor, &quot;USERS_EXPORTED&quot;, AuditTargetType.USER, null,</span>
+<span class="fc" id="L132">                () -&gt; Map.of(&quot;filters&quot;, filters));</span>
+
+<span class="fc" id="L134">        var query = new ListAdminUsersQuery(q, active, role, facultyId, careerId, sort);</span>
+<span class="fc" id="L135">        long total = listUsers.execute(query, PageRequest.of(0, 1)).getTotalElements();</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        if (total &gt; exportMaxRows) {</span>
+            // Recorded as a FAILURE and rethrown as 422 before any byte is streamed.
+<span class="nc" id="L138">            auditRecorder.&lt;Long&gt;recordLocal(operation, () -&gt; {</span>
+<span class="fc" id="L139">                throw new ExportLimitExceededException(exportMaxRows);</span>
+<span class="nc" id="L140">            }, rows -&gt; Map.of());</span>
+        }
+
+        // Fail closed: the PENDING audit row is committed before the first byte; a failure here is a 503.
+<span class="fc" id="L144">        var audit = CsvExports.beginAudit(auditRecorder, operation);</span>
+<span class="fc" id="L145">        StreamingResponseBody body = CsvExports.audited(audit, out -&gt; {</span>
+<span class="fc" id="L146">            var csv = new CsvWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8)).writeBom();</span>
+<span class="fc" id="L147">            csv.writeRow(USER_COLUMNS);</span>
+<span class="fc" id="L148">            long written = 0;</span>
+<span class="fc" id="L149">            AdminUserCursor cursor = null;</span>
+            // A user edited between two batches can move past the cursor; the id set keeps it from being written twice.
+<span class="fc" id="L151">            Set&lt;UUID&gt; exported = new HashSet&lt;&gt;();</span>
+            while (true) {
+<span class="fc" id="L153">                var batch = scrollUsers.execute(query, cursor, CsvExports.BATCH_SIZE);</span>
+<span class="fc bfc" id="L154" title="All 2 branches covered.">                for (AdminUserDirectoryEntry user : batch) {</span>
+<span class="fc bfc" id="L155" title="All 2 branches covered.">                    if (!exported.add(user.id())) continue;</span>
+<span class="fc" id="L156">                    csv.writeRow(userRow(user));</span>
+<span class="fc" id="L157">                    written++;</span>
+<span class="fc" id="L158">                }</span>
+<span class="fc bfc" id="L159" title="All 2 branches covered.">                if (batch.size() &lt; CsvExports.BATCH_SIZE) break;</span>
+<span class="fc" id="L160">                cursor = AdminUserCursor.after(batch.getLast(), query.effectiveSort());</span>
+<span class="fc" id="L161">            }</span>
+<span class="fc" id="L162">            csv.flush();</span>
+<span class="fc" id="L163">            return written;</span>
+        });
+<span class="fc" id="L165">        return CsvExports.response(&quot;usuarios&quot;, clock, body);</span>
+    }
+
+<span class="fc" id="L168">    private static final List&lt;String&gt; USER_COLUMNS = List.of(&quot;Usuario&quot;, &quot;Nombre&quot;, &quot;Apellido&quot;, &quot;Correo electrónico&quot;,</span>
+            &quot;Roles&quot;, &quot;Alcance académico&quot;, &quot;Contexto académico&quot;, &quot;Estado&quot;);
+
+    private static List&lt;String&gt; userRow(AdminUserDirectoryEntry user) {
+<span class="fc" id="L172">        return List.of(</span>
+<span class="fc" id="L173">                user.username(),</span>
+<span class="fc bfc" id="L174" title="All 2 branches covered.">                user.firstName() == null ? &quot;&quot; : user.firstName(),</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">                user.lastName() == null ? &quot;&quot; : user.lastName(),</span>
+<span class="pc bpc" id="L176" title="1 of 2 branches missed.">                user.email() == null ? &quot;&quot; : user.email(),</span>
+<span class="fc" id="L177">                String.join(&quot;; &quot;, user.roles()),</span>
+<span class="fc" id="L178">                String.valueOf(user.academicScope()),</span>
+<span class="fc" id="L179">                user.academicContexts().stream().map(AdminUserDirectoryController::contextLabel)</span>
+<span class="fc" id="L180">                        .collect(java.util.stream.Collectors.joining(&quot;; &quot;)),</span>
+<span class="fc bfc" id="L181" title="All 2 branches covered.">                user.isActive() ? &quot;Activo&quot; : &quot;Inactivo&quot;);</span>
+    }
+
+    private static String contextLabel(UserAcademicContext context) {
+<span class="pc bpc" id="L185" title="1 of 2 branches missed.">        if (context.facultyId() == null) return &quot;Sin facultad&quot;;</span>
+<span class="pc bpc" id="L186" title="1 of 2 branches missed.">        return context.careerId() == null</span>
+<span class="nc" id="L187">                ? &quot;Facultad &quot; + context.facultyId()</span>
+<span class="fc" id="L188">                : &quot;Facultad &quot; + context.facultyId() + &quot; · Carrera &quot; + context.careerId();</span>
+    }
+
+    @GetMapping(&quot;/{userId}&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:users:read')&quot;)
+    @Operation(summary = &quot;Obtener el detalle administrativo de un usuario&quot;, description = &quot;Identifica el usuario por su UUID local. No expone credenciales ni identificadores del proveedor de identidad.&quot;)
+    public ResponseEntity&lt;AdminUserDirectoryEntry&gt; getUser(@PathVariable UUID userId) {
+<span class="fc" id="L195">        return ResponseEntity.ok(getUser.execute(userId));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

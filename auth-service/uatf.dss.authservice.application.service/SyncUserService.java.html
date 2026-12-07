@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SyncUserService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.service</a> &gt; <span class="el_source">SyncUserService.java</span></div><h1>SyncUserService.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.service;
+
+import jakarta.transaction.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import uatf.dss.authservice.application.port.in.SyncUserCommand;
+import uatf.dss.authservice.application.port.in.SyncUserUseCase;
+import uatf.dss.authservice.application.port.out.UserRepository;
+import uatf.dss.authservice.domain.model.KeycloakBuiltInRoles;
+import uatf.dss.authservice.domain.model.User;
+
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static net.logstash.logback.argument.StructuredArguments.kv;
+
+public class SyncUserService implements SyncUserUseCase {
+
+<span class="fc" id="L19">    private static final Logger AUDIT_LOGGER = LoggerFactory.getLogger(&quot;AUDIT_LOGGER&quot;);</span>
+    private final UserRepository userRepository;
+
+<span class="fc" id="L22">    public SyncUserService(UserRepository userRepository) {</span>
+<span class="fc" id="L23">        this.userRepository = userRepository;</span>
+<span class="fc" id="L24">    }</span>
+
+    @Override
+    @Transactional
+    public User sync(SyncUserCommand command) {
+<span class="fc bfc" id="L29" title="All 2 branches covered.">        Set&lt;String&gt; applicationRoles = command.roles() == null</span>
+<span class="fc" id="L30">                ? null</span>
+<span class="fc" id="L31">                : command.roles().stream()</span>
+<span class="fc bfc" id="L32" title="All 2 branches covered.">                        .filter(role -&gt; !role.clientRole())</span>
+<span class="fc" id="L33">                        .map(role -&gt; normalizeApplicationRole(role.name()))</span>
+<span class="fc bfc" id="L34" title="All 2 branches covered.">                        .filter(role -&gt; role != null)</span>
+<span class="fc" id="L35">                        .collect(Collectors.toSet());</span>
+
+<span class="fc" id="L37">        User savedUser = userRepository.findByKeycloakId(command.keycloakId())</span>
+<span class="fc" id="L38">                .map(existingUser -&gt; {</span>
+<span class="fc" id="L39">                    User updatedUser = User.create(</span>
+<span class="fc" id="L40">                            existingUser.id(),</span>
+<span class="fc" id="L41">                            existingUser.keycloakId(),</span>
+<span class="fc" id="L42">                            command.username(),</span>
+<span class="fc" id="L43">                            command.email(),</span>
+<span class="fc" id="L44">                            command.firstName(),</span>
+<span class="fc" id="L45">                            command.lastName(),</span>
+<span class="fc" id="L46">                            command.isActive()</span>
+                    );
+<span class="fc" id="L48">                    return userRepository.save(updatedUser);</span>
+                })
+<span class="fc" id="L50">                .orElseGet(() -&gt; {</span>
+<span class="fc" id="L51">                    User newUser = User.create(</span>
+                            null,
+<span class="fc" id="L53">                            command.keycloakId(),</span>
+<span class="fc" id="L54">                            command.username(),</span>
+<span class="fc" id="L55">                            command.email(),</span>
+<span class="fc" id="L56">                            command.firstName(),</span>
+<span class="fc" id="L57">                            command.lastName(),</span>
+<span class="fc" id="L58">                            command.isActive()</span>
+                    );
+<span class="fc" id="L60">                    return userRepository.save(newUser);</span>
+                });
+
+<span class="fc bfc" id="L63" title="All 2 branches covered.">        if (applicationRoles != null) {</span>
+<span class="fc" id="L64">            userRepository.replaceRoleSnapshot(savedUser.id(), applicationRoles);</span>
+        }
+
+<span class="fc" id="L67">        AUDIT_LOGGER.info(&quot;Sincronización de Perfil de Usuario&quot;,</span>
+<span class="fc" id="L68">                kv(&quot;event_type&quot;, &quot;USER_SYNCED&quot;),</span>
+<span class="fc" id="L69">                kv(&quot;keycloak_id&quot;, savedUser.keycloakId()),</span>
+<span class="fc" id="L70">                kv(&quot;username&quot;, savedUser.username()),</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">                kv(&quot;roles&quot;, applicationRoles == null ? &quot;snapshot not provided&quot; : applicationRoles));</span>
+
+<span class="fc" id="L73">        return savedUser;</span>
+    }
+
+    /**
+     * Keeps every realm role exactly as Keycloak names it (roles are data since IAM-004, not an enum), except the
+     * roles Keycloak gives every user. Returns {@code null} for roles that must not be stored.
+     */
+    private static String normalizeApplicationRole(String roleName) {
+<span class="pc bpc" id="L81" title="1 of 4 branches missed.">        if (roleName == null || roleName.isBlank()) {</span>
+<span class="fc" id="L82">            return null;</span>
+        }
+<span class="fc" id="L84">        String normalized = roleName.trim();</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        return KeycloakBuiltInRoles.isBuiltIn(normalized) ? null : normalized;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

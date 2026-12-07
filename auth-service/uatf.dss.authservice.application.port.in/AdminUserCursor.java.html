@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminUserCursor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.port.in</a> &gt; <span class="el_source">AdminUserCursor.java</span></div><h1>AdminUserCursor.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.port.in;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Position of the last row already delivered by a keyset scan of the user directory: the value of every sort key of
+ * the query plus the row {@code id}, the final tie-breaker. A sort field may span several keys ({@code NAME} orders by
+ * last name, then first name), so {@code sortValues} holds one value per expanded key, in order. A value may
+ * be {@code null} (users without a first or last name).
+ */
+public record AdminUserCursor(List&lt;Object&gt; sortValues, UUID id) {
+
+<span class="fc" id="L17">    public AdminUserCursor {</span>
+<span class="fc" id="L18">        Objects.requireNonNull(id, &quot;id&quot;);</span>
+<span class="fc" id="L19">        sortValues = Collections.unmodifiableList(new ArrayList&lt;&gt;(sortValues));</span>
+<span class="fc" id="L20">    }</span>
+
+    /**
+ * The cursor that continues right after {@code last} for the given effective sort. The EMAIL value comes from the
+ * normalized (lowercase) {@code Email} value object, so it assumes stored emails are lowercase: every write goes
+ * through the domain.
+ */
+    public static AdminUserCursor after(AdminUserDirectoryEntry last, List&lt;SortOrder&lt;AdminUserSortField&gt;&gt; effectiveSort) {
+<span class="fc" id="L28">        List&lt;Object&gt; values = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L29" title="All 2 branches covered.">        for (SortOrder&lt;AdminUserSortField&gt; order : effectiveSort) {</span>
+<span class="pc bpc" id="L30" title="1 of 5 branches missed.">            switch (order.field()) {</span>
+<span class="fc" id="L31">                case USERNAME -&gt; values.add(last.username());</span>
+                case NAME -&gt; {
+<span class="fc" id="L33">                    values.add(last.lastName());</span>
+<span class="fc" id="L34">                    values.add(last.firstName());</span>
+<span class="fc" id="L35">                }</span>
+<span class="fc" id="L36">                case EMAIL -&gt; values.add(last.email());</span>
+<span class="fc" id="L37">                case ACTIVE -&gt; values.add(last.isActive());</span>
+            }
+<span class="fc" id="L39">        }</span>
+<span class="fc" id="L40">        return new AdminUserCursor(values, last.id());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

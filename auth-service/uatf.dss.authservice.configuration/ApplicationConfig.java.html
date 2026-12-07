@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ApplicationConfig.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.configuration</a> &gt; <span class="el_source">ApplicationConfig.java</span></div><h1>ApplicationConfig.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.configuration;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import uatf.dss.authservice.application.port.in.GetAuthUserProfileUseCase;
+import uatf.dss.authservice.application.port.in.ListAcademicCatalogUseCase;
+import uatf.dss.authservice.application.port.in.SyncUserUseCase;
+import uatf.dss.authservice.application.port.in.SetUserAcademicContextsUseCase;
+import uatf.dss.authservice.application.port.out.AcademicCatalogRepository;
+import uatf.dss.authservice.application.port.out.AcademicContextRepository;
+import uatf.dss.authservice.application.port.out.UserRepository;
+import uatf.dss.authservice.application.service.GetAuthUserProfileService;
+import uatf.dss.authservice.application.service.GetUserAcademicScopeService;
+import uatf.dss.authservice.application.port.in.GetUserAcademicScopeUseCase;
+import uatf.dss.authservice.application.service.ListAcademicCatalogService;
+import uatf.dss.authservice.application.service.AcademicScopeResolver;
+import uatf.dss.authservice.application.service.AdminUserDirectoryService;
+import uatf.dss.authservice.application.service.SyncUserService;
+import uatf.dss.authservice.application.service.SetUserAcademicContextsService;
+import uatf.dss.authservice.application.service.AdminAuditRecorder;
+import uatf.dss.authservice.application.service.ListAdminAuditService;
+import uatf.dss.authservice.application.port.out.AdminAuditLogRepository;
+
+import java.time.Clock;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import uatf.dss.authservice.application.port.in.IamUserAdministrationUseCase;
+import uatf.dss.authservice.application.port.out.IdentityRealmAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
+import uatf.dss.authservice.application.port.out.IdentityUserAdminPort;
+import uatf.dss.authservice.application.service.IamUserAdministrationService;
+import uatf.dss.authservice.application.service.TemporaryPasswordGenerator;
+import uatf.dss.authservice.application.service.IamRoleAdministrationService;
+import uatf.dss.authservice.application.service.IamClientAdministrationService;
+import uatf.dss.authservice.application.port.in.IamClientAdministrationUseCase;
+import uatf.dss.authservice.application.port.out.IdentityClientAdminPort;
+import uatf.dss.authservice.application.port.in.IamRoleAdministrationUseCase;
+
+@Configuration
+<span class="fc" id="L41">public class ApplicationConfig {</span>
+
+    @Bean
+    public SyncUserUseCase syncUserUseCase(UserRepository userRepository) {
+<span class="fc" id="L45">        return new SyncUserService(userRepository);</span>
+    }
+
+    @Bean
+    public GetAuthUserProfileUseCase userProfileUseCase(UserRepository userRepository, AcademicContextRepository contextRepository){
+<span class="fc" id="L50">        return new GetAuthUserProfileService(userRepository, contextRepository);</span>
+    }
+
+    @Bean
+    public GetUserAcademicScopeUseCase userAcademicScopeUseCase(UserRepository userRepository, AcademicContextRepository contextRepository) {
+<span class="fc" id="L55">        return new GetUserAcademicScopeService(userRepository, contextRepository);</span>
+    }
+
+    @Bean
+    public AcademicScopeResolver academicScopeResolver(
+            IdentityRoleMappingPort identityRoleMappings,
+            @Value(&quot;${jwt.auth.converter.permissions-client-id:dss-permissions}&quot;) String permissionsClientId) {
+<span class="fc" id="L62">        return new AcademicScopeResolver(identityRoleMappings, permissionsClientId);</span>
+    }
+
+    @Bean
+    public AdminUserDirectoryService adminUserDirectoryService(UserRepository userRepository,
+            AcademicContextRepository contextRepository, AcademicScopeResolver academicScopeResolver) {
+<span class="fc" id="L68">        return new AdminUserDirectoryService(userRepository, contextRepository, academicScopeResolver);</span>
+    }
+
+    @Bean
+    public SetUserAcademicContextsUseCase setUserAcademicContextsUseCase(
+            UserRepository userRepository,
+            AcademicContextRepository contextRepository,
+            AcademicCatalogRepository catalogRepository,
+            AdminAuditRecorder adminAuditRecorder,
+            AcademicScopeResolver academicScopeResolver) {
+<span class="fc" id="L78">        return new SetUserAcademicContextsService(userRepository, contextRepository, catalogRepository,</span>
+                adminAuditRecorder, academicScopeResolver);
+    }
+
+    @Bean
+    public AdminAuditRecorder adminAuditRecorder(AdminAuditLogRepository auditLogRepository) {
+<span class="fc" id="L84">        return new AdminAuditRecorder(auditLogRepository, Clock.systemUTC());</span>
+    }
+
+    @Bean
+    public ListAdminAuditService listAdminAuditService(AdminAuditLogRepository auditLogRepository) {
+<span class="fc" id="L89">        return new ListAdminAuditService(auditLogRepository);</span>
+    }
+
+    @Bean
+    public IamUserAdministrationUseCase iamUserAdministrationUseCase(
+            IdentityUserAdminPort identityUsers,
+            IdentityRoleAdminPort identityRoles,
+            IdentityRoleMappingPort identityRoleMappings,
+            IdentityRealmAdminPort identityRealm,
+            UserRepository userRepository,
+            SyncUserUseCase syncUserUseCase,
+            AdminAuditRecorder adminAuditRecorder,
+            AcademicScopeResolver academicScopeResolver,
+            @Value(&quot;${jwt.auth.converter.permissions-client-id:dss-permissions}&quot;) String permissionsClientId,
+            @Value(&quot;${app.iam.invitation-lifespan:72h}&quot;) Duration invitationLifespan) {
+<span class="fc" id="L104">        return new IamUserAdministrationService(identityUsers, identityRoles, identityRoleMappings, identityRealm,</span>
+                new TemporaryPasswordGenerator(), userRepository, syncUserUseCase, adminAuditRecorder,
+                academicScopeResolver, permissionsClientId, invitationLifespan);
+    }
+
+    @Bean
+    public uatf.dss.authservice.application.port.in.IdentitySyncUseCase identitySyncUseCase(
+            IdentityUserAdminPort identityUsers,
+            IdentityRoleAdminPort identityRoles,
+            IdentityRoleMappingPort identityRoleMappings,
+            UserRepository userRepository,
+            SyncUserUseCase syncUserUseCase,
+            AdminAuditRecorder adminAuditRecorder) {
+<span class="fc" id="L117">        return new uatf.dss.authservice.application.service.IdentitySyncService(identityUsers, identityRoles,</span>
+<span class="fc" id="L118">                identityRoleMappings, userRepository, syncUserUseCase, adminAuditRecorder, Clock.systemUTC());</span>
+    }
+
+    @Bean
+    public IamRoleAdministrationUseCase iamRoleAdministrationUseCase(
+            IdentityRoleAdminPort identityRoles,
+            AdminAuditRecorder adminAuditRecorder,
+            @Value(&quot;${jwt.auth.converter.permissions-client-id:dss-permissions}&quot;) String permissionsClientId) {
+<span class="fc" id="L126">        return new IamRoleAdministrationService(identityRoles, adminAuditRecorder, permissionsClientId);</span>
+    }
+
+    @Bean
+    public IamClientAdministrationUseCase iamClientAdministrationUseCase(
+            IdentityClientAdminPort identityClients,
+            AdminAuditRecorder adminAuditRecorder,
+            @Value(&quot;${app.iam.clients.require-https:false}&quot;) boolean requireHttps) {
+<span class="fc" id="L134">        return new IamClientAdministrationService(identityClients, adminAuditRecorder, requireHttps);</span>
+    }
+
+    @Bean
+    public ListAcademicCatalogUseCase listAcademicCatalogUseCase(AcademicCatalogRepository catalogRepository) {
+<span class="fc" id="L139">        return new ListAcademicCatalogService(catalogRepository);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

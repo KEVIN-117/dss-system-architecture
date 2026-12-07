@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminAuditSpecifications.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.persistence.audit</a> &gt; <span class="el_source">AdminAuditSpecifications.java</span></div><h1>AdminAuditSpecifications.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.persistence.audit;
+
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Order;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
+import org.springframework.data.jpa.domain.Specification;
+import uatf.dss.authservice.adapter.out.persistence.LikePatterns;
+import uatf.dss.authservice.application.port.in.AdminAuditCursor;
+import uatf.dss.authservice.application.port.in.AdminAuditSortField;
+import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
+import uatf.dss.authservice.application.port.in.SortOrder;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+
+/**
+ * Specifications of the audit listing. Each one applies the filters of a {@link ListAdminAuditQuery} and fixes the
+ * ORDER BY itself, because Spring Data's {@code Sort.NullHandling} is not honoured when it builds Criteria orders:
+ * the order is set here with explicit null precedence equal to PostgreSQL's default (ASC nulls last, DESC nulls
+ * first). The order only ever comes from the {@link AdminAuditSortField} allowlist, then {@code id DESC}.
+ */
+final class AdminAuditSpecifications {
+
+    private AdminAuditSpecifications() {
+    }
+
+    /** Filters plus order, for {@code findAll(spec, PageRequest.of(page, size))} with an unsorted pageable. */
+    static Specification&lt;AdminAuditLogEntity&gt; page(ListAdminAuditQuery query) {
+<span class="fc" id="L33">        return (root, criteriaQuery, builder) -&gt; {</span>
+<span class="fc" id="L34">            applyOrder(query.effectiveSort(), root, criteriaQuery, builder);</span>
+<span class="fc" id="L35">            return builder.and(filters(query, root, builder).toArray(Predicate[]::new));</span>
+        };
+    }
+
+    /** Filters, keyset predicate after {@code cursor} (none: from the start) and order. */
+    static Specification&lt;AdminAuditLogEntity&gt; scroll(ListAdminAuditQuery query, AdminAuditCursor cursor) {
+<span class="fc" id="L41">        return (root, criteriaQuery, builder) -&gt; {</span>
+<span class="fc" id="L42">            applyOrder(query.effectiveSort(), root, criteriaQuery, builder);</span>
+<span class="fc" id="L43">            List&lt;Predicate&gt; predicates = filters(query, root, builder);</span>
+<span class="fc bfc" id="L44" title="All 2 branches covered.">            if (cursor != null) {</span>
+<span class="fc" id="L45">                predicates.add(AdminAuditKeyset.after(query.effectiveSort(), cursor, root, builder));</span>
+            }
+<span class="fc" id="L47">            return builder.and(predicates.toArray(Predicate[]::new));</span>
+        };
+    }
+
+    static List&lt;Predicate&gt; filters(ListAdminAuditQuery query, Root&lt;AdminAuditLogEntity&gt; root, CriteriaBuilder cb) {
+<span class="fc" id="L52">        List&lt;Predicate&gt; predicates = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L53" title="All 2 branches covered.">        if (hasText(query.actor())) {</span>
+<span class="fc" id="L54">            String actor = query.actor().trim();</span>
+<span class="fc" id="L55">            predicates.add(cb.or(cb.equal(root.get(&quot;actorKeycloakId&quot;), actor), cb.equal(root.get(&quot;actorUsername&quot;), actor)));</span>
+        }
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        if (hasText(query.action())) {</span>
+<span class="fc" id="L58">            predicates.add(cb.equal(root.get(&quot;action&quot;), query.action().trim()));</span>
+        }
+<span class="fc bfc" id="L60" title="All 2 branches covered.">        if (hasText(query.q())) {</span>
+            // Case-insensitive &quot;contains&quot;; the user's %, _ and ! are escaped with '!' and match literally.
+<span class="fc" id="L62">            var pattern = cb.lower(cb.literal(LikePatterns.contains(query.q())));</span>
+<span class="fc" id="L63">            predicates.add(cb.or(</span>
+<span class="fc" id="L64">                    cb.like(cb.lower(root.&lt;String&gt;get(&quot;actorUsername&quot;)), pattern, LikePatterns.ESCAPE),</span>
+<span class="fc" id="L65">                    cb.like(cb.lower(root.&lt;String&gt;get(&quot;actorKeycloakId&quot;)), pattern, LikePatterns.ESCAPE),</span>
+<span class="fc" id="L66">                    cb.like(cb.lower(root.&lt;String&gt;get(&quot;action&quot;)), pattern, LikePatterns.ESCAPE),</span>
+<span class="fc" id="L67">                    cb.like(cb.lower(root.&lt;String&gt;get(&quot;targetId&quot;)), pattern, LikePatterns.ESCAPE)));</span>
+        }
+<span class="fc bfc" id="L69" title="All 2 branches covered.">        if (!query.targetTypes().isEmpty()) {</span>
+<span class="fc" id="L70">            var types = new LinkedHashSet&lt;String&gt;();</span>
+<span class="fc" id="L71">            query.targetTypes().forEach(type -&gt; types.add(type.name()));</span>
+<span class="fc" id="L72">            predicates.add(root.&lt;String&gt;get(&quot;targetType&quot;).in(types));</span>
+        }
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        if (hasText(query.targetId())) {</span>
+<span class="fc" id="L75">            predicates.add(cb.equal(root.get(&quot;targetId&quot;), query.targetId().trim()));</span>
+        }
+<span class="fc bfc" id="L77" title="All 2 branches covered.">        if (query.outcome() != null) {</span>
+<span class="fc" id="L78">            predicates.add(cb.equal(root.get(&quot;outcome&quot;), query.outcome().name()));</span>
+        }
+<span class="fc bfc" id="L80" title="All 2 branches covered.">        if (query.from() != null) {</span>
+<span class="fc" id="L81">            predicates.add(cb.greaterThanOrEqualTo(root.get(&quot;occurredAt&quot;), query.from()));</span>
+        }
+<span class="fc bfc" id="L83" title="All 2 branches covered.">        if (query.to() != null) {</span>
+<span class="fc" id="L84">            predicates.add(cb.lessThan(root.get(&quot;occurredAt&quot;), query.to()));</span>
+        }
+<span class="fc" id="L86">        return predicates;</span>
+    }
+
+    static void applyOrder(List&lt;SortOrder&lt;AdminAuditSortField&gt;&gt; sort, Root&lt;AdminAuditLogEntity&gt; root,
+                           CriteriaQuery&lt;?&gt; criteriaQuery, CriteriaBuilder builder) {
+        // Spring Data runs the same specification for the COUNT query, where an ORDER BY is invalid.
+<span class="pc bpc" id="L92" title="1 of 4 branches missed.">        if (Long.class.equals(criteriaQuery.getResultType()) || long.class.equals(criteriaQuery.getResultType())) {</span>
+<span class="fc" id="L93">            return;</span>
+        }
+<span class="fc" id="L95">        HibernateCriteriaBuilder hibernate = (HibernateCriteriaBuilder) builder;</span>
+<span class="fc" id="L96">        List&lt;Order&gt; orders = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">        for (SortOrder&lt;AdminAuditSortField&gt; order : sort) {</span>
+<span class="fc" id="L98">            var column = root.get(property(order.field()));</span>
+<span class="fc bfc" id="L99" title="All 2 branches covered.">            orders.add(order.ascending() ? hibernate.asc(column, false) : hibernate.desc(column, true));</span>
+<span class="fc" id="L100">        }</span>
+<span class="fc" id="L101">        orders.add(hibernate.desc(root.get(&quot;id&quot;)));</span>
+<span class="fc" id="L102">        criteriaQuery.orderBy(orders);</span>
+<span class="fc" id="L103">    }</span>
+
+    /** Entity attribute behind each allowlisted sort field. */
+    static String property(AdminAuditSortField field) {
+<span class="fc bfc" id="L107" title="All 4 branches covered.">        return switch (field) {</span>
+<span class="fc" id="L108">            case OCCURRED_AT -&gt; &quot;occurredAt&quot;;</span>
+<span class="fc" id="L109">            case ACTOR -&gt; &quot;actorUsername&quot;;</span>
+<span class="fc" id="L110">            case ACTION -&gt; &quot;action&quot;;</span>
+<span class="fc" id="L111">            case OUTCOME -&gt; &quot;outcome&quot;;</span>
+        };
+    }
+
+    private static boolean hasText(String value) {
+<span class="pc bpc" id="L116" title="1 of 4 branches missed.">        return value != null &amp;&amp; !value.isBlank();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

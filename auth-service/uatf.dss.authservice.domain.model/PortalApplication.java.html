@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PortalApplication.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.domain.model</a> &gt; <span class="el_source">PortalApplication.java</span></div><h1>PortalApplication.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.domain.model;
+
+import java.util.Arrays;
+import java.util.Optional;
+
+/**
+ * Applications a role can open (IAM-020/021). Each one has an access permission {@code portal:&lt;id&gt;} in the catalog
+ * client; a role belongs to an application when it groups that permission, and it belongs to exactly one.
+ */
+<span class="fc" id="L10">public enum PortalApplication {</span>
+
+<span class="fc" id="L12">    ADMIN(&quot;admin&quot;),</span>
+<span class="fc" id="L13">    RECTOR(&quot;rector&quot;),</span>
+<span class="fc" id="L14">    DECANO(&quot;decano&quot;),</span>
+<span class="fc" id="L15">    DIRECTOR(&quot;director&quot;);</span>
+
+    public static final String PERMISSION_PREFIX = &quot;portal:&quot;;
+
+    private final String id;
+
+<span class="fc" id="L21">    PortalApplication(String id) {</span>
+<span class="fc" id="L22">        this.id = id;</span>
+<span class="fc" id="L23">    }</span>
+
+    /** Identifier used by the API, e.g. {@code rector}. */
+    public String id() {
+<span class="fc" id="L27">        return id;</span>
+    }
+
+    /** Access permission in the catalog client, e.g. {@code portal:rector}. */
+    public String permission() {
+<span class="fc" id="L32">        return PERMISSION_PREFIX + id;</span>
+    }
+
+    public static Optional&lt;PortalApplication&gt; fromId(String id) {
+<span class="fc" id="L36">        return Arrays.stream(values()).filter(application -&gt; application.id.equals(id)).findFirst();</span>
+    }
+
+    public static Optional&lt;PortalApplication&gt; fromPermission(String permission) {
+<span class="fc" id="L40">        return Arrays.stream(values()).filter(application -&gt; application.permission().equals(permission)).findFirst();</span>
+    }
+
+    /** Whether the permission is an application access permission ({@code portal:*}), known or not. */
+    public static boolean isPortalPermission(String permission) {
+<span class="pc bpc" id="L45" title="1 of 4 branches missed.">        return permission != null &amp;&amp; permission.startsWith(PERMISSION_PREFIX);</span>
+    }
+
+    /** {@code admin, rector, decano, director}, for messages. */
+    public static String ids() {
+<span class="fc" id="L50">        return String.join(&quot;, &quot;, Arrays.stream(values()).map(PortalApplication::id).toList());</span>
+    }
+
+    /** The application of a system role: SUPERADMIN opens the admin portal, the academic roles their dashboard. */
+    public static Optional&lt;PortalApplication&gt; ofSystemRole(String roleName) {
+<span class="pc bpc" id="L55" title="3 of 5 branches missed.">        return switch (roleName) {</span>
+<span class="nc" id="L56">            case &quot;SUPERADMIN&quot; -&gt; Optional.of(ADMIN);</span>
+<span class="fc" id="L57">            case &quot;RECTOR&quot; -&gt; Optional.of(RECTOR);</span>
+<span class="nc" id="L58">            case &quot;DECANO&quot; -&gt; Optional.of(DECANO);</span>
+<span class="nc" id="L59">            case &quot;DIRECTOR&quot; -&gt; Optional.of(DIRECTOR);</span>
+<span class="fc" id="L60">            case null, default -&gt; Optional.empty();</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

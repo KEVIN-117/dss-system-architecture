@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SetUserAcademicContextsService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.service</a> &gt; <span class="el_source">SetUserAcademicContextsService.java</span></div><h1>SetUserAcademicContextsService.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.service;
+
+import jakarta.transaction.Transactional;
+import uatf.dss.authservice.application.port.in.SetUserAcademicContextsCommand;
+import uatf.dss.authservice.application.port.in.SetUserAcademicContextsUseCase;
+import uatf.dss.authservice.application.port.out.AcademicCatalogRepository;
+import uatf.dss.authservice.application.port.out.AcademicContextRepository;
+import uatf.dss.authservice.application.port.out.UserRepository;
+import uatf.dss.authservice.domain.exception.notfound.CareerNotFoundException;
+import uatf.dss.authservice.domain.exception.notfound.FacultyNotFoundException;
+import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
+import uatf.dss.authservice.domain.model.AcademicScope;
+import uatf.dss.authservice.domain.model.User;
+import uatf.dss.authservice.domain.model.UserAcademicContext;
+import uatf.dss.authservice.domain.model.audit.AuditTargetType;
+import uatf.dss.authservice.domain.validator.AcademicContextValidator;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+
+public class SetUserAcademicContextsService implements SetUserAcademicContextsUseCase {
+
+    static final String AUDIT_ACTION = &quot;USER_ACADEMIC_CONTEXTS_REPLACED&quot;;
+
+    private final UserRepository userRepository;
+    private final AcademicContextRepository contextRepository;
+    private final AcademicCatalogRepository catalogRepository;
+    private final AdminAuditRecorder auditRecorder;
+    private final AcademicScopeResolver scopeResolver;
+
+    public SetUserAcademicContextsService(
+            UserRepository userRepository,
+            AcademicContextRepository contextRepository,
+            AcademicCatalogRepository catalogRepository,
+            AdminAuditRecorder auditRecorder,
+<span class="fc" id="L38">            AcademicScopeResolver scopeResolver) {</span>
+<span class="fc" id="L39">        this.userRepository = userRepository;</span>
+<span class="fc" id="L40">        this.contextRepository = contextRepository;</span>
+<span class="fc" id="L41">        this.catalogRepository = catalogRepository;</span>
+<span class="fc" id="L42">        this.auditRecorder = auditRecorder;</span>
+<span class="fc" id="L43">        this.scopeResolver = scopeResolver;</span>
+<span class="fc" id="L44">    }</span>
+
+    @Override
+    @Transactional
+    public List&lt;UserAcademicContext&gt; execute(SetUserAcademicContextsCommand command) {
+<span class="fc" id="L49">        AdminAuditRecorder.Operation operation = new AdminAuditRecorder.Operation(</span>
+<span class="fc" id="L50">                command.actor(),</span>
+                AUDIT_ACTION,
+                AuditTargetType.USER,
+<span class="fc" id="L53">                command.targetUserId().toString(),</span>
+<span class="fc" id="L54">                () -&gt; snapshot(contextRepository.findAllByUserId(command.targetUserId())));</span>
+<span class="fc" id="L55">        return auditRecorder.recordLocal(operation, () -&gt; replace(command), SetUserAcademicContextsService::snapshot);</span>
+    }
+
+    private List&lt;UserAcademicContext&gt; replace(SetUserAcademicContextsCommand command) {
+<span class="fc" id="L59">        User target = userRepository.findById(command.targetUserId()).orElseThrow(UserNotFoundException::new);</span>
+
+        // The scope comes from the user's effective permissions read live from Keycloak, never from role names or the
+        // local snapshot. @PreAuthorize on the controller authorizes the actor directly from the JWT.
+<span class="fc" id="L63">        AcademicScope scope = scopeResolver.resolve(target.keycloakId().toString());</span>
+
+<span class="fc" id="L65">        List&lt;UserAcademicContext&gt; requestedContexts = command.contexts().stream()</span>
+<span class="fc" id="L66">                .map(input -&gt; new UserAcademicContext(</span>
+                        null,
+<span class="fc" id="L68">                        command.targetUserId(),</span>
+<span class="fc" id="L69">                        input.facultyId(),</span>
+<span class="fc" id="L70">                        input.careerId()))</span>
+<span class="fc" id="L71">                .toList();</span>
+
+        // Count (0 for GLOBAL/NONE, 1..N for FACULTY/CAREER), shape per scope and no duplicates (IAM-009).
+<span class="fc" id="L74">        AcademicContextValidator.validateAll(requestedContexts, scope);</span>
+<span class="fc" id="L75">        validateCatalogReferences(requestedContexts);</span>
+
+<span class="fc" id="L77">        return contextRepository.replaceAllForUser(command.targetUserId(), requestedContexts);</span>
+    }
+
+    /** Audit snapshot: only the academic scope, no personal data. */
+    private static Map&lt;String, Object&gt; snapshot(List&lt;UserAcademicContext&gt; contexts) {
+<span class="fc" id="L82">        List&lt;Map&lt;String, Object&gt;&gt; items = contexts.stream()</span>
+<span class="fc" id="L83">                .map(context -&gt; {</span>
+<span class="fc" id="L84">                    Map&lt;String, Object&gt; item = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L85">                    item.put(&quot;facultyId&quot;, context.facultyId());</span>
+<span class="fc" id="L86">                    item.put(&quot;careerId&quot;, context.careerId());</span>
+<span class="fc" id="L87">                    return item;</span>
+                })
+<span class="fc" id="L89">                .toList();</span>
+<span class="fc" id="L90">        return Map.of(&quot;academicContexts&quot;, items);</span>
+    }
+
+    private void validateCatalogReferences(List&lt;UserAcademicContext&gt; contexts) {
+<span class="fc bfc" id="L94" title="All 2 branches covered.">        for (UserAcademicContext context : contexts) {</span>
+<span class="pc bpc" id="L95" title="2 of 4 branches missed.">            if (context.facultyId() != null &amp;&amp; !catalogRepository.existsActiveFaculty(context.facultyId())) {</span>
+<span class="nc" id="L96">                throw new FacultyNotFoundException();</span>
+            }
+<span class="fc bfc" id="L98" title="All 2 branches covered.">            if (context.careerId() != null</span>
+<span class="fc bfc" id="L99" title="All 2 branches covered.">                    &amp;&amp; !catalogRepository.existsActiveProgram(context.careerId(), context.facultyId())) {</span>
+<span class="fc" id="L100">                throw new CareerNotFoundException();</span>
+            }
+<span class="fc" id="L102">        }</span>
+<span class="fc" id="L103">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

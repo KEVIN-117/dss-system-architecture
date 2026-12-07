@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KeycloakAdminHttpClient.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.keycloak</a> &gt; <span class="el_source">KeycloakAdminHttpClient.java</span></div><h1>KeycloakAdminHttpClient.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.keycloak;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.util.UriBuilder;
+import uatf.dss.authservice.domain.exception.DomainException;
+import uatf.dss.authservice.domain.exception.conflict.IdentityResourceConflictException;
+import uatf.dss.authservice.domain.exception.notfound.IdentityResourceNotFoundException;
+import uatf.dss.authservice.domain.exception.upstream.IdentityProviderException;
+import uatf.dss.authservice.domain.exception.upstream.IdentityProviderUnavailableException;
+import uatf.dss.authservice.domain.exception.validation.IdentityRequestRejectedException;
+
+import java.net.URI;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * Calls {@code /admin/realms/{realm}/...} with the service-account token and turns every failure into a domain
+ * exception:
+ * &lt;ul&gt;
+ *     &lt;li&gt;401: the token is renewed once and the call repeated.&lt;/li&gt;
+ *     &lt;li&gt;I/O errors and 502/503/504: idempotent calls (GET, PUT, DELETE) are retried {@code maxRetries} times with
+ *     exponential backoff; POST is never retried because its outcome is unknown.&lt;/li&gt;
+ *     &lt;li&gt;400 → {@link IdentityRequestRejectedException}, 404 → {@link IdentityResourceNotFoundException},
+ *     409 → {@link IdentityResourceConflictException}, timeouts and connection errors →
+ *     {@link IdentityProviderUnavailableException} (503), anything else (403, 5xx) → {@link IdentityProviderException} (502).&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Request bodies are JSON in UTF-8. Tokens, secrets and response bodies are never logged.
+ */
+public class KeycloakAdminHttpClient {
+
+<span class="fc" id="L42">    private static final Logger log = LoggerFactory.getLogger(KeycloakAdminHttpClient.class);</span>
+<span class="fc" id="L43">    private static final Set&lt;HttpMethod&gt; IDEMPOTENT = Set.of(HttpMethod.GET, HttpMethod.PUT, HttpMethod.DELETE);</span>
+<span class="fc" id="L44">    private static final Set&lt;Integer&gt; RETRYABLE_STATUS = Set.of(502, 503, 504);</span>
+
+    private final RestClient restClient;
+    private final KeycloakAdminTokenProvider tokenProvider;
+    private final KeycloakAdminProperties properties;
+    private final Sleeper sleeper;
+
+    public KeycloakAdminHttpClient(RestClient restClient, KeycloakAdminTokenProvider tokenProvider,
+                                   KeycloakAdminProperties properties) {
+<span class="fc" id="L53">        this(restClient, tokenProvider, properties, Sleeper.THREAD);</span>
+<span class="fc" id="L54">    }</span>
+
+    KeycloakAdminHttpClient(RestClient restClient, KeycloakAdminTokenProvider tokenProvider,
+<span class="fc" id="L57">                            KeycloakAdminProperties properties, Sleeper sleeper) {</span>
+<span class="fc" id="L58">        this.restClient = restClient;</span>
+<span class="fc" id="L59">        this.tokenProvider = tokenProvider;</span>
+<span class="fc" id="L60">        this.properties = properties;</span>
+<span class="fc" id="L61">        this.sleeper = sleeper;</span>
+<span class="fc" id="L62">    }</span>
+
+    /** A call to the admin API. {@code path} is relative to {@code /admin/realms/{realm}} and may use {@code {var}}. */
+<span class="fc" id="L65">    record Call(HttpMethod method, String path, Object[] uriVariables, Map&lt;String, Object&gt; query, Object body,</span>
+                String description) {
+
+        static Call of(HttpMethod method, String description, String path, Object... uriVariables) {
+<span class="fc" id="L69">            return new Call(method, path, uriVariables, new LinkedHashMap&lt;&gt;(), null, description);</span>
+        }
+
+        Call query(String name, Object value) {
+<span class="fc bfc" id="L73" title="All 2 branches covered.">            if (value != null) {</span>
+<span class="fc" id="L74">                query.put(name, value);</span>
+            }
+<span class="fc" id="L76">            return this;</span>
+        }
+
+        Call body(Object value) {
+<span class="fc" id="L80">            return new Call(method, path, uriVariables, query, value, description);</span>
+        }
+
+        /** The body may carry credentials (reset-password): it is never part of the textual form. */
+        @Override
+        public String toString() {
+<span class="nc" id="L86">            return &quot;Call[&quot; + method + &quot; &quot; + path + &quot;, &quot; + description + &quot;]&quot;;</span>
+        }
+    }
+
+    &lt;T&gt; T fetch(Call call, Class&lt;T&gt; type) {
+<span class="fc" id="L91">        return execute(call, spec -&gt; spec.body(type));</span>
+    }
+
+    &lt;T&gt; T fetch(Call call, ParameterizedTypeReference&lt;T&gt; type) {
+<span class="fc" id="L95">        return execute(call, spec -&gt; spec.body(type));</span>
+    }
+
+    void send(Call call) {
+<span class="fc" id="L99">        execute(call, RestClient.ResponseSpec::toBodilessEntity);</span>
+<span class="fc" id="L100">    }</span>
+
+    /** Sends a POST that creates a resource and returns the id taken from the {@code Location} header. */
+    String create(Call call) {
+<span class="fc" id="L104">        ResponseEntity&lt;Void&gt; response = execute(call, RestClient.ResponseSpec::toBodilessEntity);</span>
+<span class="fc" id="L105">        URI location = response.getHeaders().getLocation();</span>
+<span class="pc bpc" id="L106" title="1 of 2 branches missed.">        if (location == null) {</span>
+<span class="nc" id="L107">            throw new IdentityProviderException(&quot;Keycloak no devolvió la ubicación del recurso creado (&quot; + call.description() + &quot;).&quot;);</span>
+        }
+<span class="fc" id="L109">        String path = location.getPath();</span>
+<span class="fc" id="L110">        return path.substring(path.lastIndexOf('/') + 1);</span>
+    }
+
+    private &lt;R&gt; R execute(Call call, Function&lt;RestClient.ResponseSpec, R&gt; extractor) {
+<span class="fc" id="L114">        boolean retryable = IDEMPOTENT.contains(call.method());</span>
+<span class="fc" id="L115">        boolean tokenRenewed = false;</span>
+<span class="fc" id="L116">        int attempt = 0;</span>
+        while (true) {
+            try {
+<span class="fc" id="L119">                return extractor.apply(request(call));</span>
+<span class="fc" id="L120">            } catch (RestClientResponseException e) {</span>
+<span class="fc" id="L121">                int status = e.getStatusCode().value();</span>
+<span class="fc bfc" id="L122" title="All 4 branches covered.">                if (status == 401 &amp;&amp; !tokenRenewed) {</span>
+<span class="fc" id="L123">                    tokenProvider.invalidate();</span>
+<span class="fc" id="L124">                    tokenRenewed = true;</span>
+<span class="fc" id="L125">                    continue;</span>
+                }
+<span class="pc bpc" id="L127" title="1 of 6 branches missed.">                if (retryable &amp;&amp; RETRYABLE_STATUS.contains(status) &amp;&amp; attempt &lt; properties.maxRetries()) {</span>
+<span class="fc" id="L128">                    backoff(++attempt, call, &quot;HTTP &quot; + status);</span>
+<span class="fc" id="L129">                    continue;</span>
+                }
+<span class="fc" id="L131">                throw translate(call, e);</span>
+<span class="fc" id="L132">            } catch (ResourceAccessException e) {</span>
+<span class="pc bpc" id="L133" title="1 of 4 branches missed.">                if (retryable &amp;&amp; attempt &lt; properties.maxRetries()) {</span>
+<span class="fc" id="L134">                    backoff(++attempt, call, e.getClass().getSimpleName());</span>
+<span class="fc" id="L135">                    continue;</span>
+                }
+<span class="fc" id="L137">                log.warn(&quot;Keycloak no respondió en '{}': {}&quot;, call.description(), rootCauseName(e));</span>
+<span class="fc" id="L138">                throw new IdentityProviderUnavailableException(</span>
+<span class="fc" id="L139">                        &quot;Keycloak no está disponible (&quot; + call.description() + &quot;).&quot;);</span>
+            }
+        }
+    }
+
+    private RestClient.ResponseSpec request(Call call) {
+<span class="fc" id="L145">        String token = tokenProvider.accessToken();</span>
+<span class="fc" id="L146">        RestClient.RequestBodySpec spec = restClient.method(call.method())</span>
+<span class="fc" id="L147">                .uri(builder -&gt; uri(builder, call))</span>
+<span class="fc" id="L148">                .headers(headers -&gt; headers.setBearerAuth(token))</span>
+<span class="fc" id="L149">                .accept(MediaType.APPLICATION_JSON);</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">        if (call.body() != null) {</span>
+<span class="fc" id="L151">            spec.contentType(MediaType.APPLICATION_JSON).body(call.body());</span>
+        }
+<span class="fc" id="L153">        return spec.retrieve();</span>
+    }
+
+    private URI uri(UriBuilder builder, Call call) {
+<span class="fc" id="L157">        builder.path(&quot;/admin/realms/{realm}&quot;).path(call.path());</span>
+<span class="fc" id="L158">        call.query().forEach(builder::queryParam);</span>
+<span class="fc" id="L159">        Object[] variables = new Object[call.uriVariables().length + 1];</span>
+<span class="fc" id="L160">        variables[0] = properties.realm();</span>
+<span class="fc" id="L161">        System.arraycopy(call.uriVariables(), 0, variables, 1, call.uriVariables().length);</span>
+<span class="fc" id="L162">        return builder.build(variables);</span>
+    }
+
+    private void backoff(int attempt, Call call, String reason) {
+<span class="fc" id="L166">        Duration wait = properties.retryBackoff().multipliedBy(1L &lt;&lt; (attempt - 1));</span>
+<span class="fc" id="L167">        log.info(&quot;Reintentando '{}' ({}/{}) tras {}&quot;, call.description(), attempt, properties.maxRetries(), reason);</span>
+<span class="fc" id="L168">        sleeper.sleep(wait);</span>
+<span class="fc" id="L169">    }</span>
+
+    private DomainException translate(Call call, RestClientResponseException e) {
+<span class="fc" id="L172">        int status = e.getStatusCode().value();</span>
+<span class="fc" id="L173">        String detail = keycloakMessage(e);</span>
+<span class="fc bfc" id="L174" title="All 5 branches covered.">        return switch (status) {</span>
+<span class="fc" id="L175">            case 400 -&gt; new IdentityRequestRejectedException(</span>
+<span class="fc" id="L176">                    &quot;Keycloak rechazó la solicitud (&quot; + call.description() + &quot;)&quot; + suffix(detail));</span>
+<span class="fc" id="L177">            case 404 -&gt; new IdentityResourceNotFoundException(</span>
+<span class="fc" id="L178">                    &quot;No existe en Keycloak (&quot; + call.description() + &quot;)&quot; + suffix(detail));</span>
+<span class="fc" id="L179">            case 409 -&gt; new IdentityResourceConflictException(</span>
+<span class="fc" id="L180">                    &quot;Conflicto en Keycloak (&quot; + call.description() + &quot;)&quot; + suffix(detail));</span>
+            case 401, 403 -&gt; {
+<span class="fc" id="L182">                log.warn(&quot;La cuenta de servicio {} no tiene privilegios para '{}' (HTTP {})&quot;,</span>
+<span class="fc" id="L183">                        properties.clientId(), call.description(), status);</span>
+<span class="fc" id="L184">                yield new IdentityProviderException(</span>
+<span class="fc" id="L185">                        &quot;La cuenta de servicio de auth-service no tiene privilegios en Keycloak para: &quot; + call.description());</span>
+            }
+            default -&gt; {
+<span class="fc" id="L188">                log.warn(&quot;Keycloak respondió HTTP {} en '{}'&quot;, status, call.description());</span>
+<span class="fc" id="L189">                yield new IdentityProviderException(</span>
+<span class="fc" id="L190">                        &quot;Keycloak respondió con un error (HTTP &quot; + status + &quot;) en: &quot; + call.description());</span>
+            }
+        };
+    }
+
+    /** Keycloak puts its reason in {@code errorMessage} or {@code error_description}. */
+    private static String keycloakMessage(RestClientResponseException e) {
+        try {
+<span class="fc" id="L198">            Map&lt;?, ?&gt; body = e.getResponseBodyAs(Map.class);</span>
+<span class="fc bfc" id="L199" title="All 2 branches covered.">            if (body == null) {</span>
+<span class="fc" id="L200">                return null;</span>
+            }
+<span class="fc" id="L202">            Object message = body.get(&quot;errorMessage&quot;);</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">            if (message == null) {</span>
+<span class="fc" id="L204">                message = body.get(&quot;error_description&quot;);</span>
+            }
+<span class="fc bfc" id="L206" title="All 2 branches covered.">            return message == null ? null : message.toString();</span>
+<span class="nc" id="L207">        } catch (RuntimeException parseFailure) {</span>
+<span class="nc" id="L208">            return null;</span>
+        }
+    }
+
+    private static String suffix(String detail) {
+<span class="pc bpc" id="L213" title="1 of 4 branches missed.">        return detail == null || detail.isBlank() ? &quot;.&quot; : &quot;: &quot; + detail;</span>
+    }
+
+    private static String rootCauseName(Throwable e) {
+<span class="fc" id="L217">        Throwable root = e;</span>
+<span class="pc bpc" id="L218" title="1 of 4 branches missed.">        while (root.getCause() != null &amp;&amp; root.getCause() != root) {</span>
+<span class="fc" id="L219">            root = root.getCause();</span>
+        }
+<span class="fc" id="L221">        return root.getClass().getSimpleName();</span>
+    }
+
+    @FunctionalInterface
+    interface Sleeper {
+<span class="fc" id="L226">        Sleeper THREAD = duration -&gt; {</span>
+            try {
+<span class="nc" id="L228">                Thread.sleep(duration);</span>
+<span class="nc" id="L229">            } catch (InterruptedException interrupted) {</span>
+<span class="nc" id="L230">                Thread.currentThread().interrupt();</span>
+<span class="nc" id="L231">                throw new IdentityProviderUnavailableException(&quot;Operación con Keycloak interrumpida.&quot;);</span>
+<span class="nc" id="L232">            }</span>
+<span class="nc" id="L233">        };</span>
+
+        void sleep(Duration duration);
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

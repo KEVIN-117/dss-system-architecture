@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KeycloakAdminModule.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.keycloak</a> &gt; <span class="el_source">KeycloakAdminModule.java</span></div><h1>KeycloakAdminModule.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.keycloak;
+
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+import uatf.dss.authservice.application.port.out.IdentityClientAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRealmAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
+import uatf.dss.authservice.application.port.out.IdentityUserAdminPort;
+
+import java.net.http.HttpClient;
+import java.time.Clock;
+
+/**
+ * Builds the Keycloak Admin REST API adapter: one HTTP client, one cached service-account token and one
+ * client-id cache shared by the five identity ports.
+ */
+public final class KeycloakAdminModule {
+
+    private final IdentityUserAdminPort users;
+    private final IdentityRoleAdminPort roles;
+    private final IdentityRoleMappingPort roleMappings;
+    private final IdentityClientAdminPort clients;
+    private final IdentityRealmAdminPort realm;
+
+<span class="fc" id="L26">    private KeycloakAdminModule(KeycloakAdminHttpClient http) {</span>
+<span class="fc" id="L27">        KeycloakClientIdResolver clientIds = new KeycloakClientIdResolver(http);</span>
+<span class="fc" id="L28">        KeycloakRoleAdminAdapter roleAdapter = new KeycloakRoleAdminAdapter(http, clientIds);</span>
+<span class="fc" id="L29">        this.users = new KeycloakUserAdminAdapter(http);</span>
+<span class="fc" id="L30">        this.roles = roleAdapter;</span>
+<span class="fc" id="L31">        this.roleMappings = new KeycloakRoleMappingAdapter(http, clientIds, roleAdapter);</span>
+<span class="fc" id="L32">        this.clients = new KeycloakClientAdminAdapter(http, clientIds);</span>
+<span class="fc" id="L33">        this.realm = new KeycloakRealmAdminAdapter(http);</span>
+<span class="fc" id="L34">    }</span>
+
+    public static KeycloakAdminModule create(KeycloakAdminProperties properties, Clock clock) {
+<span class="fc" id="L37">        HttpClient httpClient = HttpClient.newBuilder()</span>
+<span class="fc" id="L38">                .connectTimeout(properties.connectTimeout())</span>
+<span class="fc" id="L39">                .followRedirects(HttpClient.Redirect.NEVER)</span>
+<span class="fc" id="L40">                .build();</span>
+<span class="fc" id="L41">        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);</span>
+<span class="fc" id="L42">        requestFactory.setReadTimeout(properties.readTimeout());</span>
+<span class="fc" id="L43">        RestClient restClient = RestClient.builder()</span>
+<span class="fc" id="L44">                .requestFactory(requestFactory)</span>
+<span class="fc" id="L45">                .baseUrl(properties.baseUrl())</span>
+<span class="fc" id="L46">                .build();</span>
+<span class="fc" id="L47">        return create(restClient, properties, clock);</span>
+    }
+
+    /** Visible for tests that need to plug a mock server into the {@link RestClient}. */
+    static KeycloakAdminModule create(RestClient restClient, KeycloakAdminProperties properties, Clock clock) {
+<span class="fc" id="L52">        KeycloakAdminTokenProvider tokens = new KeycloakAdminTokenProvider(restClient, properties, clock);</span>
+<span class="fc" id="L53">        return new KeycloakAdminModule(new KeycloakAdminHttpClient(restClient, tokens, properties));</span>
+    }
+
+    public IdentityUserAdminPort users() {
+<span class="fc" id="L57">        return users;</span>
+    }
+
+    public IdentityRoleAdminPort roles() {
+<span class="fc" id="L61">        return roles;</span>
+    }
+
+    public IdentityRoleMappingPort roleMappings() {
+<span class="fc" id="L65">        return roleMappings;</span>
+    }
+
+    public IdentityClientAdminPort clients() {
+<span class="fc" id="L69">        return clients;</span>
+    }
+
+    public IdentityRealmAdminPort realm() {
+<span class="fc" id="L73">        return realm;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

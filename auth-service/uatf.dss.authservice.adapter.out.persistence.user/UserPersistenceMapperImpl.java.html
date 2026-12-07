@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserPersistenceMapperImpl.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.persistence.user</a> &gt; <span class="el_source">UserPersistenceMapperImpl.java</span></div><h1>UserPersistenceMapperImpl.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.persistence.user;
+
+import java.util.UUID;
+import javax.annotation.processing.Generated;
+import org.springframework.stereotype.Component;
+import uatf.dss.authservice.domain.model.Email;
+import uatf.dss.authservice.domain.model.User;
+
+@Generated(
+    value = &quot;org.mapstruct.ap.MappingProcessor&quot;,
+    date = &quot;2026-12-07T00:54:25+0000&quot;,
+    comments = &quot;version: 1.6.2, compiler: javac, environment: Java 21.0.13.1 (Eclipse Adoptium)&quot;
+)
+@Component
+<span class="fc" id="L15">public class UserPersistenceMapperImpl implements UserPersistenceMapper {</span>
+
+    @Override
+    public UserEntity toEntity(User domain) {
+<span class="pc bpc" id="L19" title="1 of 2 branches missed.">        if ( domain == null ) {</span>
+<span class="nc" id="L20">            return null;</span>
+        }
+
+<span class="fc" id="L23">        UserEntity userEntity = new UserEntity();</span>
+
+<span class="fc" id="L25">        userEntity.setActive( domain.isActive() );</span>
+<span class="fc" id="L26">        userEntity.setId( domain.id() );</span>
+<span class="fc" id="L27">        userEntity.setKeycloakId( domain.keycloakId() );</span>
+<span class="fc" id="L28">        userEntity.setUsername( domain.username() );</span>
+<span class="fc" id="L29">        userEntity.setEmail( map( domain.email() ) );</span>
+<span class="fc" id="L30">        userEntity.setFirstName( domain.firstName() );</span>
+<span class="fc" id="L31">        userEntity.setLastName( domain.lastName() );</span>
+
+<span class="fc" id="L33">        return userEntity;</span>
+    }
+
+    @Override
+    public User toDomain(UserEntity entity) {
+<span class="pc bpc" id="L38" title="1 of 2 branches missed.">        if ( entity == null ) {</span>
+<span class="nc" id="L39">            return null;</span>
+        }
+
+<span class="fc" id="L42">        boolean isActive = false;</span>
+<span class="fc" id="L43">        UUID id = null;</span>
+<span class="fc" id="L44">        UUID keycloakId = null;</span>
+<span class="fc" id="L45">        String username = null;</span>
+<span class="fc" id="L46">        Email email = null;</span>
+<span class="fc" id="L47">        String firstName = null;</span>
+<span class="fc" id="L48">        String lastName = null;</span>
+
+<span class="fc" id="L50">        isActive = entity.isActive();</span>
+<span class="fc" id="L51">        id = entity.getId();</span>
+<span class="fc" id="L52">        keycloakId = entity.getKeycloakId();</span>
+<span class="fc" id="L53">        username = entity.getUsername();</span>
+<span class="fc" id="L54">        email = map( entity.getEmail() );</span>
+<span class="fc" id="L55">        firstName = entity.getFirstName();</span>
+<span class="fc" id="L56">        lastName = entity.getLastName();</span>
+
+<span class="fc" id="L58">        User user = new User( id, keycloakId, username, email, firstName, lastName, isActive );</span>
+
+<span class="fc" id="L60">        return user;</span>
+    }
+
+    @Override
+    public void updateEntity(User domain, UserEntity entity) {
+<span class="pc bpc" id="L65" title="1 of 2 branches missed.">        if ( domain == null ) {</span>
+<span class="nc" id="L66">            return;</span>
+        }
+
+<span class="fc" id="L69">        entity.setActive( domain.isActive() );</span>
+<span class="fc" id="L70">        entity.setUsername( domain.username() );</span>
+<span class="fc" id="L71">        entity.setEmail( map( domain.email() ) );</span>
+<span class="fc" id="L72">        entity.setFirstName( domain.firstName() );</span>
+<span class="fc" id="L73">        entity.setLastName( domain.lastName() );</span>
+<span class="fc" id="L74">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

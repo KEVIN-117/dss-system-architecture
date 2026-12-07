@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserPersistenceMapper.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.persistence.user</a> &gt; <span class="el_source">UserPersistenceMapper.java</span></div><h1>UserPersistenceMapper.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.persistence.user;
+
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+import org.mapstruct.MappingTarget;
+import uatf.dss.authservice.domain.model.User;
+import uatf.dss.authservice.domain.model.Email;
+
+@Mapper(componentModel = &quot;spring&quot;)
+public interface UserPersistenceMapper {
+    @Mapping(source = &quot;isActive&quot;, target = &quot;active&quot;)
+    UserEntity toEntity(User domain);
+
+    @Mapping(source = &quot;active&quot;, target = &quot;isActive&quot;)
+    User toDomain(UserEntity entity);
+
+    @Mapping(target = &quot;id&quot;, ignore = true)
+    @Mapping(target = &quot;keycloakId&quot;, ignore = true)
+    @Mapping(source = &quot;isActive&quot;, target = &quot;active&quot;)
+    @Mapping(target = &quot;roles&quot;, ignore = true)
+    @Mapping(target = &quot;academicContexts&quot;, ignore = true)
+    void updateEntity(User domain, @MappingTarget UserEntity entity);
+
+    default String map(Email value) {
+<span class="pc bpc" id="L25" title="1 of 2 branches missed.">        return value != null ? value.email() : null;</span>
+    }
+
+    default Email map(String value) {
+<span class="pc bpc" id="L29" title="1 of 2 branches missed.">        return value != null ? new Email(value) : null;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

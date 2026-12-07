@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuditActors.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.web</a> &gt; <span class="el_source">AuditActors.java</span></div><h1>AuditActors.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.web;
+
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import uatf.dss.authservice.domain.model.audit.AuditActor;
+import uatf.dss.authservice.shared.ClientIpResolver;
+
+/** Builds the audit actor of an administrative request from its JWT and its client IP. */
+final class AuditActors {
+
+    private AuditActors() {
+    }
+
+    static AuditActor from(JwtAuthenticationToken authentication, HttpServletRequest request) {
+<span class="fc" id="L16">        Jwt token = authentication.getToken();</span>
+<span class="fc" id="L17">        String username = token.getClaimAsString(&quot;preferred_username&quot;);</span>
+<span class="fc bfc" id="L18" title="All 2 branches covered.">        return new AuditActor(token.getSubject(), username != null ? username : authentication.getName(),</span>
+<span class="fc" id="L19">                ClientIpResolver.resolve(request));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserAcademicContextAdapter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.persistence.useracademiccontext</a> &gt; <span class="el_source">UserAcademicContextAdapter.java</span></div><h1>UserAcademicContextAdapter.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.persistence.useracademiccontext;
+
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.stereotype.Repository;
+import uatf.dss.authservice.application.port.out.AcademicContextRepository;
+import uatf.dss.authservice.domain.model.UserAcademicContext;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.Collection;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Repository
+public class UserAcademicContextAdapter implements AcademicContextRepository {
+    private final SpringDataUserAcademicContextRepository academicContextRepository;
+    private final AcademicContextMapper mapper;
+
+<span class="fc" id="L20">    public UserAcademicContextAdapter(SpringDataUserAcademicContextRepository academicContextRepository, AcademicContextMapper mapper){</span>
+<span class="fc" id="L21">        this.academicContextRepository = academicContextRepository;</span>
+<span class="fc" id="L22">        this.mapper = mapper;</span>
+<span class="fc" id="L23">    }</span>
+
+    @Override
+    public List&lt;UserAcademicContext&gt; findAllByUserId(UUID userId) {
+<span class="fc" id="L27">        return academicContextRepository.findAllByUserId(userId).stream().map(mapper::toDomain).toList();</span>
+    }
+
+    @Override
+    public Map&lt;UUID, List&lt;UserAcademicContext&gt;&gt; findAllByUserIds(Collection&lt;UUID&gt; userIds) {
+<span class="pc bpc" id="L32" title="1 of 2 branches missed.">        if (userIds.isEmpty()) return Map.of();</span>
+<span class="fc" id="L33">        return academicContextRepository.findAllByUserIdIn(List.copyOf(userIds)).stream()</span>
+<span class="fc" id="L34">                .map(mapper::toDomain)</span>
+<span class="fc" id="L35">                .collect(Collectors.groupingBy(UserAcademicContext::userId));</span>
+    }
+
+    @Override
+    public UserAcademicContext save(UserAcademicContext context) {
+<span class="fc" id="L40">        UserAcademicContextEntity entity = mapper.toEntity(context);</span>
+<span class="fc" id="L41">        UserAcademicContextEntity savedEntity = academicContextRepository.save(entity);</span>
+<span class="fc" id="L42">        return mapper.toDomain(savedEntity);</span>
+    }
+
+    @Override
+    @Transactional
+    public List&lt;UserAcademicContext&gt; replaceAllForUser(UUID userId, List&lt;UserAcademicContext&gt; contexts) {
+<span class="fc" id="L48">        academicContextRepository.deleteAllByUserId(userId);</span>
+        // Hibernate flushes inserts before deletes; without this flush, re-assigning a context the user already
+        // has would violate uq_user_academic_contexts_scope (V8).
+<span class="fc" id="L51">        academicContextRepository.flush();</span>
+<span class="fc" id="L52">        List&lt;UserAcademicContextEntity&gt; entities = contexts.stream().map(mapper::toEntity).toList();</span>
+<span class="fc" id="L53">        return academicContextRepository.saveAll(entities).stream().map(mapper::toDomain).toList();</span>
+    }
+
+    @Override
+    public Optional&lt;UserAcademicContext&gt; delete(UUID id) {
+<span class="fc" id="L58">        return academicContextRepository.findById(id)</span>
+<span class="fc" id="L59">                .map(entity -&gt; {</span>
+<span class="fc" id="L60">                    academicContextRepository.delete(entity);</span>
+<span class="fc" id="L61">                    return mapper.toDomain(entity);</span>
+                });
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

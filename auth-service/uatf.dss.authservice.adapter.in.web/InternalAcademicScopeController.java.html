@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InternalAcademicScopeController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.web</a> &gt; <span class="el_source">InternalAcademicScopeController.java</span></div><h1>InternalAcademicScopeController.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import uatf.dss.authservice.application.port.in.GetUserAcademicScopeCommand;
+import uatf.dss.authservice.application.port.in.GetUserAcademicScopeUseCase;
+import uatf.dss.authservice.application.port.in.UserAcademicScope;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Service-to-service endpoint for the olap-service academic scope backstop
+ * (docs/olap/academic-scope-backstop-design.md, §4.3). Not proxied by the BFF.
+ *
+ * &lt;p&gt;Two independent checks, both required:
+ * &lt;ol&gt;
+ *   &lt;li&gt;the token carries the {@code dss-permissions} permission {@code context:read}, which is
+ *       granted only to service accounts in Keycloak; and
+ *   &lt;li&gt;the token's authorized party ({@code azp}) is one of the configured reader clients, so a
+ *       human user who was mistakenly given the role still cannot read other users' scope.
+ * &lt;/ol&gt;
+ */
+@RestController
+@RequestMapping(&quot;/internal/users&quot;)
+@Tag(name = &quot;Interno&quot;)
+@SecurityRequirement(name = &quot;bearerAuth&quot;)
+public class InternalAcademicScopeController {
+
+    private final GetUserAcademicScopeUseCase useCase;
+    private final Set&lt;String&gt; allowedClients;
+
+    public InternalAcademicScopeController(
+            GetUserAcademicScopeUseCase useCase,
+<span class="fc" id="L47">            @Value(&quot;${app.security.context-reader.allowed-clients:olap-service}&quot;) List&lt;String&gt; allowedClients) {</span>
+<span class="fc" id="L48">        this.useCase = useCase;</span>
+<span class="fc" id="L49">        this.allowedClients = allowedClients.stream()</span>
+<span class="fc" id="L50">                .map(String::trim)</span>
+<span class="pc bpc" id="L51" title="1 of 2 branches missed.">                .filter(client -&gt; !client.isEmpty())</span>
+<span class="fc" id="L52">                .collect(java.util.stream.Collectors.toUnmodifiableSet());</span>
+<span class="fc" id="L53">    }</span>
+
+    @GetMapping(&quot;/{keycloakId}/academic-contexts&quot;)
+    @Operation(summary = &quot;Alcance académico de un usuario (solo cuentas de servicio)&quot;)
+    @PreAuthorize(&quot;hasAuthority('context:read')&quot;)
+    public ResponseEntity&lt;UserAcademicScope&gt; getAcademicScope(
+            @PathVariable UUID keycloakId,
+            JwtAuthenticationToken authentication) {
+<span class="fc" id="L61">        String authorizedParty = authentication.getToken().getClaimAsString(&quot;azp&quot;);</span>
+<span class="fc bfc" id="L62" title="All 4 branches covered.">        if (authorizedParty == null || !allowedClients.contains(authorizedParty)) {</span>
+<span class="fc" id="L63">            throw new AccessDeniedException(&quot;Client is not allowed to read academic scope&quot;);</span>
+        }
+<span class="fc" id="L65">        UserAcademicScope scope = useCase.execute(new GetUserAcademicScopeCommand(keycloakId));</span>
+<span class="fc" id="L66">        return ResponseEntity.ok()</span>
+<span class="fc" id="L67">                .cacheControl(CacheControl.noStore())</span>
+<span class="fc" id="L68">                .body(scope);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

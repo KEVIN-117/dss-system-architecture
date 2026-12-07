@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserDirectorySpecifications.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.persistence.user</a> &gt; <span class="el_source">UserDirectorySpecifications.java</span></div><h1>UserDirectorySpecifications.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.persistence.user;
+
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Order;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
+import org.springframework.data.jpa.domain.Specification;
+import uatf.dss.authservice.adapter.out.persistence.KeysetPredicate;
+import uatf.dss.authservice.adapter.out.persistence.LikePatterns;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
+import uatf.dss.authservice.application.port.in.AdminUserSortField;
+import uatf.dss.authservice.application.port.in.SortOrder;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Specification of the administrative user directory: the filters, the ORDER BY and, for the CSV export, the keyset
+ * predicate after a cursor. The order is fixed here with explicit null precedence equal to PostgreSQL's default (ASC
+ * nulls last, DESC nulls first) because Spring Data's {@code Sort.NullHandling} is not honoured when it builds Criteria
+ * orders. It only ever comes from the {@link AdminUserSortField} allowlist, then {@code id} ascending.
+ */
+final class UserDirectorySpecifications {
+
+    private UserDirectorySpecifications() {
+    }
+
+    /**
+     * @param sort  the effective sort (never empty)
+     * @param after the keyset cursor, or {@code null} for a plain (paged) listing and for the first batch
+     */
+    static Specification&lt;UserEntity&gt; directory(String query, Boolean active, String role, Integer facultyId,
+                                               String careerId, List&lt;SortOrder&lt;AdminUserSortField&gt;&gt; sort,
+                                               AdminUserCursor after) {
+<span class="fc" id="L39">        return (root, criteriaQuery, builder) -&gt; {</span>
+            // Users deleted in Keycloak (IAM-010) are kept anonymized for audit references, never listed.
+<span class="fc" id="L41">            List&lt;Predicate&gt; predicates = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L42">            predicates.add(builder.isNull(root.get(&quot;deletedAt&quot;)));</span>
+<span class="pc bpc" id="L43" title="1 of 4 branches missed.">            if (query != null &amp;&amp; !query.isBlank()) {</span>
+                // Case-insensitive &quot;contains&quot;; the user's %, _ and ! are escaped with '!' and match literally.
+<span class="fc" id="L45">                var pattern = builder.lower(builder.literal(LikePatterns.contains(query)));</span>
+<span class="fc" id="L46">                predicates.add(builder.or(</span>
+<span class="fc" id="L47">                        builder.like(builder.lower(root.&lt;String&gt;get(&quot;username&quot;)), pattern, LikePatterns.ESCAPE),</span>
+<span class="fc" id="L48">                        builder.like(builder.lower(root.&lt;String&gt;get(&quot;email&quot;)), pattern, LikePatterns.ESCAPE),</span>
+<span class="fc" id="L49">                        builder.like(builder.lower(root.&lt;String&gt;get(&quot;firstName&quot;)), pattern, LikePatterns.ESCAPE),</span>
+<span class="fc" id="L50">                        builder.like(builder.lower(root.&lt;String&gt;get(&quot;lastName&quot;)), pattern, LikePatterns.ESCAPE)));</span>
+            }
+<span class="fc bfc" id="L52" title="All 2 branches covered.">            if (active != null) {</span>
+<span class="fc" id="L53">                predicates.add(builder.equal(root.get(&quot;active&quot;), active));</span>
+            }
+<span class="pc bpc" id="L55" title="1 of 4 branches missed.">            if (role != null &amp;&amp; !role.isBlank()) {</span>
+<span class="fc" id="L56">                var roles = root.join(&quot;roles&quot;, JoinType.INNER);</span>
+<span class="fc" id="L57">                criteriaQuery.distinct(true);</span>
+<span class="fc" id="L58">                predicates.add(builder.equal(builder.upper(roles.&lt;String&gt;get(&quot;name&quot;)),</span>
+<span class="fc" id="L59">                        role.trim().toUpperCase(Locale.ROOT)));</span>
+            }
+<span class="pc bpc" id="L61" title="3 of 6 branches missed.">            if (facultyId != null || (careerId != null &amp;&amp; !careerId.isBlank())) {</span>
+<span class="fc" id="L62">                var contexts = root.join(&quot;academicContexts&quot;, JoinType.INNER);</span>
+<span class="fc" id="L63">                criteriaQuery.distinct(true);</span>
+<span class="pc bpc" id="L64" title="1 of 2 branches missed.">                if (facultyId != null) {</span>
+<span class="fc" id="L65">                    predicates.add(builder.equal(contexts.get(&quot;facultyId&quot;), facultyId));</span>
+                }
+<span class="pc bpc" id="L67" title="2 of 4 branches missed.">                if (careerId != null &amp;&amp; !careerId.isBlank()) {</span>
+<span class="fc" id="L68">                    predicates.add(builder.equal(builder.trim(contexts.&lt;String&gt;get(&quot;careerId&quot;)), careerId.trim()));</span>
+                }
+            }
+<span class="fc bfc" id="L71" title="All 2 branches covered.">            if (after != null) {</span>
+<span class="fc" id="L72">                predicates.add(KeysetPredicate.after(keys(sort, after, root), builder));</span>
+            }
+<span class="fc" id="L74">            applyOrder(sort, root, criteriaQuery, builder);</span>
+<span class="fc" id="L75">            return builder.and(predicates.toArray(Predicate[]::new));</span>
+        };
+    }
+
+    private static void applyOrder(List&lt;SortOrder&lt;AdminUserSortField&gt;&gt; sort, Root&lt;UserEntity&gt; root,
+                                   CriteriaQuery&lt;?&gt; criteriaQuery, CriteriaBuilder builder) {
+        // Spring Data runs the same specification for the COUNT query, where an ORDER BY is invalid.
+<span class="pc bpc" id="L82" title="1 of 4 branches missed.">        if (Long.class.equals(criteriaQuery.getResultType()) || long.class.equals(criteriaQuery.getResultType())) {</span>
+<span class="fc" id="L83">            return;</span>
+        }
+<span class="fc" id="L85">        HibernateCriteriaBuilder hibernate = (HibernateCriteriaBuilder) builder;</span>
+<span class="fc" id="L86">        List&lt;Order&gt; orders = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        for (SortOrder&lt;AdminUserSortField&gt; order : sort) {</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">            for (String property : properties(order.field())) {</span>
+<span class="fc" id="L89">                var column = root.get(property);</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">                orders.add(order.ascending() ? hibernate.asc(column, false) : hibernate.desc(column, true));</span>
+<span class="fc" id="L91">            }</span>
+<span class="fc" id="L92">        }</span>
+<span class="fc" id="L93">        orders.add(hibernate.asc(root.get(&quot;id&quot;)));</span>
+<span class="fc" id="L94">        criteriaQuery.orderBy(orders);</span>
+<span class="fc" id="L95">    }</span>
+
+    private static List&lt;KeysetPredicate.Key&gt; keys(List&lt;SortOrder&lt;AdminUserSortField&gt;&gt; sort, AdminUserCursor cursor,
+                                                  Root&lt;UserEntity&gt; root) {
+<span class="fc" id="L99">        List&lt;KeysetPredicate.Key&gt; keys = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L100">        int position = 0;</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">        for (SortOrder&lt;AdminUserSortField&gt; order : sort) {</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">            for (String property : properties(order.field())) {</span>
+<span class="fc" id="L103">                keys.add(new KeysetPredicate.Key(root.get(property), order.ascending(), isNullable(property),</span>
+<span class="fc" id="L104">                        cursor.sortValues().get(position++)));</span>
+<span class="fc" id="L105">            }</span>
+<span class="fc" id="L106">        }</span>
+<span class="fc" id="L107">        keys.add(new KeysetPredicate.Key(root.get(&quot;id&quot;), true, false, cursor.id()));</span>
+<span class="fc" id="L108">        return keys;</span>
+    }
+
+    /** Entity attributes behind each allowlisted sort field, in order of precedence; all take the same direction. */
+    static List&lt;String&gt; properties(AdminUserSortField field) {
+<span class="fc bfc" id="L113" title="All 4 branches covered.">        return switch (field) {</span>
+<span class="fc" id="L114">            case USERNAME -&gt; List.of(&quot;username&quot;);</span>
+<span class="fc" id="L115">            case NAME -&gt; List.of(&quot;lastName&quot;, &quot;firstName&quot;);</span>
+<span class="fc" id="L116">            case EMAIL -&gt; List.of(&quot;email&quot;);</span>
+<span class="fc" id="L117">            case ACTIVE -&gt; List.of(&quot;active&quot;);</span>
+        };
+    }
+
+    private static boolean isNullable(String property) {
+<span class="fc bfc" id="L122" title="All 4 branches covered.">        return property.equals(&quot;lastName&quot;) || property.equals(&quot;firstName&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

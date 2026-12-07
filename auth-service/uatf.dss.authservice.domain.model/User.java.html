@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>User.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.domain.model</a> &gt; <span class="el_source">User.java</span></div><h1>User.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.domain.model;
+
+import uatf.dss.authservice.domain.exception.validation.InvalidUsernameException;
+
+import java.util.UUID;
+
+<span class="fc" id="L7">public record User(</span>
+    UUID id,
+    UUID keycloakId,
+    String username,
+    Email email,
+    String firstName,
+    String lastName,
+    boolean isActive
+) {
+    public static User create(UUID id, UUID keycloakId, String username, String email, String firstName, String lastName, boolean isActive) {
+<span class="fc bfc" id="L17" title="All 4 branches covered.">        if (username == null || username.isBlank()) {</span>
+<span class="fc" id="L18">            throw new InvalidUsernameException(&quot;The username provided is invalid or not allowed.&quot;);</span>
+        }
+<span class="fc" id="L20">        return new User(</span>
+                id,
+                keycloakId,
+<span class="fc" id="L23">                username.trim(),</span>
+                new Email(email),
+<span class="fc bfc" id="L25" title="All 2 branches covered.">                firstName != null ? firstName.trim() : null,</span>
+<span class="fc bfc" id="L26" title="All 2 branches covered.">                lastName != null ? lastName.trim() : null,</span>
+                isActive
+        );
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

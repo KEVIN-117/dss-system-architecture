@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IamUserCommands.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.port.in</a> &gt; <span class="el_source">IamUserCommands.java</span></div><h1>IamUserCommands.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.port.in;
+
+import uatf.dss.authservice.domain.model.audit.AuditActor;
+import uatf.dss.authservice.domain.model.identity.IdentityRequiredAction;
+
+import java.time.Duration;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Commands of {@link IamUserAdministrationUseCase}. {@code userId} is always the local user id (the one the user
+ * directory exposes), never the identity provider id. {@code actor} identifies who acts, for the audit log.
+ */
+public final class IamUserCommands {
+
+    private IamUserCommands() {
+    }
+
+<span class="fc" id="L19">    public record CreateUser(</span>
+            AuditActor actor,
+            String username,
+            String email,
+            String firstName,
+            String lastName,
+            boolean enabled,
+            boolean sendInvitation) {
+    }
+
+    /** A {@code null} field is left unchanged. */
+<span class="fc" id="L30">    public record UpdateUser(</span>
+            AuditActor actor,
+            UUID userId,
+            String email,
+            String firstName,
+            String lastName,
+            Boolean enabled) {
+    }
+
+    public record SendActionsEmail(
+            AuditActor actor,
+            UUID userId,
+            Set&lt;IdentityRequiredAction&gt; actions,
+            Duration lifespan) {
+
+<span class="fc" id="L45">        public SendActionsEmail {</span>
+<span class="fc" id="L46">            actions = Set.copyOf(actions);</span>
+<span class="fc" id="L47">        }</span>
+    }
+
+    /** Sets a random temporary password on the user (IAM-027). */
+<span class="fc" id="L51">    public record GenerateTemporaryPassword(AuditActor actor, UUID userId) {</span>
+    }
+
+    /** Replaces the user's direct realm roles; Keycloak's built-in roles are never touched. */
+    public record ReplaceRoles(AuditActor actor, UUID userId, Set&lt;String&gt; roles) {
+<span class="fc" id="L56">        public ReplaceRoles {</span>
+<span class="fc" id="L57">            roles = Set.copyOf(roles);</span>
+<span class="fc" id="L58">        }</span>
+    }
+
+    /** Replaces the permissions assigned directly to the user (not those inherited from roles). */
+    public record ReplacePermissions(AuditActor actor, UUID userId, Set&lt;String&gt; permissions) {
+<span class="fc" id="L63">        public ReplacePermissions {</span>
+<span class="fc" id="L64">            permissions = Set.copyOf(permissions);</span>
+<span class="fc" id="L65">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KeycloakMappers.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.keycloak</a> &gt; <span class="el_source">KeycloakMappers.java</span></div><h1>KeycloakMappers.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.keycloak;
+
+import uatf.dss.authservice.domain.model.identity.IdentityClient;
+import uatf.dss.authservice.domain.model.identity.IdentityClientDraft;
+import uatf.dss.authservice.domain.model.identity.IdentityRole;
+import uatf.dss.authservice.domain.model.identity.IdentityRoleDraft;
+import uatf.dss.authservice.domain.model.identity.IdentityUser;
+import uatf.dss.authservice.domain.model.identity.IdentityUserChanges;
+import uatf.dss.authservice.domain.model.identity.NewIdentityUser;
+
+import java.util.List;
+
+/** Converts between Keycloak representations and the identity domain model. */
+final class KeycloakMappers {
+
+    private KeycloakMappers() {
+    }
+
+    static IdentityUser toDomain(KeycloakRepresentations.UserRepresentation user) {
+<span class="fc" id="L20">        return new IdentityUser(user.id(), user.username(), user.email(), user.firstName(), user.lastName(),</span>
+<span class="fc" id="L21">                Boolean.TRUE.equals(user.enabled()), Boolean.TRUE.equals(user.emailVerified()), user.createdTimestamp());</span>
+    }
+
+    static List&lt;IdentityUser&gt; toDomainUsers(List&lt;KeycloakRepresentations.UserRepresentation&gt; users) {
+<span class="pc bpc" id="L25" title="1 of 2 branches missed.">        return users == null ? List.of() : users.stream().map(KeycloakMappers::toDomain).toList();</span>
+    }
+
+    static KeycloakRepresentations.UserRepresentation toRepresentation(NewIdentityUser user) {
+<span class="fc" id="L29">        return new KeycloakRepresentations.UserRepresentation(null, user.username(), user.email(), user.firstName(),</span>
+<span class="fc" id="L30">                user.lastName(), user.enabled(), user.emailVerified(), null);</span>
+    }
+
+    static KeycloakRepresentations.UserRepresentation toRepresentation(IdentityUserChanges changes) {
+<span class="fc" id="L34">        return new KeycloakRepresentations.UserRepresentation(null, null, changes.email(), changes.firstName(),</span>
+<span class="fc" id="L35">                changes.lastName(), changes.enabled(), changes.emailVerified(), null);</span>
+    }
+
+    static IdentityRole toDomain(KeycloakRepresentations.RoleRepresentation role) {
+<span class="fc" id="L39">        return new IdentityRole(role.id(), role.name(), role.description(), Boolean.TRUE.equals(role.composite()),</span>
+<span class="fc" id="L40">                Boolean.TRUE.equals(role.clientRole()), role.attributes());</span>
+    }
+
+    static List&lt;IdentityRole&gt; toDomainRoles(List&lt;KeycloakRepresentations.RoleRepresentation&gt; roles) {
+<span class="pc bpc" id="L44" title="1 of 2 branches missed.">        return roles == null ? List.of() : roles.stream().map(KeycloakMappers::toDomain).toList();</span>
+    }
+
+    static KeycloakRepresentations.RoleRepresentation toRepresentation(IdentityRoleDraft role) {
+<span class="fc" id="L48">        return new KeycloakRepresentations.RoleRepresentation(null, role.name(), role.description(), null, null, null,</span>
+<span class="fc" id="L49">                role.attributes());</span>
+    }
+
+    /** Keycloak stores post-logout redirect URIs in this attribute, separated by {@code ##}. */
+    static final String POST_LOGOUT_ATTRIBUTE = &quot;post.logout.redirect.uris&quot;;
+    static final String PKCE_ATTRIBUTE = &quot;pkce.code.challenge.method&quot;;
+    private static final String URI_SEPARATOR = &quot;##&quot;;
+
+    static IdentityClient toDomain(KeycloakRepresentations.ClientRepresentation client) {
+<span class="pc bpc" id="L58" title="1 of 2 branches missed.">        String postLogout = client.attributes() == null ? null : client.attributes().get(POST_LOGOUT_ATTRIBUTE);</span>
+<span class="pc bpc" id="L59" title="1 of 4 branches missed.">        List&lt;String&gt; postLogoutUris = postLogout == null || postLogout.isBlank()</span>
+<span class="fc" id="L60">                ? List.of()</span>
+<span class="pc bpc" id="L61" title="1 of 2 branches missed.">                : java.util.Arrays.stream(postLogout.split(URI_SEPARATOR)).filter(uri -&gt; !uri.isBlank()).toList();</span>
+<span class="fc" id="L62">        return new IdentityClient(client.id(), client.clientId(), client.name(), client.description(),</span>
+<span class="fc" id="L63">                Boolean.TRUE.equals(client.enabled()), Boolean.TRUE.equals(client.publicClient()),</span>
+<span class="fc" id="L64">                Boolean.TRUE.equals(client.bearerOnly()), Boolean.TRUE.equals(client.standardFlowEnabled()),</span>
+<span class="fc" id="L65">                Boolean.TRUE.equals(client.serviceAccountsEnabled()), client.redirectUris(), client.webOrigins(),</span>
+                postLogoutUris);
+    }
+
+    /**
+     * {@code creating} adds the secure defaults of a new client: no implicit or password grant, and PKCE S256 for
+     * public clients. On update only the given fields are sent; Keycloak merges attributes key by key.
+     */
+    static KeycloakRepresentations.ClientRepresentation toRepresentation(IdentityClientDraft client, boolean creating) {
+<span class="fc" id="L74">        java.util.Map&lt;String, String&gt; attributes = new java.util.HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">        if (client.postLogoutRedirectUris() != null) {</span>
+<span class="fc" id="L76">            attributes.put(POST_LOGOUT_ATTRIBUTE, String.join(URI_SEPARATOR, client.postLogoutRedirectUris()));</span>
+        }
+<span class="fc bfc" id="L78" title="All 4 branches covered.">        if (creating &amp;&amp; Boolean.TRUE.equals(client.publicClient())) {</span>
+<span class="fc" id="L79">            attributes.put(PKCE_ATTRIBUTE, &quot;S256&quot;);</span>
+        }
+<span class="fc" id="L81">        return new KeycloakRepresentations.ClientRepresentation(null, client.clientId(), client.name(),</span>
+<span class="fc" id="L82">                client.description(), client.enabled(), client.publicClient(), null, client.standardFlowEnabled(),</span>
+<span class="fc bfc" id="L83" title="All 4 branches covered.">                creating ? Boolean.FALSE : null, creating ? Boolean.FALSE : null, client.serviceAccountsEnabled(),</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">                client.redirectUris(), client.webOrigins(), creating ? &quot;openid-connect&quot; : null,</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">                attributes.isEmpty() ? null : attributes);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserProfileController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.web</a> &gt; <span class="el_source">UserProfileController.java</span></div><h1>UserProfileController.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.web;
+
+import org.springframework.http.ResponseEntity;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import uatf.dss.authservice.application.port.in.AuthUserProfile;
+import uatf.dss.authservice.application.port.in.GetAuthUserProfileCommand;
+import uatf.dss.authservice.application.port.in.GetAuthUserProfileUseCase;
+
+import java.util.Objects;
+import java.util.UUID;
+
+@RestController
+@RequestMapping(&quot;/auth&quot;)
+@Tag(name = &quot;Autenticación&quot;)
+@SecurityRequirement(name = &quot;bearerAuth&quot;)
+public class UserProfileController {
+
+    private final GetAuthUserProfileUseCase authUserProfileUseCase;
+
+<span class="fc" id="L27">    public UserProfileController(GetAuthUserProfileUseCase authUserProfileUseCase){</span>
+<span class="fc" id="L28">        this.authUserProfileUseCase = authUserProfileUseCase;</span>
+<span class="fc" id="L29">    }</span>
+
+    @GetMapping(&quot;/me&quot;)
+    @Operation(summary = &quot;Obtener el perfil del usuario autenticado&quot;)
+    public ResponseEntity&lt;AuthUserProfile&gt; getAuthenticatedUserProfile(@AuthenticationPrincipal Jwt jwt){
+<span class="fc" id="L34">        UUID keycloakId = UUID.fromString(Objects.requireNonNull(jwt.getSubject()));</span>
+<span class="fc" id="L35">        GetAuthUserProfileCommand keycloak = new GetAuthUserProfileCommand(keycloakId);</span>
+<span class="fc" id="L36">        AuthUserProfile userProfile = authUserProfileUseCase.execute(keycloak);</span>
+<span class="fc" id="L37">        return ResponseEntity.ok(userProfile);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

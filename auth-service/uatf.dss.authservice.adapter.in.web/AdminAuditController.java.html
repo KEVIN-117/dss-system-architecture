@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminAuditController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.web</a> &gt; <span class="el_source">AdminAuditController.java</span></div><h1>AdminAuditController.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+import uatf.dss.authservice.application.port.in.AdminAuditCursor;
+import uatf.dss.authservice.application.port.in.AdminAuditSortField;
+import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
+import uatf.dss.authservice.application.port.in.ListAdminAuditUseCase;
+import uatf.dss.authservice.application.port.in.PagedResult;
+import uatf.dss.authservice.application.port.in.ScrollAdminAuditUseCase;
+import uatf.dss.authservice.application.service.AdminAuditRecorder;
+import uatf.dss.authservice.domain.exception.validation.ExportLimitExceededException;
+import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
+import uatf.dss.authservice.domain.model.audit.AuditOutcome;
+import uatf.dss.authservice.domain.model.audit.AuditTargetType;
+
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+@Validated
+@RestController
+@RequestMapping(&quot;/admin/iam/audit&quot;)
+@Tag(name = &quot;Administración&quot;)
+@SecurityRequirement(name = &quot;bearerAuth&quot;)
+public class AdminAuditController {
+
+<span class="fc" id="L53">    private static final List&lt;String&gt; COLUMNS = List.of(&quot;Fecha&quot;, &quot;Actor&quot;, &quot;Acción&quot;, &quot;Tipo de objetivo&quot;, &quot;Objetivo&quot;,</span>
+            &quot;Resultado&quot;);
+
+    private final ListAdminAuditUseCase listAudit;
+    private final ScrollAdminAuditUseCase scrollAudit;
+    private final AdminAuditRecorder auditRecorder;
+    private final int exportMaxRows;
+<span class="fc" id="L60">    private final Clock clock = Clock.systemUTC();</span>
+
+    public AdminAuditController(ListAdminAuditUseCase listAudit, ScrollAdminAuditUseCase scrollAudit,
+                                AdminAuditRecorder auditRecorder,
+<span class="fc" id="L64">                                @Value(&quot;${app.export.max-rows:10000}&quot;) int exportMaxRows) {</span>
+<span class="fc" id="L65">        this.listAudit = listAudit;</span>
+<span class="fc" id="L66">        this.scrollAudit = scrollAudit;</span>
+<span class="fc" id="L67">        this.auditRecorder = auditRecorder;</span>
+<span class="fc" id="L68">        this.exportMaxRows = exportMaxRows;</span>
+<span class="fc" id="L69">    }</span>
+
+    @GetMapping
+    @PreAuthorize(&quot;hasAuthority('iam:audit:read')&quot;)
+    @Parameter(name = &quot;sort&quot;, in = ParameterIn.QUERY, array = @ArraySchema(schema = @Schema(type = &quot;string&quot;)),
+            description = &quot;Orden `campo,asc|desc`; se puede repetir (máximo 3). Campos: occurredAt, actor, action, outcome&quot;)
+    @Parameter(name = &quot;page&quot;, in = ParameterIn.QUERY, description = &quot;Página, desde 0&quot;,
+            schema = @Schema(type = &quot;integer&quot;, minimum = &quot;0&quot;, defaultValue = &quot;0&quot;))
+    @Parameter(name = &quot;size&quot;, in = ParameterIn.QUERY,
+            description = &quot;Filas por página, de 1 al máximo configurado (app.pagination.max-page-size, 500 por defecto)&quot;,
+            schema = @Schema(type = &quot;integer&quot;, minimum = &quot;1&quot;, maximum = &quot;500&quot;, defaultValue = &quot;20&quot;))
+    @Operation(summary = &quot;Consultar la auditoría de operaciones administrativas&quot;,
+            description = &quot;Paginada y ordenable; por defecto de la más reciente a la más antigua (occurredAt desc). &quot;
+                    + &quot;Siempre se desempata por id descendente. Requiere el permiso iam:audit:read.&quot;)
+    public ResponseEntity&lt;PagedResult&lt;AdminAuditEntry&gt;&gt; list(
+            @Parameter(description = &quot;Keycloak id o username exacto de quien hizo la operación&quot;)
+            @RequestParam(required = false) @Size(max = 255) String actor,
+            @Parameter(description = &quot;Acción exacta, por ejemplo USER_ACADEMIC_CONTEXTS_REPLACED&quot;)
+            @RequestParam(required = false) @Size(max = 100) String action,
+            @Parameter(description = &quot;Búsqueda parcial, sin distinguir mayúsculas, por actor (username o Keycloak id), acción o id del objetivo&quot;)
+            @RequestParam(required = false) @Size(max = 120) String q,
+            @Parameter(description = &quot;Tipo de objetivo; se puede repetir para admitir varios&quot;)
+            @RequestParam(required = false) @Size(max = 4) List&lt;AuditTargetType&gt; targetType,
+            @RequestParam(required = false) @Size(max = 255) String targetId,
+            @RequestParam(required = false) AuditOutcome outcome,
+            @Parameter(description = &quot;Desde (incluido), ISO-8601, por ejemplo 2026-11-01T00:00:00Z&quot;)
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @Parameter(description = &quot;Hasta (excluido), ISO-8601&quot;)
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @Parameter(hidden = true) @PageableDefault(size = 20) Pageable pageable,
+            HttpServletRequest request) {
+<span class="fc" id="L100">        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AdminAuditSortField.class);</span>
+<span class="fc" id="L101">        var result = listAudit.execute(new ListAdminAuditQuery(</span>
+<span class="fc" id="L102">                actor, action, q, targetType, targetId, outcome, from, to, sort), PageableParams.unsorted(pageable));</span>
+<span class="fc" id="L103">        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(PagedResults.from(result));</span>
+    }
+
+    @GetMapping(&quot;/export&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:audit:export')&quot;)
+    @Parameter(name = &quot;sort&quot;, in = ParameterIn.QUERY, array = @ArraySchema(schema = @Schema(type = &quot;string&quot;)),
+            description = &quot;Orden `campo,asc|desc`; se puede repetir (máximo 3). Campos: occurredAt, actor, action, outcome&quot;)
+    @Operation(summary = &quot;Exportar la auditoría a CSV&quot;,
+            description = &quot;Mismos filtros, búsqueda y orden que el listado, sin paginación: devuelve todas las filas &quot;
+                    + &quot;coincidentes en un CSV (UTF-8 con BOM) por streaming. Si superan el máximo configurado &quot;
+                    + &quot;(app.export.max-rows, 10000 por defecto) responde 422 sin enviar datos. Requiere el permiso &quot;
+                    + &quot;iam:audit:export y deja una entrada de auditoría AUDIT_EXPORTED. No incluye los estados antes/después.&quot;)
+    public ResponseEntity&lt;StreamingResponseBody&gt; export(
+            @Parameter(description = &quot;Keycloak id o username exacto de quien hizo la operación&quot;)
+            @RequestParam(required = false) @Size(max = 255) String actor,
+            @Parameter(description = &quot;Acción exacta, por ejemplo USER_ACADEMIC_CONTEXTS_REPLACED&quot;)
+            @RequestParam(required = false) @Size(max = 100) String action,
+            @Parameter(description = &quot;Búsqueda parcial, sin distinguir mayúsculas, por actor (username o Keycloak id), acción o id del objetivo&quot;)
+            @RequestParam(required = false) @Size(max = 120) String q,
+            @Parameter(description = &quot;Tipo de objetivo; se puede repetir para admitir varios&quot;)
+            @RequestParam(required = false) @Size(max = 4) List&lt;AuditTargetType&gt; targetType,
+            @RequestParam(required = false) @Size(max = 255) String targetId,
+            @RequestParam(required = false) AuditOutcome outcome,
+            @Parameter(description = &quot;Desde (incluido), ISO-8601, por ejemplo 2026-11-01T00:00:00Z&quot;)
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @Parameter(description = &quot;Hasta (excluido), ISO-8601&quot;)
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            HttpServletRequest request,
+            JwtAuthenticationToken authentication) {
+<span class="fc" id="L132">        String[] rawSort = request.getParameterValues(SortParams.PARAM);</span>
+<span class="fc" id="L133">        var sort = SortParams.parse(rawSort, AdminAuditSortField.class);</span>
+<span class="fc" id="L134">        var auditActor = AuditActors.from(authentication, request);</span>
+<span class="fc" id="L135">        String filters = CsvExports.describe(params -&gt; {</span>
+<span class="fc" id="L136">            params.put(&quot;actor&quot;, actor);</span>
+<span class="fc" id="L137">            params.put(&quot;action&quot;, action);</span>
+<span class="fc" id="L138">            params.put(&quot;q&quot;, q);</span>
+<span class="pc bpc" id="L139" title="1 of 4 branches missed.">            params.put(&quot;targetType&quot;, targetType == null || targetType.isEmpty() ? null : targetType);</span>
+<span class="fc" id="L140">            params.put(&quot;targetId&quot;, targetId);</span>
+<span class="fc" id="L141">            params.put(&quot;outcome&quot;, outcome);</span>
+<span class="fc" id="L142">            params.put(&quot;from&quot;, from);</span>
+<span class="fc" id="L143">            params.put(&quot;to&quot;, to);</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">            params.put(&quot;sort&quot;, rawSort == null ? null : String.join(&quot;|&quot;, rawSort));</span>
+<span class="fc" id="L145">        });</span>
+<span class="fc" id="L146">        var operation = new AdminAuditRecorder.Operation(auditActor, &quot;AUDIT_EXPORTED&quot;, AuditTargetType.USER, null,</span>
+<span class="fc" id="L147">                () -&gt; Map.of(&quot;filters&quot;, filters));</span>
+
+<span class="fc" id="L149">        var probe = new ListAdminAuditQuery(actor, action, q, targetType, targetId, outcome, from, to, sort);</span>
+<span class="fc" id="L150">        long total = listAudit.execute(probe, PageRequest.of(0, 1)).getTotalElements();</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">        if (total &gt; exportMaxRows) {</span>
+            // Recorded as a FAILURE and rethrown as 422 before any byte is streamed.
+<span class="nc" id="L153">            auditRecorder.&lt;Long&gt;recordLocal(operation, () -&gt; {</span>
+<span class="fc" id="L154">                throw new ExportLimitExceededException(exportMaxRows);</span>
+<span class="nc" id="L155">            }, rows -&gt; Map.of());</span>
+        }
+
+        // Fail closed: the PENDING audit row is committed before the first byte; a failure here is a 503.
+<span class="fc" id="L159">        var audit = CsvExports.beginAudit(auditRecorder, operation);</span>
+<span class="fc" id="L160">        StreamingResponseBody body = CsvExports.audited(audit, out -&gt; {</span>
+<span class="fc" id="L161">            var csv = new CsvWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8)).writeBom();</span>
+<span class="fc" id="L162">            csv.writeRow(COLUMNS);</span>
+<span class="fc" id="L163">            long written = 0;</span>
+<span class="fc" id="L164">            AdminAuditCursor cursor = null;</span>
+            while (true) {
+<span class="fc" id="L166">                var batch = scrollAudit.execute(probe, cursor, CsvExports.BATCH_SIZE);</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">                for (AdminAuditEntry entry : batch) {</span>
+<span class="fc" id="L168">                    csv.writeRow(row(entry));</span>
+<span class="fc" id="L169">                    written++;</span>
+<span class="fc" id="L170">                }</span>
+<span class="fc bfc" id="L171" title="All 2 branches covered.">                if (batch.size() &lt; CsvExports.BATCH_SIZE) break;</span>
+<span class="fc" id="L172">                cursor = AdminAuditCursor.after(batch.getLast(), probe.effectiveSort());</span>
+<span class="fc" id="L173">            }</span>
+<span class="fc" id="L174">            csv.flush();</span>
+<span class="fc" id="L175">            return written;</span>
+        });
+<span class="fc" id="L177">        return CsvExports.response(&quot;auditoria&quot;, clock, body);</span>
+    }
+
+    private static List&lt;String&gt; row(AdminAuditEntry entry) {
+<span class="pc bpc" id="L181" title="1 of 2 branches missed.">        String who = entry.actor().username() != null ? entry.actor().username()</span>
+<span class="pc bnc" id="L182" title="All 2 branches missed.">                : entry.actor().keycloakId() != null ? entry.actor().keycloakId() : &quot;Sistema&quot;;</span>
+<span class="fc" id="L183">        return List.of(</span>
+<span class="fc" id="L184">                entry.occurredAt().toString(),</span>
+                who,
+<span class="fc" id="L186">                entry.action(),</span>
+<span class="fc" id="L187">                entry.targetType().name(),</span>
+<span class="fc bfc" id="L188" title="All 2 branches covered.">                entry.targetId() == null ? &quot;&quot; : entry.targetId(),</span>
+<span class="fc" id="L189">                entry.outcome().name());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

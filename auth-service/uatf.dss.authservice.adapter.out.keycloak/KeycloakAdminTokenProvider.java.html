@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KeycloakAdminTokenProvider.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.keycloak</a> &gt; <span class="el_source">KeycloakAdminTokenProvider.java</span></div><h1>KeycloakAdminTokenProvider.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.keycloak;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+import uatf.dss.authservice.domain.exception.upstream.IdentityProviderException;
+import uatf.dss.authservice.domain.exception.upstream.IdentityProviderUnavailableException;
+
+import java.time.Clock;
+import java.time.Instant;
+
+/**
+ * Obtains and caches the service-account access token ({@code client_credentials}). The token is reused until
+ * {@code tokenExpirySkew} before it expires; {@link #invalidate()} forces a new one (for example after a 401).
+ * Neither the secret nor the token is ever logged.
+ */
+public class KeycloakAdminTokenProvider {
+
+<span class="fc" id="L22">    private static final Logger log = LoggerFactory.getLogger(KeycloakAdminTokenProvider.class);</span>
+    private static final long DEFAULT_LIFETIME_SECONDS = 60;
+
+    private final RestClient restClient;
+    private final KeycloakAdminProperties properties;
+    private final Clock clock;
+    private volatile CachedToken cached;
+
+<span class="fc" id="L30">    public KeycloakAdminTokenProvider(RestClient restClient, KeycloakAdminProperties properties, Clock clock) {</span>
+<span class="fc" id="L31">        this.restClient = restClient;</span>
+<span class="fc" id="L32">        this.properties = properties;</span>
+<span class="fc" id="L33">        this.clock = clock;</span>
+<span class="fc" id="L34">    }</span>
+
+    public String accessToken() {
+<span class="fc" id="L37">        CachedToken current = cached;</span>
+<span class="fc bfc" id="L38" title="All 4 branches covered.">        if (current != null &amp;&amp; current.isValidAt(clock.instant())) {</span>
+<span class="fc" id="L39">            return current.value();</span>
+        }
+<span class="fc" id="L41">        synchronized (this) {</span>
+<span class="fc" id="L42">            current = cached;</span>
+<span class="pc bpc" id="L43" title="1 of 4 branches missed.">            if (current == null || !current.isValidAt(clock.instant())) {</span>
+<span class="fc" id="L44">                current = fetch();</span>
+<span class="fc" id="L45">                cached = current;</span>
+            }
+<span class="fc" id="L47">            return current.value();</span>
+        }
+    }
+
+    public void invalidate() {
+<span class="fc" id="L52">        cached = null;</span>
+<span class="fc" id="L53">    }</span>
+
+    private CachedToken fetch() {
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        if (!properties.hasClientSecret()) {</span>
+<span class="fc" id="L57">            throw new IdentityProviderUnavailableException(</span>
+                    &quot;La administración de identidad no está configurada: falta KEYCLOAK_AUTH_SERVICE_CLIENT_SECRET.&quot;);
+        }
+<span class="fc" id="L60">        ClientCredentialsForm form = new ClientCredentialsForm(properties.clientId(), properties.clientSecret());</span>
+        try {
+<span class="fc" id="L62">            KeycloakRepresentations.TokenResponse response = restClient.post()</span>
+<span class="fc" id="L63">                    .uri(&quot;/realms/{realm}/protocol/openid-connect/token&quot;, properties.realm())</span>
+<span class="fc" id="L64">                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)</span>
+<span class="fc" id="L65">                    .body(form.body())</span>
+<span class="fc" id="L66">                    .retrieve()</span>
+<span class="fc" id="L67">                    .body(KeycloakRepresentations.TokenResponse.class);</span>
+<span class="pc bpc" id="L68" title="3 of 6 branches missed.">            if (response == null || response.accessToken() == null || response.accessToken().isBlank()) {</span>
+<span class="nc" id="L69">                throw new IdentityProviderException(&quot;Keycloak no devolvió un token para la cuenta de servicio.&quot;);</span>
+            }
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">            long lifetime = response.expiresIn() == null ? DEFAULT_LIFETIME_SECONDS : response.expiresIn();</span>
+<span class="fc" id="L72">            Instant renewAt = clock.instant().plusSeconds(lifetime).minus(properties.tokenExpirySkew());</span>
+<span class="fc" id="L73">            return new CachedToken(response.accessToken(), renewAt);</span>
+<span class="fc" id="L74">        } catch (RestClientResponseException e) {</span>
+<span class="fc" id="L75">            log.warn(&quot;Keycloak rechazó el client_credentials de {} con HTTP {}&quot;,</span>
+<span class="fc" id="L76">                    properties.clientId(), e.getStatusCode().value());</span>
+<span class="fc" id="L77">            throw new IdentityProviderException(</span>
+                    &quot;Keycloak rechazó las credenciales de la cuenta de servicio de auth-service (HTTP &quot;
+<span class="fc" id="L79">                            + e.getStatusCode().value() + &quot;).&quot;);</span>
+<span class="fc" id="L80">        } catch (ResourceAccessException e) {</span>
+<span class="fc" id="L81">            log.warn(&quot;No se pudo contactar a Keycloak para obtener el token: {}&quot;, e.getClass().getSimpleName());</span>
+<span class="fc" id="L82">            throw new IdentityProviderUnavailableException(&quot;Keycloak no está disponible.&quot;);</span>
+        }
+    }
+
+<span class="fc" id="L86">    private record CachedToken(String value, Instant renewAt) {</span>
+        boolean isValidAt(Instant now) {
+<span class="fc" id="L88">            return now.isBefore(renewAt);</span>
+        }
+
+        @Override
+        public String toString() {
+<span class="nc" id="L93">            return &quot;CachedToken[value=****, renewAt=&quot; + renewAt + &quot;]&quot;;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

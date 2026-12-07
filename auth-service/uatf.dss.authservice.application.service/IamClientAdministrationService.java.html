@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IamClientAdministrationService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.service</a> &gt; <span class="el_source">IamClientAdministrationService.java</span></div><h1>IamClientAdministrationService.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.service;
+
+import uatf.dss.authservice.application.port.in.IamClientAdministrationUseCase;
+import uatf.dss.authservice.application.port.in.IamClientCommands;
+import uatf.dss.authservice.application.port.in.IamClientSortField;
+import uatf.dss.authservice.application.port.in.IamClientViews;
+import uatf.dss.authservice.application.port.in.SortOrder;
+import uatf.dss.authservice.application.port.out.IdentityClientAdminPort;
+import uatf.dss.authservice.domain.exception.conflict.IamRuleViolationException;
+import uatf.dss.authservice.domain.exception.notfound.IdentityResourceNotFoundException;
+import uatf.dss.authservice.domain.exception.validation.ValidationException;
+import uatf.dss.authservice.domain.model.audit.AuditTargetType;
+import uatf.dss.authservice.domain.model.identity.IdentityClient;
+import uatf.dss.authservice.domain.model.identity.IdentityClientDraft;
+import uatf.dss.authservice.domain.validator.ClientUriPolicy;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
+
+/**
+ * Implements {@link IamClientAdministrationUseCase} on {@link IdentityClientAdminPort}. Rules:
+ * &lt;ul&gt;
+ *     &lt;li&gt;System clients are read-only; {@code dss-bff} only allows editing its name, description and URIs (to
+ *     deploy on new domains) and can never be disabled. Their secrets are never rotated through the API, because
+ *     the services that use them read the secret from their environment.&lt;/li&gt;
+ *     &lt;li&gt;URIs follow {@link ClientUriPolicy}; HTTPS is required when {@code requireHttps} (production).&lt;/li&gt;
+ *     &lt;li&gt;New clients: no implicit or password grant, PKCE S256 for public clients; a confidential client gets its
+ *     first secret in the creation response.&lt;/li&gt;
+ *     &lt;li&gt;Secrets are returned once and never reach the audit log (snapshots only record that one was issued).&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+public class IamClientAdministrationService implements IamClientAdministrationUseCase {
+
+    public static final String BFF_CLIENT = &quot;dss-bff&quot;;
+<span class="fc" id="L48">    public static final Set&lt;String&gt; SYSTEM_CLIENTS = Set.of(</span>
+            BFF_CLIENT, &quot;uatf-auth-service&quot;, &quot;olap-service&quot;, &quot;dw-control-service&quot;, &quot;dss-permissions&quot;,
+            // LM-008: dw-control-service refreshes olap-service's cache with it, using a secret from its config.
+            &quot;dw-control-olap-refresh&quot;,
+            &quot;account&quot;, &quot;account-console&quot;, &quot;admin-cli&quot;, &quot;broker&quot;, &quot;realm-management&quot;, &quot;security-admin-console&quot;);
+<span class="fc" id="L53">    private static final Logger log = LoggerFactory.getLogger(IamClientAdministrationService.class);</span>
+    /** Clients requested from Keycloak per call while collecting the list. */
+    static final int FETCH_BATCH = 200;
+<span class="fc" id="L56">    static final Pattern CLIENT_ID = Pattern.compile(&quot;^[a-z][a-z0-9-]{2,63}$&quot;);</span>
+
+    private final IdentityClientAdminPort clients;
+    private final AdminAuditRecorder audit;
+    private final boolean requireHttps;
+
+<span class="fc" id="L62">    public IamClientAdministrationService(IdentityClientAdminPort clients, AdminAuditRecorder audit, boolean requireHttps) {</span>
+<span class="fc" id="L63">        this.clients = clients;</span>
+<span class="fc" id="L64">        this.audit = audit;</span>
+<span class="fc" id="L65">        this.requireHttps = requireHttps;</span>
+<span class="fc" id="L66">    }</span>
+
+    @Override
+    public Page&lt;IamClientViews.Client&gt; listClients(String search, List&lt;SortOrder&lt;IamClientSortField&gt;&gt; sort,
+                                                   Pageable pageable) {
+<span class="fc" id="L71">        List&lt;IdentityClient&gt; found = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">        while (found.size() &lt; MAX_LISTED_CLIENTS) {</span>
+<span class="fc" id="L73">            int batch = Math.min(FETCH_BATCH, MAX_LISTED_CLIENTS - found.size());</span>
+<span class="fc" id="L74">            List&lt;IdentityClient&gt; chunk = clients.listClients(search, found.size(), batch);</span>
+<span class="fc" id="L75">            found.addAll(chunk);</span>
+<span class="fc bfc" id="L76" title="All 2 branches covered.">            if (chunk.size() &lt; batch) break;</span>
+<span class="fc bfc" id="L77" title="All 2 branches covered.">            if (found.size() &gt;= MAX_LISTED_CLIENTS) {</span>
+<span class="fc" id="L78">                log.warn(&quot;La lista de clientes alcanzó el tope de {}; puede haber más clientes sin listar.&quot;,</span>
+<span class="fc" id="L79">                        MAX_LISTED_CLIENTS);</span>
+            }
+<span class="fc" id="L81">        }</span>
+<span class="fc" id="L82">        List&lt;IamClientViews.Client&gt; ordered = found.stream()</span>
+<span class="fc" id="L83">                .map(IamClientAdministrationService::view)</span>
+<span class="fc" id="L84">                .sorted(comparator(sort))</span>
+<span class="fc" id="L85">                .toList();</span>
+<span class="fc" id="L86">        int from = (int) Math.min(pageable.getOffset(), ordered.size());</span>
+<span class="fc" id="L87">        int to = (int) Math.min((long) from + pageable.getPageSize(), ordered.size());</span>
+<span class="fc" id="L88">        return new PageImpl&lt;&gt;(ordered.subList(from, to), pageable, ordered.size());</span>
+    }
+
+    /** Order from the allowlist enum, default {@code clientId} ascending; {@code clientId} breaks every tie. */
+    static Comparator&lt;IamClientViews.Client&gt; comparator(List&lt;SortOrder&lt;IamClientSortField&gt;&gt; sort) {
+<span class="fc" id="L93">        Comparator&lt;IamClientViews.Client&gt; byClientId = Comparator.comparing(</span>
+                IamClientViews.Client::clientId, String.CASE_INSENSITIVE_ORDER);
+<span class="fc" id="L95">        Comparator&lt;IamClientViews.Client&gt; result = null;</span>
+<span class="pc bpc" id="L96" title="1 of 4 branches missed.">        for (SortOrder&lt;IamClientSortField&gt; order : sort == null ? List.&lt;SortOrder&lt;IamClientSortField&gt;&gt;of() : sort) {</span>
+<span class="fc bfc" id="L97" title="All 4 branches covered.">            Comparator&lt;IamClientViews.Client&gt; next = switch (order.field()) {</span>
+<span class="fc" id="L98">                case CLIENT_ID -&gt; byClientId;</span>
+<span class="fc" id="L99">                case NAME -&gt; Comparator.comparing(IamClientViews.Client::name,</span>
+<span class="fc" id="L100">                        Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));</span>
+<span class="fc" id="L101">                case TYPE -&gt; Comparator.comparing(client -&gt; client.type().name());</span>
+<span class="fc" id="L102">                case ENABLED -&gt; Comparator.comparing(IamClientViews.Client::enabled);</span>
+            };
+            // Nulls (clients without a name) stay last in both directions.
+<span class="fc bfc" id="L105" title="All 2 branches covered.">            if (!order.ascending()) {</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">                next = order.field() == IamClientSortField.NAME</span>
+<span class="fc" id="L107">                        ? Comparator.comparing(IamClientViews.Client::name,</span>
+<span class="fc" id="L108">                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER.reversed()))</span>
+<span class="fc" id="L109">                        : next.reversed();</span>
+            }
+<span class="pc bpc" id="L111" title="1 of 2 branches missed.">            result = result == null ? next : result.thenComparing(next);</span>
+<span class="fc" id="L112">        }</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        return result == null ? byClientId : result.thenComparing(byClientId);</span>
+    }
+
+    @Override
+    public IamClientViews.Client getClient(String clientId) {
+<span class="fc" id="L118">        return view(client(clientId));</span>
+    }
+
+    @Override
+    public IamClientViews.CreatedClient createClient(IamClientCommands.CreateClient command) {
+<span class="pc bpc" id="L123" title="1 of 2 branches missed.">        String clientId = command.clientId() == null ? null : command.clientId().trim();</span>
+<span class="fc bfc" id="L124" title="All 2 branches covered.">        boolean isPublic = command.type() == IamClientCommands.ClientType.PUBLIC;</span>
+<span class="fc" id="L125">        List&lt;String&gt; redirectUris = clean(command.redirectUris());</span>
+<span class="fc" id="L126">        AtomicReference&lt;String&gt; issuedSecret = new AtomicReference&lt;&gt;();</span>
+
+<span class="fc" id="L128">        IdentityClient created = audit.recordRemote(</span>
+<span class="fc" id="L129">                new AdminAuditRecorder.Operation(command.actor(), &quot;CLIENT_CREATED&quot;, AuditTargetType.CLIENT, clientId, null),</span>
+                () -&gt; {
+<span class="pc bpc" id="L131" title="1 of 4 branches missed.">                    if (clientId == null || !CLIENT_ID.matcher(clientId).matches()) {</span>
+<span class="fc" id="L132">                        throw new ValidationException(&quot;clientId inválido: minúsculas, números y guion (3 a 64 &quot;</span>
+                                + &quot;caracteres), empezando por una letra, por ejemplo portal-becas.&quot;);
+                    }
+<span class="pc bpc" id="L135" title="1 of 2 branches missed.">                    if (command.type() == null) {</span>
+<span class="nc" id="L136">                        throw new ValidationException(&quot;Indica el tipo de cliente: PUBLIC o CONFIDENTIAL.&quot;);</span>
+                    }
+<span class="fc bfc" id="L138" title="All 4 branches covered.">                    if (isPublic &amp;&amp; command.serviceAccountsEnabled()) {</span>
+<span class="fc" id="L139">                        throw new ValidationException(&quot;Un cliente público no puede tener cuenta de servicio.&quot;);</span>
+                    }
+<span class="fc bfc" id="L141" title="All 4 branches covered.">                    if (isPublic &amp;&amp; redirectUris.isEmpty()) {</span>
+<span class="fc" id="L142">                        throw new ValidationException(&quot;Un cliente público necesita al menos una redirect URI.&quot;);</span>
+                    }
+<span class="fc" id="L144">                    validateUris(redirectUris, command.webOrigins(), command.postLogoutRedirectUris());</span>
+<span class="fc" id="L145">                    clients.createClient(new IdentityClientDraft(clientId, blankToNull(command.name()),</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">                            blankToNull(command.description()), command.enabled(), isPublic,</span>
+<span class="pc bpc" id="L147" title="1 of 2 branches missed.">                            isPublic || !redirectUris.isEmpty(), command.serviceAccountsEnabled(), redirectUris,</span>
+<span class="fc" id="L148">                            clean(command.webOrigins()), clean(command.postLogoutRedirectUris())));</span>
+<span class="fc bfc" id="L149" title="All 2 branches covered.">                    if (!isPublic) {</span>
+<span class="fc" id="L150">                        issuedSecret.set(clients.regenerateClientSecret(clientId));</span>
+                    }
+<span class="fc" id="L152">                    return client(clientId);</span>
+                },
+                client -&gt; {
+<span class="fc" id="L155">                    Map&lt;String, Object&gt; after = snapshot(client);</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">                    after.put(&quot;issuedOnce&quot;, issuedSecret.get() != null);</span>
+<span class="fc" id="L157">                    return after;</span>
+                });
+<span class="fc" id="L159">        return new IamClientViews.CreatedClient(view(created), issuedSecret.get());</span>
+    }
+
+    @Override
+    public IamClientViews.Client updateClient(IamClientCommands.UpdateClient command) {
+<span class="fc" id="L164">        String clientId = command.clientId().trim();</span>
+<span class="fc" id="L165">        IdentityClient current = client(clientId);</span>
+<span class="fc" id="L166">        IdentityClient updated = audit.recordRemote(</span>
+<span class="fc" id="L167">                new AdminAuditRecorder.Operation(command.actor(), &quot;CLIENT_UPDATED&quot;, AuditTargetType.CLIENT, clientId,</span>
+<span class="fc" id="L168">                        () -&gt; snapshot(current)),</span>
+                () -&gt; {
+<span class="fc bfc" id="L170" title="All 4 branches covered.">                    if (SYSTEM_CLIENTS.contains(clientId) &amp;&amp; !BFF_CLIENT.equals(clientId)) {</span>
+<span class="fc" id="L171">                        throw new IamRuleViolationException(&quot;El cliente &quot; + clientId</span>
+                                + &quot; es del sistema y solo se puede consultar.&quot;);
+                    }
+<span class="fc bfc" id="L174" title="All 4 branches covered.">                    if (BFF_CLIENT.equals(clientId) &amp;&amp; Boolean.FALSE.equals(command.enabled())) {</span>
+<span class="fc" id="L175">                        throw new IamRuleViolationException(</span>
+                                &quot;No se puede desactivar dss-bff: todos los portales inician sesión con él.&quot;);
+                    }
+<span class="fc" id="L178">                    validateUris(command.redirectUris(), command.webOrigins(), command.postLogoutRedirectUris());</span>
+<span class="fc" id="L179">                    clients.updateClient(clientId, new IdentityClientDraft(clientId, blankToNull(command.name()),</span>
+<span class="fc bfc" id="L180" title="All 2 branches covered.">                            command.description() == null ? null : command.description().trim(), command.enabled(),</span>
+<span class="fc" id="L181">                            null, null, null, cleanOrNull(command.redirectUris()), cleanOrNull(command.webOrigins()),</span>
+<span class="fc" id="L182">                            cleanOrNull(command.postLogoutRedirectUris())));</span>
+<span class="fc" id="L183">                    return client(clientId);</span>
+                },
+                IamClientAdministrationService::snapshot);
+<span class="fc" id="L186">        return view(updated);</span>
+    }
+
+    @Override
+    public IamClientViews.IssuedSecret rotateSecret(IamClientCommands.RotateSecret command) {
+<span class="fc" id="L191">        String clientId = command.clientId().trim();</span>
+<span class="fc" id="L192">        IdentityClient current = client(clientId);</span>
+<span class="fc" id="L193">        AtomicReference&lt;String&gt; secret = new AtomicReference&lt;&gt;();</span>
+<span class="fc" id="L194">        audit.recordRemote(</span>
+<span class="fc" id="L195">                new AdminAuditRecorder.Operation(command.actor(), &quot;CLIENT_SECRET_ROTATED&quot;, AuditTargetType.CLIENT,</span>
+                        clientId, null),
+                () -&gt; {
+<span class="fc bfc" id="L198" title="All 2 branches covered.">                    if (SYSTEM_CLIENTS.contains(clientId)) {</span>
+<span class="fc" id="L199">                        throw new IamRuleViolationException(&quot;El secreto de &quot; + clientId + &quot; lo usa un servicio de la &quot;</span>
+                                + &quot;plataforma desde su configuración; se rota con el procedimiento de despliegue, no desde aquí.&quot;);
+                    }
+<span class="pc bpc" id="L202" title="1 of 4 branches missed.">                    if (current.publicClient() || current.bearerOnly()) {</span>
+<span class="fc" id="L203">                        throw new ValidationException(&quot;El cliente &quot; + clientId + &quot; no usa secreto.&quot;);</span>
+                    }
+<span class="fc" id="L205">                    secret.set(clients.regenerateClientSecret(clientId));</span>
+<span class="fc" id="L206">                    return clientId;</span>
+                },
+<span class="fc" id="L208">                rotated -&gt; Map.of(&quot;rotated&quot;, true));</span>
+<span class="fc" id="L209">        return new IamClientViews.IssuedSecret(clientId, secret.get());</span>
+    }
+
+    // ---- helpers -------------------------------------------------------------------------------------------
+
+    private void validateUris(List&lt;String&gt; redirectUris, List&lt;String&gt; webOrigins, List&lt;String&gt; postLogoutUris) {
+<span class="fc" id="L215">        ClientUriPolicy.validateRedirectUris(redirectUris, requireHttps, &quot;redirectUris&quot;);</span>
+<span class="fc" id="L216">        ClientUriPolicy.validateRedirectUris(postLogoutUris, requireHttps, &quot;postLogoutRedirectUris&quot;);</span>
+<span class="fc" id="L217">        ClientUriPolicy.validateWebOrigins(webOrigins, requireHttps);</span>
+<span class="fc" id="L218">    }</span>
+
+    private IdentityClient client(String clientId) {
+<span class="pc bpc" id="L221" title="1 of 2 branches missed.">        String trimmed = clientId == null ? null : clientId.trim();</span>
+<span class="fc" id="L222">        return clients.findClient(trimmed).orElseThrow(() -&gt;</span>
+<span class="fc" id="L223">                new IdentityResourceNotFoundException(&quot;No existe el cliente &quot; + trimmed + &quot;.&quot;));</span>
+    }
+
+    static IamClientViews.Client view(IdentityClient client) {
+<span class="fc bfc" id="L227" title="All 2 branches covered.">        IamClientViews.ClientKind kind = client.bearerOnly() ? IamClientViews.ClientKind.BEARER_ONLY</span>
+<span class="fc bfc" id="L228" title="All 2 branches covered.">                : client.publicClient() ? IamClientViews.ClientKind.PUBLIC : IamClientViews.ClientKind.CONFIDENTIAL;</span>
+<span class="fc" id="L229">        return new IamClientViews.Client(client.clientId(), client.name(), client.description(), kind,</span>
+<span class="fc" id="L230">                client.enabled(), client.standardFlowEnabled(), client.serviceAccountsEnabled(), client.redirectUris(),</span>
+<span class="fc" id="L231">                client.webOrigins(), client.postLogoutRedirectUris(), SYSTEM_CLIENTS.contains(client.clientId()));</span>
+    }
+
+    /** Audit snapshot: configuration only, never credentials. */
+    private static Map&lt;String, Object&gt; snapshot(IdentityClient client) {
+<span class="fc" id="L236">        IamClientViews.Client view = view(client);</span>
+<span class="fc" id="L237">        Map&lt;String, Object&gt; snapshot = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L238">        snapshot.put(&quot;clientId&quot;, view.clientId());</span>
+<span class="fc" id="L239">        snapshot.put(&quot;name&quot;, view.name());</span>
+<span class="fc" id="L240">        snapshot.put(&quot;description&quot;, view.description());</span>
+<span class="fc" id="L241">        snapshot.put(&quot;type&quot;, view.type().name());</span>
+<span class="fc" id="L242">        snapshot.put(&quot;enabled&quot;, view.enabled());</span>
+<span class="fc" id="L243">        snapshot.put(&quot;serviceAccountsEnabled&quot;, view.serviceAccountsEnabled());</span>
+<span class="fc" id="L244">        snapshot.put(&quot;redirectUris&quot;, view.redirectUris());</span>
+<span class="fc" id="L245">        snapshot.put(&quot;webOrigins&quot;, view.webOrigins());</span>
+<span class="fc" id="L246">        snapshot.put(&quot;postLogoutRedirectUris&quot;, view.postLogoutRedirectUris());</span>
+<span class="fc" id="L247">        return snapshot;</span>
+    }
+
+    private static List&lt;String&gt; clean(List&lt;String&gt; values) {
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        return values == null ? List.of()</span>
+<span class="pc bpc" id="L252" title="1 of 2 branches missed.">                : values.stream().filter(Objects::nonNull).map(String::trim).filter(v -&gt; !v.isEmpty()).distinct().toList();</span>
+    }
+
+    private static List&lt;String&gt; cleanOrNull(List&lt;String&gt; values) {
+<span class="fc bfc" id="L256" title="All 2 branches covered.">        return values == null ? null : clean(values);</span>
+    }
+
+    private static String blankToNull(String value) {
+<span class="pc bpc" id="L260" title="1 of 4 branches missed.">        return value == null || value.isBlank() ? null : value.trim();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

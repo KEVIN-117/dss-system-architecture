@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminAuditRecorder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.service</a> &gt; <span class="el_source">AdminAuditRecorder.java</span></div><h1>AdminAuditRecorder.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import uatf.dss.authservice.application.port.out.AdminAuditLogRepository;
+import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
+import uatf.dss.authservice.domain.model.audit.AuditActor;
+import uatf.dss.authservice.domain.model.audit.AuditOutcome;
+import uatf.dss.authservice.domain.model.audit.AuditTargetType;
+
+import java.time.Clock;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+import static net.logstash.logback.argument.StructuredArguments.kv;
+
+/**
+ * Wraps every administrative write so it always leaves an audit row, even when it fails (IAM-005). Every entry is
+ * also written as a JSON line to {@code AUDIT_LOGGER}, as before.
+ *
+ * &lt;ul&gt;
+ *     &lt;li&gt;{@link #recordLocal}: for changes to auth-service's own database. On success the row is appended in the
+ *     caller's transaction (atomic with the change); on failure it is written in an independent transaction so it
+ *     survives the rollback.&lt;/li&gt;
+ *     &lt;li&gt;{@link #recordRemote}: for changes executed in Keycloak, which no local transaction can cover. A
+ *     {@code PENDING} row is committed &lt;em&gt;before&lt;/em&gt; the call (if that fails, the call is not made), then completed
+ *     as {@code SUCCESS} or {@code FAILURE}. A row left {@code PENDING} means the outcome is unknown.&lt;/li&gt;
+ *     &lt;li&gt;{@link #begin}: the same {@code PENDING}-then-complete protocol for operations that cannot be wrapped in a
+ *     single call, such as a streamed CSV export. The row is committed before the first byte is sent (if that fails,
+ *     nothing is sent) and the returned {@link PendingAudit} completes it once the stream ends.&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+public class AdminAuditRecorder {
+
+<span class="fc" id="L37">    private static final Logger AUDIT_LOGGER = LoggerFactory.getLogger(&quot;AUDIT_LOGGER&quot;);</span>
+<span class="fc" id="L38">    private static final Logger log = LoggerFactory.getLogger(AdminAuditRecorder.class);</span>
+
+    private final AdminAuditLogRepository repository;
+    private final Clock clock;
+
+<span class="fc" id="L43">    public AdminAuditRecorder(AdminAuditLogRepository repository, Clock clock) {</span>
+<span class="fc" id="L44">        this.repository = repository;</span>
+<span class="fc" id="L45">        this.clock = clock;</span>
+<span class="fc" id="L46">    }</span>
+
+    /** What is being done, to what, and by whom. {@code before} is read when the operation starts. */
+<span class="fc" id="L49">    public record Operation(</span>
+            AuditActor actor,
+            String action,
+            AuditTargetType targetType,
+            String targetId,
+            Supplier&lt;Map&lt;String, Object&gt;&gt; before) {
+    }
+
+    public &lt;T&gt; T recordLocal(Operation operation, Supplier&lt;T&gt; change, Function&lt;? super T, Map&lt;String, Object&gt;&gt; after) {
+<span class="fc" id="L58">        Map&lt;String, Object&gt; before = null;</span>
+        T result;
+        try {
+<span class="fc" id="L61">            before = readBefore(operation);</span>
+<span class="fc" id="L62">            result = change.get();</span>
+<span class="fc" id="L63">        } catch (RuntimeException failure) {</span>
+<span class="fc" id="L64">            AdminAuditEntry entry = newEntry(operation, before, null, AuditOutcome.FAILURE, describe(failure));</span>
+            try {
+<span class="fc" id="L66">                repository.appendIndependently(entry);</span>
+<span class="fc" id="L67">            } catch (RuntimeException auditFailure) {</span>
+<span class="fc" id="L68">                failure.addSuppressed(auditFailure);</span>
+<span class="fc" id="L69">                log.error(&quot;No se pudo registrar en auditoría el fallo de '{}'&quot;, operation.action(), auditFailure);</span>
+<span class="fc" id="L70">            }</span>
+<span class="fc" id="L71">            emit(entry);</span>
+<span class="fc" id="L72">            throw failure;</span>
+<span class="fc" id="L73">        }</span>
+<span class="fc" id="L74">        AdminAuditEntry entry = newEntry(operation, before, after.apply(result), AuditOutcome.SUCCESS, null);</span>
+<span class="fc" id="L75">        repository.append(entry);</span>
+<span class="fc" id="L76">        emit(entry);</span>
+<span class="fc" id="L77">        return result;</span>
+    }
+
+    public &lt;T&gt; T recordRemote(Operation operation, Supplier&lt;T&gt; change, Function&lt;? super T, Map&lt;String, Object&gt;&gt; after) {
+<span class="fc" id="L81">        Map&lt;String, Object&gt; before = readBefore(operation);</span>
+<span class="fc" id="L82">        AdminAuditEntry pending = newEntry(operation, before, null, AuditOutcome.PENDING, null);</span>
+<span class="fc" id="L83">        repository.appendIndependently(pending);</span>
+
+        T result;
+        try {
+<span class="fc" id="L87">            result = change.get();</span>
+<span class="fc" id="L88">        } catch (RuntimeException failure) {</span>
+<span class="fc" id="L89">            complete(pending.completed(AuditOutcome.FAILURE, null, describe(failure), clock.instant()), failure);</span>
+<span class="fc" id="L90">            throw failure;</span>
+<span class="fc" id="L91">        }</span>
+<span class="fc" id="L92">        complete(pending.completed(AuditOutcome.SUCCESS, after.apply(result), null, clock.instant()), null);</span>
+<span class="fc" id="L93">        return result;</span>
+    }
+
+    /**
+     * Commits a {@code PENDING} row and returns the handle that completes it. The write is not swallowed: if it
+     * fails the caller must not start the operation (fail closed).
+     */
+    public PendingAudit begin(Operation operation) {
+<span class="fc" id="L101">        Map&lt;String, Object&gt; before = readBefore(operation);</span>
+<span class="fc" id="L102">        AdminAuditEntry pending = newEntry(operation, before, null, AuditOutcome.PENDING, null);</span>
+<span class="fc" id="L103">        repository.appendIndependently(pending);</span>
+<span class="fc" id="L104">        return new PendingAudit(this, pending);</span>
+    }
+
+    /**
+     * A committed {@code PENDING} row awaiting its outcome. Completing it never throws: if the update fails the
+     * {@code PENDING} row stays as evidence and the error is logged, so the operation's own outcome is not hidden.
+     */
+    public static class PendingAudit {
+
+        private final AdminAuditRecorder recorder;
+        private final AdminAuditEntry pending;
+
+<span class="fc" id="L116">        PendingAudit(AdminAuditRecorder recorder, AdminAuditEntry pending) {</span>
+<span class="fc" id="L117">            this.recorder = recorder;</span>
+<span class="fc" id="L118">            this.pending = pending;</span>
+<span class="fc" id="L119">        }</span>
+
+        public void succeeded(Map&lt;String, Object&gt; after) {
+<span class="fc" id="L122">            recorder.complete(pending.completed(AuditOutcome.SUCCESS, after, null, recorder.clock.instant()), null);</span>
+<span class="fc" id="L123">        }</span>
+
+        public void failed(RuntimeException failure) {
+<span class="fc" id="L126">            recorder.complete(pending.completed(AuditOutcome.FAILURE, null, describe(failure), recorder.clock.instant()),</span>
+                    failure);
+<span class="fc" id="L128">        }</span>
+    }
+
+    private Map&lt;String, Object&gt; readBefore(Operation operation) {
+<span class="fc bfc" id="L132" title="All 2 branches covered.">        return operation.before() == null ? null : operation.before().get();</span>
+    }
+
+    private void complete(AdminAuditEntry entry, RuntimeException operationFailure) {
+        try {
+<span class="fc" id="L137">            repository.completeIndependently(entry);</span>
+<span class="fc" id="L138">        } catch (RuntimeException auditFailure) {</span>
+            // The remote change already happened (or failed); the PENDING row stays as evidence. Never hide the
+            // operation's own outcome behind an audit failure.
+<span class="fc bfc" id="L141" title="All 2 branches covered.">            if (operationFailure != null) {</span>
+<span class="fc" id="L142">                operationFailure.addSuppressed(auditFailure);</span>
+            }
+<span class="fc" id="L144">            log.error(&quot;No se pudo completar el registro de auditoría {} de '{}'; queda PENDING&quot;,</span>
+<span class="fc" id="L145">                    entry.id(), entry.action(), auditFailure);</span>
+<span class="fc" id="L146">        }</span>
+<span class="fc" id="L147">        emit(entry);</span>
+<span class="fc" id="L148">    }</span>
+
+    private AdminAuditEntry newEntry(Operation operation, Map&lt;String, Object&gt; before, Map&lt;String, Object&gt; after,
+                                     AuditOutcome outcome, String failureReason) {
+<span class="fc" id="L152">        var now = clock.instant();</span>
+<span class="fc" id="L153">        return new AdminAuditEntry(UUID.randomUUID(), now, operation.actor(), operation.action(),</span>
+<span class="fc" id="L154">                operation.targetType(), operation.targetId(), before, after, outcome, failureReason,</span>
+<span class="fc bfc" id="L155" title="All 2 branches covered.">                outcome == AuditOutcome.PENDING ? null : now);</span>
+    }
+
+    private static String describe(RuntimeException failure) {
+<span class="fc" id="L159">        String message = failure.getMessage();</span>
+<span class="pc bpc" id="L160" title="2 of 4 branches missed.">        return message == null || message.isBlank()</span>
+<span class="nc" id="L161">                ? failure.getClass().getSimpleName()</span>
+<span class="fc" id="L162">                : failure.getClass().getSimpleName() + &quot;: &quot; + message;</span>
+    }
+
+    private static void emit(AdminAuditEntry entry) {
+<span class="fc" id="L166">        AUDIT_LOGGER.info(&quot;Operación administrativa&quot;,</span>
+<span class="fc" id="L167">                kv(&quot;event_type&quot;, entry.action()),</span>
+<span class="fc" id="L168">                kv(&quot;audit_id&quot;, entry.id()),</span>
+<span class="fc" id="L169">                kv(&quot;outcome&quot;, entry.outcome()),</span>
+<span class="fc" id="L170">                kv(&quot;actor_keycloak_id&quot;, entry.actor().keycloakId()),</span>
+<span class="fc" id="L171">                kv(&quot;actor_username&quot;, entry.actor().username()),</span>
+<span class="fc" id="L172">                kv(&quot;ip_address&quot;, entry.actor().ipAddress()),</span>
+<span class="fc" id="L173">                kv(&quot;target_type&quot;, entry.targetType()),</span>
+<span class="fc" id="L174">                kv(&quot;target_id&quot;, entry.targetId()),</span>
+<span class="fc" id="L175">                kv(&quot;failure_reason&quot;, entry.failureReason()));</span>
+<span class="fc" id="L176">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

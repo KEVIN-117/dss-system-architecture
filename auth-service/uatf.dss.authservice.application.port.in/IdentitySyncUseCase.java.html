@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IdentitySyncUseCase.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.port.in</a> &gt; <span class="el_source">IdentitySyncUseCase.java</span></div><h1>IdentitySyncUseCase.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.port.in;
+
+import uatf.dss.authservice.domain.model.audit.AuditActor;
+
+import java.util.UUID;
+
+/**
+ * Keeps the local copy of users and roles aligned with Keycloak beyond what a single user event carries (IAM-010):
+ * deleted users, role changes that ripple to every holder, and a full resynchronization to recover from drift.
+ */
+public interface IdentitySyncUseCase {
+
+    /** The user was deleted in Keycloak: logical deletion of the local copy. Returns whether a local user existed. */
+    boolean removeLocalUser(UUID keycloakId);
+
+    /** Re-reads from Keycloak every local user whose effective realm roles may have changed. Returns how many. */
+    int resyncAfterRoleChange(RoleChangeNotice change);
+
+    /** Re-reads every Keycloak user and logically deletes local users that no longer exist there. Audited. */
+    ResyncReport resyncAll(AuditActor actor);
+
+    /** What changed on a role, as published by the webhook. */
+<span class="fc" id="L23">    record RoleChangeNotice(String name, boolean clientRole, String clientId, Change change, boolean affectsRealmRoles) {</span>
+<span class="fc" id="L24">        public enum Change { COMPOSITES_ADDED, COMPOSITES_REMOVED, UPDATED, DELETED }</span>
+    }
+
+    /**
+     * @param scanned users read from Keycloak
+     * @param synced  local copies created or refreshed
+     * @param skipped Keycloak users that break the local rules (for example without e-mail); logged, not removed
+     * @param removed local users logically deleted because Keycloak no longer has them
+     */
+<span class="fc" id="L33">    record ResyncReport(int scanned, int synced, int skipped, int removed) {}</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

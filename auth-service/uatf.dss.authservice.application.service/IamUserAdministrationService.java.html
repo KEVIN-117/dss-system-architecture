@@ -1,0 +1,404 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IamUserAdministrationService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.service</a> &gt; <span class="el_source">IamUserAdministrationService.java</span></div><h1>IamUserAdministrationService.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import uatf.dss.authservice.application.port.in.IamUserAdministrationUseCase;
+import uatf.dss.authservice.application.port.in.IamUserCommands;
+import uatf.dss.authservice.application.port.in.IamUserViews;
+import uatf.dss.authservice.application.port.in.KeycloakRoleSnapshot;
+import uatf.dss.authservice.application.port.in.SyncUserCommand;
+import uatf.dss.authservice.application.port.in.SyncUserUseCase;
+import uatf.dss.authservice.application.port.out.IdentityRealmAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
+import uatf.dss.authservice.application.port.out.IdentityUserAdminPort;
+import uatf.dss.authservice.application.port.out.UserRepository;
+import uatf.dss.authservice.domain.exception.DomainException;
+import uatf.dss.authservice.domain.exception.conflict.IamRuleViolationException;
+import uatf.dss.authservice.domain.exception.notfound.IdentityResourceNotFoundException;
+import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
+import uatf.dss.authservice.domain.exception.upstream.IdentityProviderException;
+import uatf.dss.authservice.domain.exception.validation.IdentityRequestRejectedException;
+import uatf.dss.authservice.domain.exception.validation.ValidationException;
+import uatf.dss.authservice.domain.model.KeycloakBuiltInRoles;
+import uatf.dss.authservice.domain.model.User;
+import uatf.dss.authservice.domain.model.audit.AuditActor;
+import uatf.dss.authservice.domain.model.audit.AuditTargetType;
+import uatf.dss.authservice.domain.model.identity.IdentityRequiredAction;
+import uatf.dss.authservice.domain.model.identity.IdentityRole;
+import uatf.dss.authservice.domain.model.identity.IdentityUser;
+import uatf.dss.authservice.domain.model.identity.IdentityUserChanges;
+import uatf.dss.authservice.domain.model.identity.NewIdentityUser;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
+
+/**
+ * Implements {@link IamUserAdministrationUseCase} on the identity ports (Keycloak) with:
+ * &lt;ul&gt;
+ *     &lt;li&gt;audit of every write through {@link AdminAuditRecorder#recordRemote}, including rule rejections;&lt;/li&gt;
+ *     &lt;li&gt;institutional rules: nobody disables their own account, and the last enabled SUPERADMIN keeps the role
+ *     and stays enabled;&lt;/li&gt;
+ *     &lt;li&gt;an immediate refresh of the local user copy after each change (the later Keycloak event is idempotent).&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+public class IamUserAdministrationService implements IamUserAdministrationUseCase {
+
+    public static final String SUPERADMIN = &quot;SUPERADMIN&quot;;
+<span class="fc" id="L58">    static final Set&lt;IdentityRequiredAction&gt; INVITATION_ACTIONS =</span>
+<span class="fc" id="L59">            Set.of(IdentityRequiredAction.UPDATE_PASSWORD, IdentityRequiredAction.VERIFY_EMAIL);</span>
+    private static final int MAX_ROLE_HOLDERS = 1000;
+<span class="fc" id="L61">    private static final Logger log = LoggerFactory.getLogger(IamUserAdministrationService.class);</span>
+
+    private final IdentityUserAdminPort users;
+    private final IdentityRoleAdminPort roles;
+    private final IdentityRoleMappingPort mappings;
+    private final IdentityRealmAdminPort realm;
+    private final TemporaryPasswordGenerator passwordGenerator;
+    private final UserRepository localUsers;
+    private final SyncUserUseCase syncUser;
+    private final AdminAuditRecorder audit;
+    private final AcademicScopeResolver scopeResolver;
+    private final String permissionsClientId;
+    private final Duration invitationLifespan;
+
+    public IamUserAdministrationService(IdentityUserAdminPort users, IdentityRoleAdminPort roles,
+                                        IdentityRoleMappingPort mappings, IdentityRealmAdminPort realm,
+                                        TemporaryPasswordGenerator passwordGenerator, UserRepository localUsers,
+                                        SyncUserUseCase syncUser, AdminAuditRecorder audit,
+<span class="fc" id="L79">                                        AcademicScopeResolver scopeResolver, String permissionsClientId, Duration invitationLifespan) {</span>
+<span class="fc" id="L80">        this.users = users;</span>
+<span class="fc" id="L81">        this.roles = roles;</span>
+<span class="fc" id="L82">        this.mappings = mappings;</span>
+<span class="fc" id="L83">        this.realm = realm;</span>
+<span class="fc" id="L84">        this.passwordGenerator = passwordGenerator;</span>
+<span class="fc" id="L85">        this.localUsers = localUsers;</span>
+<span class="fc" id="L86">        this.syncUser = syncUser;</span>
+<span class="fc" id="L87">        this.audit = audit;</span>
+<span class="fc" id="L88">        this.scopeResolver = scopeResolver;</span>
+<span class="fc" id="L89">        this.permissionsClientId = permissionsClientId;</span>
+<span class="fc" id="L90">        this.invitationLifespan = invitationLifespan;</span>
+<span class="fc" id="L91">    }</span>
+
+    // ---- users ---------------------------------------------------------------------------------------------
+
+    @Override
+    public IamUserViews.IamUser createUser(IamUserCommands.CreateUser command) {
+<span class="fc" id="L97">        String username = command.username().trim();</span>
+<span class="fc" id="L98">        String keycloakId = audit.recordRemote(</span>
+<span class="fc" id="L99">                new AdminAuditRecorder.Operation(command.actor(), &quot;USER_CREATED&quot;, AuditTargetType.USER, username, null),</span>
+<span class="fc" id="L100">                () -&gt; users.createUser(new NewIdentityUser(username, command.email().trim(), command.firstName(),</span>
+<span class="fc" id="L101">                        command.lastName(), command.enabled(), false)),</span>
+                id -&gt; {
+<span class="fc" id="L103">                    Map&lt;String, Object&gt; after = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L104">                    after.put(&quot;username&quot;, username);</span>
+<span class="fc" id="L105">                    after.put(&quot;email&quot;, command.email().trim());</span>
+<span class="fc" id="L106">                    after.put(&quot;firstName&quot;, command.firstName());</span>
+<span class="fc" id="L107">                    after.put(&quot;lastName&quot;, command.lastName());</span>
+<span class="fc" id="L108">                    after.put(&quot;enabled&quot;, command.enabled());</span>
+<span class="fc" id="L109">                    return after;</span>
+                });
+
+<span class="fc" id="L112">        IdentityUser created = identityUser(keycloakId);</span>
+<span class="fc" id="L113">        User local = refreshLocal(created, List.of());</span>
+
+<span class="fc" id="L115">        Boolean invitationSent = null;</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        if (command.sendInvitation()) {</span>
+<span class="fc" id="L117">            invitationSent = sendInvitationQuietly(command.actor(), local.id(), keycloakId);</span>
+        }
+<span class="fc" id="L119">        return view(local.id(), created, keycloakId, invitationSent);</span>
+    }
+
+    @Override
+    public IamUserViews.IamUser updateUser(IamUserCommands.UpdateUser command) {
+<span class="fc" id="L124">        String keycloakId = keycloakIdOf(command.userId());</span>
+<span class="fc" id="L125">        IdentityUser current = identityUser(keycloakId);</span>
+<span class="fc" id="L126">        IdentityUser updated = audit.recordRemote(</span>
+<span class="fc" id="L127">                new AdminAuditRecorder.Operation(command.actor(), &quot;USER_UPDATED&quot;, AuditTargetType.USER,</span>
+<span class="fc" id="L128">                        command.userId().toString(), () -&gt; snapshot(current)),</span>
+                () -&gt; {
+<span class="pc bpc" id="L130" title="1 of 4 branches missed.">                    if (Boolean.FALSE.equals(command.enabled()) &amp;&amp; current.enabled()) {</span>
+<span class="fc" id="L131">                        ensureNotSelf(command.actor(), keycloakId);</span>
+<span class="fc" id="L132">                        ensureNotLastEnabledSuperadmin(keycloakId);</span>
+                    }
+<span class="fc" id="L134">                    users.updateUser(keycloakId, new IdentityUserChanges(trimToNull(command.email()),</span>
+<span class="fc" id="L135">                            command.firstName(), command.lastName(), command.enabled(), null));</span>
+<span class="fc" id="L136">                    return identityUser(keycloakId);</span>
+                },
+                IamUserAdministrationService::snapshot);
+<span class="fc" id="L139">        refreshLocal(updated, null);</span>
+<span class="fc" id="L140">        return view(command.userId(), updated, keycloakId, null);</span>
+    }
+
+    @Override
+    public void sendActionsEmail(IamUserCommands.SendActionsEmail command) {
+<span class="fc bfc" id="L145" title="All 2 branches covered.">        if (command.actions().isEmpty()) {</span>
+<span class="fc" id="L146">            throw new ValidationException(&quot;Indica al menos una acción requerida.&quot;);</span>
+        }
+<span class="fc" id="L148">        String keycloakId = keycloakIdOf(command.userId());</span>
+<span class="fc" id="L149">        sendActions(command.actor(), command.userId(), keycloakId, command.actions(),</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">                command.lifespan() == null ? invitationLifespan : command.lifespan());</span>
+<span class="fc" id="L151">    }</span>
+
+    @Override
+    public IamUserViews.TemporaryPassword generateTemporaryPassword(IamUserCommands.GenerateTemporaryPassword command) {
+<span class="fc" id="L155">        String keycloakId = keycloakIdOf(command.userId());</span>
+<span class="fc" id="L156">        IdentityUser target = identityUser(keycloakId);</span>
+<span class="fc" id="L157">        AtomicReference&lt;String&gt; password = new AtomicReference&lt;&gt;();</span>
+        // The password never enters the audit snapshots, exception messages or logs.
+<span class="fc" id="L159">        audit.recordRemote(</span>
+<span class="fc" id="L160">                new AdminAuditRecorder.Operation(command.actor(), &quot;USER_TEMPORARY_PASSWORD_SET&quot;, AuditTargetType.USER,</span>
+<span class="fc" id="L161">                        command.userId().toString(), null),</span>
+                () -&gt; {
+<span class="fc" id="L163">                    ensureNotSelfPassword(command.actor(), keycloakId);</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">                    if (!target.enabled()) {</span>
+<span class="fc" id="L165">                        throw new IamRuleViolationException(&quot;El usuario está desactivado; actívalo antes de generar &quot;</span>
+                                + &quot;una contraseña temporal.&quot;);
+                    }
+<span class="fc" id="L168">                    boolean superadmin = mappings.listUserRealmRoles(keycloakId, true).stream()</span>
+<span class="fc" id="L169">                            .anyMatch(role -&gt; SUPERADMIN.equals(role.name()));</span>
+<span class="fc bfc" id="L170" title="All 2 branches covered.">                    if (superadmin) {</span>
+<span class="fc" id="L171">                        throw new IamRuleViolationException(&quot;No se puede generar una contraseña temporal para un &quot;</span>
+                                + &quot;SUPERADMIN; recupéralo desde la consola de Keycloak.&quot;);
+                    }
+<span class="fc" id="L174">                    String generated = passwordGenerator.generate(realm.passwordPolicy().orElse(null));</span>
+                    try {
+<span class="fc" id="L176">                        users.resetPassword(keycloakId, generated);</span>
+<span class="fc" id="L177">                    } catch (IdentityRequestRejectedException rejected) {</span>
+<span class="fc" id="L178">                        throw new IdentityProviderException(</span>
+                                &quot;La política de contraseñas del realm rechazó la contraseña generada.&quot;);
+<span class="fc" id="L180">                    }</span>
+<span class="fc" id="L181">                    password.set(generated);</span>
+<span class="fc" id="L182">                    return closeSessionsQuietly(command.userId(), keycloakId);</span>
+                },
+<span class="fc" id="L184">                sessionsClosed -&gt; Map.of(&quot;temporary&quot;, true, &quot;sessionsClosed&quot;, sessionsClosed));</span>
+<span class="fc" id="L185">        return new IamUserViews.TemporaryPassword(password.get(), true);</span>
+    }
+
+    // ---- realm roles ---------------------------------------------------------------------------------------
+
+    @Override
+    public IamUserViews.IamAssignments getRoles(UUID userId) {
+<span class="fc" id="L192">        return realmRoleAssignments(keycloakIdOf(userId));</span>
+    }
+
+    @Override
+    public IamUserViews.IamAssignments replaceRoles(IamUserCommands.ReplaceRoles command) {
+<span class="fc" id="L197">        String keycloakId = keycloakIdOf(command.userId());</span>
+<span class="fc" id="L198">        Set&lt;String&gt; requested = normalize(command.roles());</span>
+<span class="fc" id="L199">        requested.stream().filter(KeycloakBuiltInRoles::isBuiltIn).findAny().ifPresent(role -&gt; {</span>
+<span class="fc" id="L200">            throw new ValidationException(&quot;El rol &quot; + role + &quot; lo administra Keycloak y no se puede asignar.&quot;);</span>
+        });
+<span class="fc" id="L202">        Set&lt;String&gt; current = directRealmRoleNames(keycloakId);</span>
+
+<span class="fc" id="L204">        audit.recordRemote(</span>
+<span class="fc" id="L205">                new AdminAuditRecorder.Operation(command.actor(), &quot;USER_ROLES_REPLACED&quot;, AuditTargetType.USER,</span>
+<span class="fc" id="L206">                        command.userId().toString(), () -&gt; Map.of(&quot;realmRoles&quot;, List.copyOf(current))),</span>
+                () -&gt; {
+<span class="fc" id="L208">                    Set&lt;String&gt; toAdd = difference(requested, current);</span>
+<span class="fc" id="L209">                    Set&lt;String&gt; toRemove = difference(current, requested);</span>
+<span class="fc bfc" id="L210" title="All 2 branches covered.">                    if (toRemove.contains(SUPERADMIN)) {</span>
+<span class="fc" id="L211">                        ensureNotLastEnabledSuperadmin(keycloakId);</span>
+                    }
+<span class="fc" id="L213">                    mappings.addUserRealmRoles(keycloakId, toAdd);</span>
+<span class="fc" id="L214">                    mappings.removeUserRealmRoles(keycloakId, toRemove);</span>
+<span class="fc" id="L215">                    return directRealmRoleNames(keycloakId);</span>
+                },
+<span class="fc" id="L217">                result -&gt; Map.of(&quot;realmRoles&quot;, List.copyOf(result)));</span>
+
+<span class="fc" id="L219">        refreshLocal(identityUser(keycloakId), localRoleSnapshot(keycloakId));</span>
+<span class="fc" id="L220">        return realmRoleAssignments(keycloakId);</span>
+    }
+
+    // ---- permissions ---------------------------------------------------------------------------------------
+
+    @Override
+    public IamUserViews.IamAssignments getPermissions(UUID userId) {
+<span class="fc" id="L227">        return permissionAssignments(keycloakIdOf(userId));</span>
+    }
+
+    @Override
+    public IamUserViews.IamAssignments replacePermissions(IamUserCommands.ReplacePermissions command) {
+<span class="fc" id="L232">        String keycloakId = keycloakIdOf(command.userId());</span>
+<span class="fc" id="L233">        Set&lt;String&gt; requested = normalize(command.permissions());</span>
+<span class="fc" id="L234">        Set&lt;String&gt; current = directPermissionNames(keycloakId);</span>
+
+<span class="fc" id="L236">        audit.recordRemote(</span>
+<span class="fc" id="L237">                new AdminAuditRecorder.Operation(command.actor(), &quot;USER_PERMISSIONS_REPLACED&quot;, AuditTargetType.USER,</span>
+<span class="fc" id="L238">                        command.userId().toString(), () -&gt; Map.of(&quot;permissions&quot;, List.copyOf(current))),</span>
+                () -&gt; {
+<span class="fc" id="L240">                    mappings.addUserClientRoles(keycloakId, permissionsClientId, difference(requested, current));</span>
+<span class="fc" id="L241">                    mappings.removeUserClientRoles(keycloakId, permissionsClientId, difference(current, requested));</span>
+<span class="fc" id="L242">                    return directPermissionNames(keycloakId);</span>
+                },
+<span class="fc" id="L244">                result -&gt; Map.of(&quot;permissions&quot;, List.copyOf(result)));</span>
+
+<span class="fc" id="L246">        return permissionAssignments(keycloakId);</span>
+    }
+
+    // ---- rules ---------------------------------------------------------------------------------------------
+
+    private static void ensureNotSelf(AuditActor actor, String keycloakId) {
+<span class="pc bpc" id="L252" title="1 of 4 branches missed.">        if (actor != null &amp;&amp; keycloakId.equals(actor.keycloakId())) {</span>
+<span class="fc" id="L253">            throw new IamRuleViolationException(&quot;No puedes desactivar tu propia cuenta.&quot;);</span>
+        }
+<span class="fc" id="L255">    }</span>
+
+    private static void ensureNotSelfPassword(AuditActor actor, String keycloakId) {
+<span class="pc bpc" id="L258" title="1 of 4 branches missed.">        if (actor != null &amp;&amp; keycloakId.equals(actor.keycloakId())) {</span>
+<span class="fc" id="L259">            throw new IamRuleViolationException(&quot;No puedes generarte una contraseña temporal a ti mismo.&quot;);</span>
+        }
+<span class="fc" id="L261">    }</span>
+
+    /** Fails if {@code keycloakId} holds SUPERADMIN and no other enabled user does. */
+    private void ensureNotLastEnabledSuperadmin(String keycloakId) {
+<span class="fc" id="L265">        List&lt;IdentityUser&gt; holders = roles.listUsersWithRealmRole(SUPERADMIN, 0, MAX_ROLE_HOLDERS);</span>
+<span class="fc" id="L266">        boolean targetHolds = holders.stream().anyMatch(user -&gt; keycloakId.equals(user.id()));</span>
+<span class="fc" id="L267">        boolean othersEnabled = holders.stream()</span>
+<span class="fc bfc" id="L268" title="All 4 branches covered.">                .anyMatch(user -&gt; !keycloakId.equals(user.id()) &amp;&amp; user.enabled());</span>
+<span class="fc bfc" id="L269" title="All 4 branches covered.">        if (targetHolds &amp;&amp; !othersEnabled) {</span>
+<span class="fc" id="L270">            throw new IamRuleViolationException(</span>
+                    &quot;Es el último SUPERADMIN habilitado: asigna el rol a otra cuenta antes de quitárselo o desactivarlo.&quot;);
+        }
+<span class="fc" id="L273">    }</span>
+
+    // ---- helpers -------------------------------------------------------------------------------------------
+
+    private boolean sendInvitationQuietly(AuditActor actor, UUID localId, String keycloakId) {
+        try {
+<span class="fc" id="L279">            sendActions(actor, localId, keycloakId, INVITATION_ACTIONS, invitationLifespan);</span>
+<span class="fc" id="L280">            return true;</span>
+<span class="fc" id="L281">        } catch (DomainException failure) {</span>
+            // The user exists; the failed e-mail is audited and can be resent from the portal.
+<span class="fc" id="L283">            log.warn(&quot;Usuario {} creado, pero no se pudo enviar la invitación: {}&quot;, localId, failure.getMessage());</span>
+<span class="fc" id="L284">            return false;</span>
+        }
+    }
+
+    /** The password is already valid; a failed logout is reported in the audit row, not to the caller. */
+    private boolean closeSessionsQuietly(UUID localId, String keycloakId) {
+        try {
+<span class="fc" id="L291">            users.logout(keycloakId);</span>
+<span class="fc" id="L292">            return true;</span>
+<span class="fc" id="L293">        } catch (RuntimeException failure) {</span>
+<span class="fc" id="L294">            log.warn(&quot;Contraseña temporal establecida para {}, pero no se pudieron cerrar sus sesiones: {}&quot;,</span>
+<span class="fc" id="L295">                    localId, failure.getClass().getSimpleName());</span>
+<span class="fc" id="L296">            return false;</span>
+        }
+    }
+
+    private void sendActions(AuditActor actor, UUID localId, String keycloakId, Set&lt;IdentityRequiredAction&gt; actions,
+                             Duration lifespan) {
+<span class="fc" id="L302">        List&lt;String&gt; names = actions.stream().map(Enum::name).sorted().toList();</span>
+<span class="fc" id="L303">        audit.recordRemote(</span>
+                new AdminAuditRecorder.Operation(actor, &quot;USER_ACTIONS_EMAIL_SENT&quot;, AuditTargetType.USER,
+<span class="fc" id="L305">                        localId.toString(), null),</span>
+                () -&gt; {
+<span class="fc" id="L307">                    users.sendRequiredActionsEmail(keycloakId, actions, lifespan);</span>
+<span class="fc" id="L308">                    return names;</span>
+                },
+<span class="fc" id="L310">                sent -&gt; Map.of(&quot;actions&quot;, sent, &quot;lifespanSeconds&quot;, lifespan.toSeconds()));</span>
+<span class="fc" id="L311">    }</span>
+
+    private String keycloakIdOf(UUID localId) {
+<span class="fc" id="L314">        return localUsers.findById(localId).map(user -&gt; user.keycloakId().toString())</span>
+<span class="fc" id="L315">                .orElseThrow(UserNotFoundException::new);</span>
+    }
+
+    private IdentityUser identityUser(String keycloakId) {
+<span class="fc" id="L319">        return users.findUserById(keycloakId).orElseThrow(() -&gt;</span>
+<span class="nc" id="L320">                new IdentityResourceNotFoundException(&quot;El usuario no existe en Keycloak.&quot;));</span>
+    }
+
+    private User refreshLocal(IdentityUser user, List&lt;KeycloakRoleSnapshot&gt; roleSnapshot) {
+<span class="fc" id="L324">        return syncUser.sync(new SyncUserCommand(UUID.fromString(user.id()), user.username(), user.email(),</span>
+<span class="fc" id="L325">                user.firstName(), user.lastName(), user.enabled(), roleSnapshot));</span>
+    }
+
+    /** Effective realm roles, like the token and the webhook's schema-2 snapshot (IAM-010). */
+    private List&lt;KeycloakRoleSnapshot&gt; localRoleSnapshot(String keycloakId) {
+<span class="fc" id="L330">        return mappings.listUserRealmRoles(keycloakId, true).stream()</span>
+<span class="fc" id="L331">                .map(role -&gt; new KeycloakRoleSnapshot(role.name(), false))</span>
+<span class="fc" id="L332">                .toList();</span>
+    }
+
+    private IamUserViews.IamAssignments realmRoleAssignments(String keycloakId) {
+<span class="fc" id="L336">        return new IamUserViews.IamAssignments(</span>
+<span class="fc" id="L337">                visible(mappings.listUserRealmRoles(keycloakId, false)),</span>
+<span class="fc" id="L338">                visible(mappings.listUserRealmRoles(keycloakId, true)));</span>
+    }
+
+    private IamUserViews.IamAssignments permissionAssignments(String keycloakId) {
+<span class="fc" id="L342">        return new IamUserViews.IamAssignments(</span>
+<span class="fc" id="L343">                views(mappings.listUserClientRoles(keycloakId, permissionsClientId, false)),</span>
+<span class="fc" id="L344">                views(mappings.listUserClientRoles(keycloakId, permissionsClientId, true)));</span>
+    }
+
+    private Set&lt;String&gt; directRealmRoleNames(String keycloakId) {
+<span class="fc" id="L348">        return mappings.listUserRealmRoles(keycloakId, false).stream()</span>
+<span class="fc" id="L349">                .map(IdentityRole::name)</span>
+<span class="fc bfc" id="L350" title="All 2 branches covered.">                .filter(name -&gt; !KeycloakBuiltInRoles.isBuiltIn(name))</span>
+<span class="fc" id="L351">                .collect(Collectors.toCollection(TreeSet::new));</span>
+    }
+
+    private Set&lt;String&gt; directPermissionNames(String keycloakId) {
+<span class="fc" id="L355">        return mappings.listUserClientRoles(keycloakId, permissionsClientId, false).stream()</span>
+<span class="fc" id="L356">                .map(IdentityRole::name)</span>
+<span class="fc" id="L357">                .collect(Collectors.toCollection(TreeSet::new));</span>
+    }
+
+    private static List&lt;IamUserViews.IamRole&gt; visible(List&lt;IdentityRole&gt; roles) {
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        return views(roles.stream().filter(role -&gt; !KeycloakBuiltInRoles.isBuiltIn(role.name())).toList());</span>
+    }
+
+    private static List&lt;IamUserViews.IamRole&gt; views(List&lt;IdentityRole&gt; roles) {
+<span class="fc" id="L365">        return roles.stream()</span>
+<span class="fc" id="L366">                .map(role -&gt; new IamUserViews.IamRole(role.name(), role.description()))</span>
+<span class="fc" id="L367">                .sorted(Comparator.comparing(IamUserViews.IamRole::name))</span>
+<span class="fc" id="L368">                .toList();</span>
+    }
+
+    private static Set&lt;String&gt; normalize(Set&lt;String&gt; names) {
+<span class="fc bfc" id="L372" title="All 2 branches covered.">        return names.stream().filter(Objects::nonNull).map(String::trim).filter(name -&gt; !name.isEmpty())</span>
+<span class="fc" id="L373">                .collect(Collectors.toCollection(TreeSet::new));</span>
+    }
+
+    private static Set&lt;String&gt; difference(Set&lt;String&gt; left, Set&lt;String&gt; right) {
+<span class="fc" id="L377">        Set&lt;String&gt; result = new TreeSet&lt;&gt;(left);</span>
+<span class="fc" id="L378">        result.removeAll(right);</span>
+<span class="fc" id="L379">        return result;</span>
+    }
+
+    private static Map&lt;String, Object&gt; snapshot(IdentityUser user) {
+<span class="fc" id="L383">        Map&lt;String, Object&gt; snapshot = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L384">        snapshot.put(&quot;username&quot;, user.username());</span>
+<span class="fc" id="L385">        snapshot.put(&quot;email&quot;, user.email());</span>
+<span class="fc" id="L386">        snapshot.put(&quot;firstName&quot;, user.firstName());</span>
+<span class="fc" id="L387">        snapshot.put(&quot;lastName&quot;, user.lastName());</span>
+<span class="fc" id="L388">        snapshot.put(&quot;enabled&quot;, user.enabled());</span>
+<span class="fc" id="L389">        snapshot.put(&quot;emailVerified&quot;, user.emailVerified());</span>
+<span class="fc" id="L390">        return snapshot;</span>
+    }
+
+    private IamUserViews.IamUser view(UUID localId, IdentityUser user, String keycloakId, Boolean invitationSent) {
+<span class="fc" id="L394">        return new IamUserViews.IamUser(localId, user.username(), user.email(), user.firstName(), user.lastName(),</span>
+<span class="fc" id="L395">                user.enabled(), user.emailVerified(),</span>
+<span class="fc bfc" id="L396" title="All 2 branches covered.">                user.createdTimestamp() == null ? null : Instant.ofEpochMilli(user.createdTimestamp()), invitationSent,</span>
+<span class="fc" id="L397">                scopeResolver.resolve(keycloakId));</span>
+    }
+
+    private static String trimToNull(String value) {
+<span class="pc bpc" id="L401" title="1 of 4 branches missed.">        return value == null || value.isBlank() ? null : value.trim();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

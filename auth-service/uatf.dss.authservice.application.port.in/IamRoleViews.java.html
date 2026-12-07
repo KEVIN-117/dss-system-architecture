@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IamRoleViews.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.port.in</a> &gt; <span class="el_source">IamRoleViews.java</span></div><h1>IamRoleViews.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.port.in;
+
+import java.util.List;
+import java.util.Map;
+
+/** Responses of {@link IamRoleAdministrationUseCase}. */
+public final class IamRoleViews {
+
+    private IamRoleViews() {
+    }
+
+    /**
+     * @param portal application the role opens ({@code admin}, {@code rector}, {@code decano} or {@code director}),
+     *               taken from the {@code portal:*} permission it groups; {@code null} if it has none yet
+     * @param system role the platform depends on: it can be edited but not deleted
+     */
+<span class="fc" id="L17">    public record Role(String name, String description, String portal, boolean system) {</span>
+    }
+
+    /**
+     * @param resource everything before the last {@code :} (e.g. {@code dw:closure})
+     * @param action   the part after the last {@code :} (e.g. {@code manage})
+     * @param system   permission the platform depends on: it can be edited but not deleted
+     */
+<span class="fc" id="L25">    public record Permission(String name, String description, String resource, String action, boolean system) {</span>
+    }
+
+    /** Role × permission grid: {@code grants} maps each role to the permissions it groups. */
+<span class="fc" id="L29">    public record Matrix(List&lt;Role&gt; roles, List&lt;Permission&gt; permissions, Map&lt;String, List&lt;String&gt;&gt; grants) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

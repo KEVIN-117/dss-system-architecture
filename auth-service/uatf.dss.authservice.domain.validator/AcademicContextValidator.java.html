@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AcademicContextValidator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.domain.validator</a> &gt; <span class="el_source">AcademicContextValidator.java</span></div><h1>AcademicContextValidator.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.domain.validator;
+
+import uatf.dss.authservice.domain.exception.validation.InvalidAcademicContextException;
+import uatf.dss.authservice.domain.exception.validation.InvalidDeanAcademicContextException;
+import uatf.dss.authservice.domain.exception.validation.InvalidDirectorAcademicContextException;
+import uatf.dss.authservice.domain.exception.validation.InvalidRectorAcademicContextException;
+import uatf.dss.authservice.domain.model.AcademicScope;
+import uatf.dss.authservice.domain.model.UserAcademicContext;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Academic-scope rules (RNF4.1, decision D2 of the IAM epic), driven by the user's effective permissions
+ * ({@link AcademicScope}), not by role names.
+ *
+ * &lt;ul&gt;
+ *   &lt;li&gt;GLOBAL ({@code analytics:global}) and NONE (no faculty/career permission): no contexts.&lt;/li&gt;
+ *   &lt;li&gt;FACULTY ({@code analytics:faculty}) has one or more faculties (faculty only, no career).&lt;/li&gt;
+ *   &lt;li&gt;CAREER ({@code analytics:career}) has one or more careers (faculty and career).&lt;/li&gt;
+ * &lt;/ul&gt;
+ *
+ * A user may hold several contexts (for example an acting dean of two faculties), up to {@link #MAX_CONTEXTS},
+ * and never the same one twice.
+ */
+public class AcademicContextValidator {
+
+    /** Upper bound per user; a real assignment is a handful, this only stops abusive payloads. */
+    public static final int MAX_CONTEXTS = 20;
+
+    private AcademicContextValidator() {
+    }
+
+    /** Validates the full set of contexts that will replace the user's current ones. */
+    public static void validateAll(List&lt;UserAcademicContext&gt; contexts, AcademicScope scope) {
+<span class="fc" id="L38">        Objects.requireNonNull(contexts, &quot;contexts&quot;);</span>
+<span class="fc" id="L39">        Objects.requireNonNull(scope, &quot;scope&quot;);</span>
+<span class="pc bpc" id="L40" title="1 of 4 branches missed.">        switch (scope) {</span>
+            case GLOBAL -&gt; {
+<span class="fc bfc" id="L42" title="All 2 branches covered.">                if (!contexts.isEmpty()) {</span>
+<span class="fc" id="L43">                    throw new InvalidAcademicContextException(</span>
+                            &quot;The user has global scope (analytics:global) and takes no academic context.&quot;);
+                }
+            }
+            case NONE -&gt; {
+<span class="fc bfc" id="L48" title="All 2 branches covered.">                if (!contexts.isEmpty()) {</span>
+<span class="fc" id="L49">                    throw new InvalidAcademicContextException(</span>
+                            &quot;The user has no faculty/career analytics permission (analytics:faculty or &quot;
+                                    + &quot;analytics:career), so it takes no academic context.&quot;);
+                }
+            }
+            case FACULTY, CAREER -&gt; {
+<span class="fc bfc" id="L55" title="All 2 branches covered.">                if (contexts.isEmpty()) {</span>
+<span class="fc" id="L56">                    throw new InvalidAcademicContextException(</span>
+                            &quot;Scope &quot; + scope + &quot; requires at least one academic context.&quot;);
+                }
+<span class="fc bfc" id="L59" title="All 2 branches covered.">                if (contexts.size() &gt; MAX_CONTEXTS) {</span>
+<span class="fc" id="L60">                    throw new InvalidAcademicContextException(</span>
+                            &quot;A user can hold at most &quot; + MAX_CONTEXTS + &quot; academic contexts.&quot;);
+                }
+            }
+        }
+<span class="fc" id="L65">        Set&lt;String&gt; seen = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        for (UserAcademicContext context : contexts) {</span>
+<span class="fc" id="L67">            validate(context, scope);</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">            if (!seen.add(context.facultyId() + &quot;/&quot; + context.careerId())) {</span>
+<span class="fc" id="L69">                throw new InvalidAcademicContextException(</span>
+<span class="fc" id="L70">                        &quot;Duplicate academic context: faculty &quot; + context.facultyId()</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">                                + (context.careerId() == null ? &quot;&quot; : &quot;, career &quot; + context.careerId()) + &quot;.&quot;);</span>
+            }
+<span class="fc" id="L73">        }</span>
+<span class="fc" id="L74">    }</span>
+
+    /** Validates the shape of a single context for the given scope. */
+    public static void validate(UserAcademicContext context, AcademicScope scope){
+<span class="pc bpc" id="L78" title="2 of 4 branches missed.">        if (context == null || scope == null)</span>
+<span class="nc" id="L79">            return;</span>
+<span class="pc bpc" id="L80" title="1 of 4 branches missed.">        switch (scope){</span>
+            case GLOBAL, NONE -&gt; {
+<span class="pc bpc" id="L82" title="1 of 4 branches missed.">                if (context.facultyId() != null || context.careerId() != null){</span>
+<span class="fc" id="L83">                    throw new InvalidRectorAcademicContextException();</span>
+                }
+            }
+            case FACULTY -&gt; {
+<span class="fc bfc" id="L87" title="All 4 branches covered.">                if (context.facultyId() == null || context.careerId() != null){</span>
+<span class="fc" id="L88">                    throw new InvalidDeanAcademicContextException();</span>
+                }
+            }
+            case CAREER -&gt; {
+<span class="fc bfc" id="L92" title="All 4 branches covered.">                if (context.facultyId() == null || context.careerId() == null){</span>
+<span class="fc" id="L93">                    throw new InvalidDirectorAcademicContextException();</span>
+                }
+            }
+        }
+<span class="fc" id="L97">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

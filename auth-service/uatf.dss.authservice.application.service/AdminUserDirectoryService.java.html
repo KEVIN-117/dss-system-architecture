@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminUserDirectoryService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.service</a> &gt; <span class="el_source">AdminUserDirectoryService.java</span></div><h1>AdminUserDirectoryService.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.service;
+
+import uatf.dss.authservice.application.port.in.AdminUserDirectoryEntry;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
+import uatf.dss.authservice.application.port.in.ScrollAdminUsersUseCase;
+import uatf.dss.authservice.application.port.in.GetAdminUserByIdUseCase;
+import uatf.dss.authservice.application.port.in.ListAdminUsersQuery;
+import uatf.dss.authservice.application.port.in.ListAdminUsersUseCase;
+import uatf.dss.authservice.application.port.out.AcademicContextRepository;
+import uatf.dss.authservice.application.port.out.UserRepository;
+import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
+import uatf.dss.authservice.domain.model.User;
+import uatf.dss.authservice.domain.model.UserAcademicContext;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public class AdminUserDirectoryService implements ListAdminUsersUseCase, ScrollAdminUsersUseCase, GetAdminUserByIdUseCase {
+
+    private final UserRepository userRepository;
+    private final AcademicContextRepository contextRepository;
+    private final AcademicScopeResolver scopeResolver;
+
+    public AdminUserDirectoryService(UserRepository userRepository, AcademicContextRepository contextRepository,
+<span class="fc" id="L28">                                     AcademicScopeResolver scopeResolver) {</span>
+<span class="fc" id="L29">        this.userRepository = userRepository;</span>
+<span class="fc" id="L30">        this.contextRepository = contextRepository;</span>
+<span class="fc" id="L31">        this.scopeResolver = scopeResolver;</span>
+<span class="fc" id="L32">    }</span>
+
+    @Override
+    public Page&lt;AdminUserDirectoryEntry&gt; execute(ListAdminUsersQuery query, Pageable pageable) {
+<span class="fc" id="L36">        Page&lt;User&gt; users = userRepository.searchDirectory(</span>
+<span class="fc" id="L37">                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.effectiveSort(), pageable);</span>
+<span class="fc" id="L38">        return users.map(new EntryMapper(users.getContent())::toEntry);</span>
+    }
+
+    @Override
+    public List&lt;AdminUserDirectoryEntry&gt; execute(ListAdminUsersQuery query, AdminUserCursor after, int limit) {
+<span class="fc" id="L43">        List&lt;User&gt; users = userRepository.scrollDirectory(</span>
+<span class="fc" id="L44">                query.query(), query.active(), query.role(), query.facultyId(), query.careerId(), query.effectiveSort(), after, limit);</span>
+<span class="fc" id="L45">        var mapper = new EntryMapper(users);</span>
+<span class="fc" id="L46">        return users.stream().map(mapper::toEntry).toList();</span>
+    }
+
+    @Override
+    public AdminUserDirectoryEntry execute(UUID userId) {
+<span class="fc" id="L51">        User user = userRepository.findById(userId).orElseThrow(UserNotFoundException::new);</span>
+<span class="fc" id="L52">        return toEntry(user, userRepository.findRoleNamesByUserId(userId), contextRepository.findAllByUserId(userId));</span>
+    }
+
+    /** Loads the roles and academic contexts of a batch of users once, then maps each of them. */
+    private final class EntryMapper {
+
+        private final Map&lt;UUID, List&lt;String&gt;&gt; rolesByUser;
+        private final Map&lt;UUID, List&lt;UserAcademicContext&gt;&gt; contextsByUser;
+
+<span class="fc" id="L61">        EntryMapper(List&lt;User&gt; users) {</span>
+<span class="fc" id="L62">            List&lt;UUID&gt; ids = users.stream().map(User::id).toList();</span>
+<span class="fc" id="L63">            this.rolesByUser = userRepository.findRoleNamesByUserIds(ids);</span>
+<span class="fc" id="L64">            this.contextsByUser = contextRepository.findAllByUserIds(ids);</span>
+<span class="fc" id="L65">        }</span>
+
+        AdminUserDirectoryEntry toEntry(User user) {
+<span class="fc" id="L68">            return AdminUserDirectoryService.this.toEntry(user, rolesByUser.getOrDefault(user.id(), List.of()),</span>
+<span class="fc" id="L69">                    contextsByUser.getOrDefault(user.id(), List.of()));</span>
+        }
+    }
+
+    private AdminUserDirectoryEntry toEntry(User user, List&lt;String&gt; roles, List&lt;UserAcademicContext&gt; academicContexts) {
+<span class="fc" id="L74">        List&lt;String&gt; sortedRoles = roles.stream().sorted().toList();</span>
+<span class="fc" id="L75">        var contexts = academicContexts.stream()</span>
+<span class="pc bnc" id="L76" title="All 2 branches missed.">                .sorted(java.util.Comparator.comparing((UserAcademicContext context) -&gt; context.facultyId() == null ? 0 : context.facultyId())</span>
+<span class="pc bnc" id="L77" title="All 2 branches missed.">                        .thenComparing(context -&gt; context.careerId() == null ? &quot;&quot; : context.careerId()))</span>
+<span class="fc" id="L78">                .toList();</span>
+<span class="fc" id="L79">        return new AdminUserDirectoryEntry(user.id(), user.username(), user.email().email(), user.firstName(), user.lastName(),</span>
+<span class="fc" id="L80">                user.isActive(), sortedRoles, scopeResolver.resolve(user.keycloakId().toString()), contexts);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

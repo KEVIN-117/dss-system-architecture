@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ClientUriPolicy.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.domain.validator</a> &gt; <span class="el_source">ClientUriPolicy.java</span></div><h1>ClientUriPolicy.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.domain.validator;
+
+import uatf.dss.authservice.domain.exception.validation.ValidationException;
+
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.Collection;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Rules for the URIs of an OAuth client (IAM-008):
+ * &lt;ul&gt;
+ *     &lt;li&gt;Redirect and post-logout URIs are absolute {@code http(s)} URLs with a concrete host. A wildcard is only
+ *     allowed as a trailing {@code /*} of the path (the only form Keycloak supports); {@code *}, wildcard hosts,
+ *     user info and fragments are rejected.&lt;/li&gt;
+ *     &lt;li&gt;Web origins are {@code scheme://host[:port]} without path, or {@code +} (&quot;same as the redirect URIs&quot;).
+ *     {@code *} is rejected.&lt;/li&gt;
+ *     &lt;li&gt;With {@code requireHttps}, plain {@code http} is only accepted for loopback hosts (local development).&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+public final class ClientUriPolicy {
+
+<span class="fc" id="L24">    private static final Set&lt;String&gt; LOOPBACK = Set.of(&quot;localhost&quot;, &quot;127.0.0.1&quot;, &quot;[::1]&quot;, &quot;::1&quot;);</span>
+    private static final String TRAILING_WILDCARD = &quot;/*&quot;;
+
+    private ClientUriPolicy() {
+    }
+
+    public static void validateRedirectUris(Collection&lt;String&gt; uris, boolean requireHttps, String field) {
+<span class="fc bfc" id="L31" title="All 2 branches covered.">        if (uris != null) {</span>
+<span class="fc" id="L32">            uris.forEach(uri -&gt; validateRedirectUri(uri, requireHttps, field));</span>
+        }
+<span class="fc" id="L34">    }</span>
+
+    public static void validateWebOrigins(Collection&lt;String&gt; origins, boolean requireHttps) {
+<span class="fc bfc" id="L37" title="All 2 branches covered.">        if (origins != null) {</span>
+<span class="fc" id="L38">            origins.forEach(origin -&gt; validateWebOrigin(origin, requireHttps));</span>
+        }
+<span class="fc" id="L40">    }</span>
+
+    static void validateRedirectUri(String value, boolean requireHttps, String field) {
+<span class="pc bpc" id="L43" title="1 of 2 branches missed.">        String uri = value == null ? &quot;&quot; : value.trim();</span>
+<span class="fc bfc" id="L44" title="All 2 branches covered.">        if (uri.isEmpty()) {</span>
+<span class="fc" id="L45">            throw invalid(field, value, &quot;no puede estar vacía&quot;);</span>
+        }
+<span class="fc bfc" id="L47" title="All 2 branches covered.">        String withoutWildcard = uri.endsWith(TRAILING_WILDCARD) ? uri.substring(0, uri.length() - 1) : uri;</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">        if (withoutWildcard.contains(&quot;*&quot;)) {</span>
+<span class="fc" id="L49">            throw invalid(field, value, &quot;solo se permite el comodín al final de la ruta (/*)&quot;);</span>
+        }
+<span class="fc" id="L51">        URI parsed = parse(withoutWildcard, field, value);</span>
+<span class="fc" id="L52">        checkHttpScheme(parsed, requireHttps, field, value);</span>
+<span class="fc bfc" id="L53" title="All 2 branches covered.">        if (parsed.getRawUserInfo() != null) {</span>
+<span class="fc" id="L54">            throw invalid(field, value, &quot;no puede incluir usuario ni contraseña&quot;);</span>
+        }
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        if (parsed.getRawFragment() != null) {</span>
+<span class="fc" id="L57">            throw invalid(field, value, &quot;no puede incluir un fragmento (#)&quot;);</span>
+        }
+<span class="fc" id="L59">    }</span>
+
+    static void validateWebOrigin(String value, boolean requireHttps) {
+<span class="pc bpc" id="L62" title="1 of 2 branches missed.">        String origin = value == null ? &quot;&quot; : value.trim();</span>
+<span class="fc bfc" id="L63" title="All 2 branches covered.">        if (&quot;+&quot;.equals(origin)) {</span>
+<span class="fc" id="L64">            return;</span>
+        }
+<span class="pc bpc" id="L66" title="1 of 4 branches missed.">        if (origin.isEmpty() || origin.contains(&quot;*&quot;)) {</span>
+<span class="fc" id="L67">            throw invalid(&quot;webOrigins&quot;, value, &quot;debe ser un origen concreto (esquema://host[:puerto]) o +&quot;);</span>
+        }
+<span class="fc" id="L69">        URI parsed = parse(origin, &quot;webOrigins&quot;, value);</span>
+<span class="fc" id="L70">        checkHttpScheme(parsed, requireHttps, &quot;webOrigins&quot;, value);</span>
+<span class="pc bpc" id="L71" title="1 of 4 branches missed.">        boolean hasPath = parsed.getRawPath() != null &amp;&amp; !parsed.getRawPath().isEmpty();</span>
+<span class="pc bpc" id="L72" title="3 of 8 branches missed.">        if (hasPath || parsed.getRawQuery() != null || parsed.getRawFragment() != null || parsed.getRawUserInfo() != null) {</span>
+<span class="fc" id="L73">            throw invalid(&quot;webOrigins&quot;, value, &quot;debe ser solo esquema://host[:puerto], sin ruta&quot;);</span>
+        }
+<span class="fc" id="L75">    }</span>
+
+    private static URI parse(String uri, String field, String original) {
+        try {
+<span class="fc" id="L79">            URI parsed = new URI(uri);</span>
+<span class="pc bpc" id="L80" title="1 of 6 branches missed.">            if (!parsed.isAbsolute() || parsed.getHost() == null || parsed.getHost().isBlank()) {</span>
+<span class="fc" id="L81">                throw invalid(field, original, &quot;debe ser una URL absoluta con host&quot;);</span>
+            }
+<span class="fc" id="L83">            return parsed;</span>
+<span class="fc" id="L84">        } catch (URISyntaxException e) {</span>
+<span class="fc" id="L85">            throw invalid(field, original, &quot;no es una URL válida&quot;);</span>
+        }
+    }
+
+    private static void checkHttpScheme(URI uri, boolean requireHttps, String field, String original) {
+<span class="fc" id="L90">        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L91" title="All 4 branches covered.">        if (!scheme.equals(&quot;https&quot;) &amp;&amp; !scheme.equals(&quot;http&quot;)) {</span>
+<span class="fc" id="L92">            throw invalid(field, original, &quot;debe usar http o https&quot;);</span>
+        }
+<span class="fc bfc" id="L94" title="All 6 branches covered.">        if (requireHttps &amp;&amp; scheme.equals(&quot;http&quot;) &amp;&amp; !LOOPBACK.contains(uri.getHost().toLowerCase(Locale.ROOT))) {</span>
+<span class="fc" id="L95">            throw invalid(field, original, &quot;debe usar https en este entorno&quot;);</span>
+        }
+<span class="fc" id="L97">    }</span>
+
+    private static ValidationException invalid(String field, String value, String reason) {
+<span class="fc" id="L100">        return new ValidationException(field + &quot;: '&quot; + value + &quot;' &quot; + reason + &quot;.&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

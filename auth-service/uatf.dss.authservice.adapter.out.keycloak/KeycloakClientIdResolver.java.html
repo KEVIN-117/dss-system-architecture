@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KeycloakClientIdResolver.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.keycloak</a> &gt; <span class="el_source">KeycloakClientIdResolver.java</span></div><h1>KeycloakClientIdResolver.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.keycloak;
+
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import uatf.dss.authservice.domain.exception.notfound.IdentityResourceNotFoundException;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+
+/**
+ * Resolves a public {@code clientId} to Keycloak's internal client id, which the admin API needs in its paths.
+ * Results are cached; if a call with a cached id answers 404 (client deleted and recreated) the id is resolved
+ * again once.
+ */
+class KeycloakClientIdResolver {
+
+<span class="fc" id="L19">    private static final ParameterizedTypeReference&lt;List&lt;KeycloakRepresentations.ClientRepresentation&gt;&gt; CLIENTS =</span>
+<span class="fc" id="L20">            new ParameterizedTypeReference&lt;&gt;() {</span>
+            };
+
+    private final KeycloakAdminHttpClient http;
+<span class="fc" id="L24">    private final Map&lt;String, String&gt; cache = new ConcurrentHashMap&lt;&gt;();</span>
+
+<span class="fc" id="L26">    KeycloakClientIdResolver(KeycloakAdminHttpClient http) {</span>
+<span class="fc" id="L27">        this.http = http;</span>
+<span class="fc" id="L28">    }</span>
+
+    String internalId(String clientId) {
+<span class="fc" id="L31">        return cache.computeIfAbsent(clientId, this::lookup);</span>
+    }
+
+    /** Runs {@code action} with the internal id, re-resolving once if the cached id is stale. */
+    &lt;T&gt; T withInternalId(String clientId, Function&lt;String, T&gt; action) {
+<span class="fc" id="L36">        String cached = internalId(clientId);</span>
+        try {
+<span class="fc" id="L38">            return action.apply(cached);</span>
+<span class="nc" id="L39">        } catch (IdentityResourceNotFoundException notFound) {</span>
+<span class="nc" id="L40">            cache.remove(clientId, cached);</span>
+<span class="nc" id="L41">            String fresh = internalId(clientId);</span>
+<span class="nc bnc" id="L42" title="All 2 branches missed.">            if (fresh.equals(cached)) {</span>
+<span class="nc" id="L43">                throw notFound;</span>
+            }
+<span class="nc" id="L45">            return action.apply(fresh);</span>
+        }
+    }
+
+    void forget(String clientId) {
+<span class="fc" id="L50">        cache.remove(clientId);</span>
+<span class="fc" id="L51">    }</span>
+
+    private String lookup(String clientId) {
+<span class="fc" id="L54">        List&lt;KeycloakRepresentations.ClientRepresentation&gt; found = http.fetch(</span>
+<span class="fc" id="L55">                KeycloakAdminHttpClient.Call.of(HttpMethod.GET, &quot;buscar cliente &quot; + clientId, &quot;/clients&quot;)</span>
+<span class="fc" id="L56">                        .query(&quot;clientId&quot;, clientId),</span>
+                CLIENTS);
+<span class="pc bpc" id="L58" title="1 of 2 branches missed.">        return found == null ? missing(clientId) : found.stream()</span>
+<span class="fc" id="L59">                .filter(client -&gt; clientId.equals(client.clientId()))</span>
+<span class="fc" id="L60">                .map(KeycloakRepresentations.ClientRepresentation::id)</span>
+<span class="fc" id="L61">                .findFirst()</span>
+<span class="pc" id="L62">                .orElseGet(() -&gt; missing(clientId));</span>
+    }
+
+    private static String missing(String clientId) {
+<span class="fc" id="L66">        throw new IdentityResourceNotFoundException(&quot;No existe en Keycloak el cliente &quot; + clientId + &quot;.&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

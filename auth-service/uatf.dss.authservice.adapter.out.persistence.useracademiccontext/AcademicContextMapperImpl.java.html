@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AcademicContextMapperImpl.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.persistence.useracademiccontext</a> &gt; <span class="el_source">AcademicContextMapperImpl.java</span></div><h1>AcademicContextMapperImpl.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.persistence.useracademiccontext;
+
+import java.util.UUID;
+import javax.annotation.processing.Generated;
+import org.springframework.stereotype.Component;
+import uatf.dss.authservice.adapter.out.persistence.user.UserEntity;
+import uatf.dss.authservice.domain.model.UserAcademicContext;
+
+@Generated(
+    value = &quot;org.mapstruct.ap.MappingProcessor&quot;,
+    date = &quot;2026-12-07T00:54:25+0000&quot;,
+    comments = &quot;version: 1.6.2, compiler: javac, environment: Java 21.0.13.1 (Eclipse Adoptium)&quot;
+)
+@Component
+<span class="fc" id="L15">public class AcademicContextMapperImpl implements AcademicContextMapper {</span>
+
+    @Override
+    public UserAcademicContextEntity toEntity(UserAcademicContext domain) {
+<span class="pc bpc" id="L19" title="1 of 2 branches missed.">        if ( domain == null ) {</span>
+<span class="nc" id="L20">            return null;</span>
+        }
+
+<span class="fc" id="L23">        UserAcademicContextEntity userAcademicContextEntity = new UserAcademicContextEntity();</span>
+
+<span class="fc" id="L25">        userAcademicContextEntity.setUser( userAcademicContextToUserEntity( domain ) );</span>
+<span class="fc" id="L26">        userAcademicContextEntity.setId( domain.id() );</span>
+<span class="fc" id="L27">        userAcademicContextEntity.setFacultyId( domain.facultyId() );</span>
+<span class="fc" id="L28">        userAcademicContextEntity.setCareerId( domain.careerId() );</span>
+
+<span class="fc" id="L30">        return userAcademicContextEntity;</span>
+    }
+
+    @Override
+    public UserAcademicContext toDomain(UserAcademicContextEntity entity) {
+<span class="pc bpc" id="L35" title="1 of 2 branches missed.">        if ( entity == null ) {</span>
+<span class="nc" id="L36">            return null;</span>
+        }
+
+<span class="fc" id="L39">        UUID userId = null;</span>
+<span class="fc" id="L40">        UUID id = null;</span>
+<span class="fc" id="L41">        Integer facultyId = null;</span>
+<span class="fc" id="L42">        String careerId = null;</span>
+
+<span class="fc" id="L44">        userId = entityUserId( entity );</span>
+<span class="fc" id="L45">        id = entity.getId();</span>
+<span class="fc" id="L46">        facultyId = entity.getFacultyId();</span>
+<span class="fc" id="L47">        careerId = entity.getCareerId();</span>
+
+<span class="fc" id="L49">        UserAcademicContext userAcademicContext = new UserAcademicContext( id, userId, facultyId, careerId );</span>
+
+<span class="fc" id="L51">        return userAcademicContext;</span>
+    }
+
+    protected UserEntity userAcademicContextToUserEntity(UserAcademicContext userAcademicContext) {
+<span class="pc bpc" id="L55" title="1 of 2 branches missed.">        if ( userAcademicContext == null ) {</span>
+<span class="nc" id="L56">            return null;</span>
+        }
+
+<span class="fc" id="L59">        UserEntity userEntity = new UserEntity();</span>
+
+<span class="fc" id="L61">        userEntity.setId( userAcademicContext.userId() );</span>
+
+<span class="fc" id="L63">        return userEntity;</span>
+    }
+
+    private UUID entityUserId(UserAcademicContextEntity userAcademicContextEntity) {
+<span class="fc" id="L67">        UserEntity user = userAcademicContextEntity.getUser();</span>
+<span class="pc bpc" id="L68" title="1 of 2 branches missed.">        if ( user == null ) {</span>
+<span class="nc" id="L69">            return null;</span>
+        }
+<span class="fc" id="L71">        return user.getId();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

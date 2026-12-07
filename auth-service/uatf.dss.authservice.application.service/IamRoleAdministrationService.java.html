@@ -1,0 +1,442 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IamRoleAdministrationService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.service</a> &gt; <span class="el_source">IamRoleAdministrationService.java</span></div><h1>IamRoleAdministrationService.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.service;
+
+import uatf.dss.authservice.application.port.in.IamRoleAdministrationUseCase;
+import uatf.dss.authservice.application.port.in.IamRoleCommands;
+import uatf.dss.authservice.application.port.in.IamRoleViews;
+import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
+import uatf.dss.authservice.domain.exception.conflict.IamRuleViolationException;
+import uatf.dss.authservice.domain.exception.notfound.IdentityResourceNotFoundException;
+import uatf.dss.authservice.domain.exception.validation.ValidationException;
+import uatf.dss.authservice.domain.model.KeycloakBuiltInRoles;
+import uatf.dss.authservice.domain.model.PortalApplication;
+import uatf.dss.authservice.domain.model.audit.AuditTargetType;
+import uatf.dss.authservice.domain.model.identity.IdentityRole;
+import uatf.dss.authservice.domain.model.identity.IdentityRoleDraft;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/**
+ * Implements {@link IamRoleAdministrationUseCase} on {@link IdentityRoleAdminPort}. Rules:
+ * &lt;ul&gt;
+ *     &lt;li&gt;System roles (SUPERADMIN, RECTOR, DECANO, DIRECTOR and Keycloak's built-ins) and system permissions
+ *     ({@code iam:*}, {@code context:read}) can be edited but never deleted.&lt;/li&gt;
+ *     &lt;li&gt;SUPERADMIN always keeps every {@code iam:*} permission, so administration cannot lock itself out.&lt;/li&gt;
+ *     &lt;li&gt;A role held by users, or a permission grouped by a role or held by a user, is only deleted with
+ *     {@code force}.&lt;/li&gt;
+ *     &lt;li&gt;Names are validated ({@code ROLE_NAME}, {@code resource:action}) and immutable; every write is audited.&lt;/li&gt;
+ *     &lt;li&gt;Every role belongs to exactly one application (IAM-021): it groups exactly one {@code portal:*} permission,
+ *     required on create and changed only through the role, never through its permissions. System roles keep the
+ *     application of their portal. {@code portal:*} permissions are not created or deleted by hand.&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+public class IamRoleAdministrationService implements IamRoleAdministrationUseCase {
+
+<span class="fc" id="L45">    public static final Set&lt;String&gt; SYSTEM_ROLES = Set.of(&quot;SUPERADMIN&quot;, &quot;RECTOR&quot;, &quot;DECANO&quot;, &quot;DIRECTOR&quot;);</span>
+<span class="fc" id="L46">    static final Pattern ROLE_NAME = Pattern.compile(&quot;^[A-Z][A-Z0-9_]{1,49}$&quot;);</span>
+<span class="fc" id="L47">    static final Pattern PERMISSION_NAME = Pattern.compile(&quot;^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)+$&quot;);</span>
+    static final int MAX_PERMISSION_NAME = 100;
+    /** Free-text attribute used before IAM-021; translated to portal:* by iam-020 and dropped on update. */
+    private static final String LEGACY_PORTAL_ATTRIBUTE = &quot;portal&quot;;
+    private static final String IAM_PREFIX = &quot;iam:&quot;;
+    private static final String CONTEXT_READ = &quot;context:read&quot;;
+
+    private final IdentityRoleAdminPort roles;
+    private final AdminAuditRecorder audit;
+    private final String permissionsClientId;
+
+    public IamRoleAdministrationService(IdentityRoleAdminPort roles, AdminAuditRecorder audit,
+<span class="fc" id="L59">                                       String permissionsClientId) {</span>
+<span class="fc" id="L60">        this.roles = roles;</span>
+<span class="fc" id="L61">        this.audit = audit;</span>
+<span class="fc" id="L62">        this.permissionsClientId = permissionsClientId;</span>
+<span class="fc" id="L63">    }</span>
+
+    // ---- roles ---------------------------------------------------------------------------------------------
+
+    @Override
+    public List&lt;IamRoleViews.Role&gt; listRoles() {
+<span class="fc" id="L69">        return roles.listRealmRoles().stream()</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">                .filter(role -&gt; !KeycloakBuiltInRoles.isBuiltIn(role.name()))</span>
+<span class="fc" id="L71">                .map(role -&gt; roleView(role, compositeNames(role.name())))</span>
+<span class="fc" id="L72">                .sorted(Comparator.comparing(IamRoleViews.Role::name))</span>
+<span class="fc" id="L73">                .toList();</span>
+    }
+
+    @Override
+    public IamRoleViews.Role getRole(String name) {
+<span class="fc" id="L78">        IdentityRole role = realmRole(name);</span>
+<span class="fc" id="L79">        return roleView(role, compositeNames(role.name()));</span>
+    }
+
+    @Override
+    public IamRoleViews.Role createRole(IamRoleCommands.CreateRole command) {
+<span class="fc" id="L84">        String name = trim(command.name());</span>
+<span class="fc" id="L85">        String portal = blankToNull(command.portal());</span>
+<span class="fc" id="L86">        IdentityRoleDraft draft = new IdentityRoleDraft(name, blankToNull(command.description()), Map.of());</span>
+<span class="fc" id="L87">        audit.recordRemote(</span>
+<span class="fc" id="L88">                new AdminAuditRecorder.Operation(command.actor(), &quot;ROLE_CREATED&quot;, AuditTargetType.ROLE, name, null),</span>
+                () -&gt; {
+<span class="pc bpc" id="L90" title="1 of 4 branches missed.">                    if (name == null || !ROLE_NAME.matcher(name).matches()) {</span>
+<span class="fc" id="L91">                        throw new ValidationException(&quot;Nombre de rol inválido: usa MAYÚSCULAS, números y guion bajo &quot;</span>
+                                + &quot;(2 a 50 caracteres), por ejemplo COORDINADOR_ACADEMICO.&quot;);
+                    }
+<span class="pc bpc" id="L94" title="1 of 2 branches missed.">                    if (KeycloakBuiltInRoles.isBuiltIn(name)) {</span>
+<span class="nc" id="L95">                        throw new ValidationException(&quot;El nombre &quot; + name + &quot; está reservado por Keycloak.&quot;);</span>
+                    }
+<span class="fc" id="L97">                    PortalApplication application = requireApplication(portal);</span>
+<span class="fc" id="L98">                    roles.createRealmRole(draft);</span>
+                    try {
+<span class="fc" id="L100">                        roles.addClientCompositesToRealmRole(name, permissionsClientId, Set.of(application.permission()));</span>
+<span class="fc" id="L101">                    } catch (RuntimeException failure) {</span>
+                        // A role without its application would open nothing: undo the creation.
+                        try {
+<span class="fc" id="L104">                            roles.deleteRealmRole(name);</span>
+<span class="nc" id="L105">                        } catch (RuntimeException rollbackFailure) {</span>
+<span class="nc" id="L106">                            failure.addSuppressed(rollbackFailure);</span>
+<span class="fc" id="L107">                        }</span>
+<span class="fc" id="L108">                        throw failure;</span>
+<span class="fc" id="L109">                    }</span>
+<span class="fc" id="L110">                    return realmRole(name);</span>
+                },
+                this::roleSnapshot);
+<span class="fc" id="L113">        return getRole(name);</span>
+    }
+
+    @Override
+    public IamRoleViews.Role updateRole(IamRoleCommands.UpdateRole command) {
+<span class="fc" id="L118">        String name = trim(command.name());</span>
+<span class="fc" id="L119">        IdentityRole current = realmRole(name);</span>
+<span class="fc" id="L120">        Set&lt;String&gt; currentPermissions = compositeNames(name);</span>
+<span class="fc" id="L121">        IdentityRole updated = audit.recordRemote(</span>
+<span class="fc" id="L122">                new AdminAuditRecorder.Operation(command.actor(), &quot;ROLE_UPDATED&quot;, AuditTargetType.ROLE, name,</span>
+<span class="fc" id="L123">                        () -&gt; roleSnapshot(current, currentPermissions)),</span>
+                () -&gt; {
+<span class="fc bfc" id="L125" title="All 2 branches covered.">                    PortalApplication application = command.portal() == null</span>
+<span class="fc" id="L126">                            ? null : requireApplication(blankToNull(command.portal()));</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">                    if (application != null) {</span>
+<span class="fc" id="L128">                        PortalApplication fixed = PortalApplication.ofSystemRole(name).orElse(null);</span>
+<span class="fc bfc" id="L129" title="All 4 branches covered.">                        if (fixed != null &amp;&amp; fixed != application) {</span>
+<span class="fc" id="L130">                            throw new IamRuleViolationException(&quot;El rol &quot; + name + &quot; es del sistema y siempre abre la &quot;</span>
+<span class="fc" id="L131">                                    + &quot;aplicación &quot; + fixed.id() + &quot;.&quot;);</span>
+                        }
+                    }
+<span class="fc bfc" id="L134" title="All 2 branches covered.">                    String description = command.description() == null</span>
+<span class="fc" id="L135">                            ? current.description() : blankToNull(command.description());</span>
+                    // The legacy free-text attribute &quot;portal&quot; is dropped: the application is the portal:* composite.
+<span class="fc" id="L137">                    roles.updateRealmRole(name, new IdentityRoleDraft(name, description,</span>
+<span class="fc" id="L138">                            withoutLegacyPortalAttribute(current.attributes())));</span>
+<span class="fc bfc" id="L139" title="All 2 branches covered.">                    if (application != null) {</span>
+<span class="fc" id="L140">                        setApplication(name, currentPermissions, application);</span>
+                    }
+<span class="fc" id="L142">                    return realmRole(name);</span>
+                },
+                this::roleSnapshot);
+<span class="fc" id="L145">        return roleView(updated, compositeNames(name));</span>
+    }
+
+    @Override
+    public void deleteRole(IamRoleCommands.DeleteRole command) {
+<span class="fc" id="L150">        String name = trim(command.name());</span>
+<span class="fc" id="L151">        IdentityRole current = realmRole(name);</span>
+<span class="fc" id="L152">        audit.recordRemote(</span>
+<span class="fc" id="L153">                new AdminAuditRecorder.Operation(command.actor(), &quot;ROLE_DELETED&quot;, AuditTargetType.ROLE, name,</span>
+                        () -&gt; {
+<span class="fc" id="L155">                            Set&lt;String&gt; permissions = compositeNames(name);</span>
+<span class="fc" id="L156">                            Map&lt;String, Object&gt; before = roleSnapshot(current, permissions);</span>
+<span class="fc" id="L157">                            before.put(&quot;permissions&quot;, List.copyOf(permissions));</span>
+<span class="fc" id="L158">                            return before;</span>
+                        }),
+                () -&gt; {
+<span class="fc bfc" id="L161" title="All 2 branches covered.">                    if (isSystemRole(name)) {</span>
+<span class="fc" id="L162">                        throw new IamRuleViolationException(&quot;El rol &quot; + name + &quot; es del sistema y no se puede eliminar.&quot;);</span>
+                    }
+<span class="fc bfc" id="L164" title="All 4 branches covered.">                    if (!command.force() &amp;&amp; !roles.listUsersWithRealmRole(name, 0, 1).isEmpty()) {</span>
+<span class="fc" id="L165">                        throw new IamRuleViolationException(&quot;El rol &quot; + name</span>
+                                + &quot; está asignado a usuarios. Quítaselo antes o confirma con force=true.&quot;);
+                    }
+<span class="fc" id="L168">                    roles.deleteRealmRole(name);</span>
+<span class="fc" id="L169">                    return name;</span>
+                },
+<span class="fc" id="L171">                deleted -&gt; Map.of(&quot;deleted&quot;, true, &quot;forced&quot;, command.force()));</span>
+<span class="fc" id="L172">    }</span>
+
+    // ---- role ↔ permissions --------------------------------------------------------------------------------
+
+    @Override
+    public List&lt;IamRoleViews.Permission&gt; getRolePermissions(String roleName) {
+<span class="fc" id="L178">        realmRole(roleName);</span>
+<span class="fc" id="L179">        return permissionViews(roles.listRealmRoleClientComposites(trim(roleName), permissionsClientId));</span>
+    }
+
+    @Override
+    public List&lt;IamRoleViews.Permission&gt; replaceRolePermissions(IamRoleCommands.ReplaceRolePermissions command) {
+<span class="fc" id="L184">        String roleName = trim(command.roleName());</span>
+<span class="fc" id="L185">        realmRole(roleName);</span>
+<span class="fc" id="L186">        Set&lt;String&gt; requested = command.permissions().stream().filter(Objects::nonNull).map(String::trim)</span>
+<span class="pc bpc" id="L187" title="1 of 2 branches missed.">                .filter(name -&gt; !name.isEmpty()).collect(Collectors.toCollection(TreeSet::new));</span>
+<span class="fc" id="L188">        Set&lt;String&gt; current = permissionNames(roles.listRealmRoleClientComposites(roleName, permissionsClientId));</span>
+        // The application is not part of the grid: the portal:* the role has are kept even if the list omits them.
+<span class="fc" id="L190">        current.stream().filter(PortalApplication::isPortalPermission).forEach(requested::add);</span>
+
+<span class="fc" id="L192">        audit.recordRemote(</span>
+<span class="fc" id="L193">                new AdminAuditRecorder.Operation(command.actor(), &quot;ROLE_PERMISSIONS_REPLACED&quot;, AuditTargetType.ROLE,</span>
+<span class="fc" id="L194">                        roleName, () -&gt; Map.of(&quot;permissions&quot;, List.copyOf(current))),</span>
+                () -&gt; {
+<span class="fc" id="L196">                    Set&lt;String&gt; toAdd = difference(requested, current);</span>
+<span class="fc" id="L197">                    Set&lt;String&gt; toRemove = difference(current, requested);</span>
+<span class="fc" id="L198">                    List&lt;String&gt; portals = toAdd.stream().filter(PortalApplication::isPortalPermission).toList();</span>
+<span class="fc bfc" id="L199" title="All 2 branches covered.">                    if (!portals.isEmpty()) {</span>
+<span class="fc" id="L200">                        throw new ValidationException(&quot;La aplicación del rol (&quot; + String.join(&quot;, &quot;, portals)</span>
+                                + &quot;) se cambia al editar el rol, no en sus permisos.&quot;);
+                    }
+<span class="fc bfc" id="L203" title="All 2 branches covered.">                    if (&quot;SUPERADMIN&quot;.equals(roleName)</span>
+<span class="pc bpc" id="L204" title="1 of 2 branches missed.">                            &amp;&amp; toRemove.stream().anyMatch(permission -&gt; permission.startsWith(IAM_PREFIX))) {</span>
+<span class="fc" id="L205">                        throw new IamRuleViolationException(</span>
+                                &quot;SUPERADMIN debe conservar todos los permisos iam:* para no perder la administración.&quot;);
+                    }
+<span class="fc" id="L208">                    roles.addClientCompositesToRealmRole(roleName, permissionsClientId, toAdd);</span>
+<span class="fc" id="L209">                    roles.removeClientCompositesFromRealmRole(roleName, permissionsClientId, toRemove);</span>
+<span class="fc" id="L210">                    return permissionNames(roles.listRealmRoleClientComposites(roleName, permissionsClientId));</span>
+                },
+<span class="fc" id="L212">                result -&gt; Map.of(&quot;permissions&quot;, List.copyOf(result)));</span>
+<span class="fc" id="L213">        return getRolePermissions(roleName);</span>
+    }
+
+    // ---- permissions ---------------------------------------------------------------------------------------
+
+    @Override
+    public List&lt;IamRoleViews.Permission&gt; listPermissions() {
+<span class="fc" id="L220">        return permissionViews(roles.listClientRoles(permissionsClientId));</span>
+    }
+
+    @Override
+    public IamRoleViews.Permission createPermission(IamRoleCommands.CreatePermission command) {
+<span class="fc" id="L225">        String name = trim(command.name());</span>
+<span class="fc" id="L226">        IdentityRole created = audit.recordRemote(</span>
+<span class="fc" id="L227">                new AdminAuditRecorder.Operation(command.actor(), &quot;PERMISSION_CREATED&quot;, AuditTargetType.PERMISSION,</span>
+                        name, null),
+                () -&gt; {
+<span class="pc bpc" id="L230" title="2 of 6 branches missed.">                    if (name == null || name.length() &gt; MAX_PERMISSION_NAME || !PERMISSION_NAME.matcher(name).matches()) {</span>
+<span class="fc" id="L231">                        throw new ValidationException(&quot;Nombre de permiso inválido: usa el formato recurso:acción en &quot;</span>
+                                + &quot;minúsculas (hasta &quot; + MAX_PERMISSION_NAME + &quot; caracteres), por ejemplo reports:export.&quot;);
+                    }
+<span class="fc bfc" id="L234" title="All 2 branches covered.">                    if (PortalApplication.isPortalPermission(name)) {</span>
+<span class="fc" id="L235">                        throw new ValidationException(&quot;Los permisos portal:* representan las aplicaciones (&quot;</span>
+<span class="fc" id="L236">                                + PortalApplication.ids() + &quot;) y no se crean a mano.&quot;);</span>
+                    }
+<span class="pc bpc" id="L238" title="1 of 4 branches missed.">                    if (command.description() == null || command.description().isBlank()) {</span>
+<span class="fc" id="L239">                        throw new ValidationException(&quot;Describe qué permite el permiso.&quot;);</span>
+                    }
+<span class="fc" id="L241">                    roles.createClientRole(permissionsClientId, new IdentityRoleDraft(name, command.description().trim(), null));</span>
+<span class="fc" id="L242">                    return clientRole(name);</span>
+                },
+                IamRoleAdministrationService::permissionSnapshot);
+<span class="fc" id="L245">        return permissionView(created);</span>
+    }
+
+    @Override
+    public IamRoleViews.Permission updatePermission(IamRoleCommands.UpdatePermission command) {
+<span class="fc" id="L250">        String name = trim(command.name());</span>
+<span class="fc" id="L251">        IdentityRole current = clientRole(name);</span>
+<span class="fc" id="L252">        IdentityRole updated = audit.recordRemote(</span>
+<span class="fc" id="L253">                new AdminAuditRecorder.Operation(command.actor(), &quot;PERMISSION_UPDATED&quot;, AuditTargetType.PERMISSION,</span>
+<span class="fc" id="L254">                        name, () -&gt; permissionSnapshot(current)),</span>
+                () -&gt; {
+<span class="pc bpc" id="L256" title="2 of 4 branches missed.">                    if (command.description() == null || command.description().isBlank()) {</span>
+<span class="nc" id="L257">                        throw new ValidationException(&quot;Describe qué permite el permiso.&quot;);</span>
+                    }
+<span class="fc" id="L259">                    roles.updateClientRole(permissionsClientId, name,</span>
+<span class="fc" id="L260">                            new IdentityRoleDraft(name, command.description().trim(), null));</span>
+<span class="fc" id="L261">                    return clientRole(name);</span>
+                },
+                IamRoleAdministrationService::permissionSnapshot);
+<span class="fc" id="L264">        return permissionView(updated);</span>
+    }
+
+    @Override
+    public void deletePermission(IamRoleCommands.DeletePermission command) {
+<span class="fc" id="L269">        String name = trim(command.name());</span>
+<span class="fc" id="L270">        IdentityRole current = clientRole(name);</span>
+<span class="fc" id="L271">        audit.recordRemote(</span>
+<span class="fc" id="L272">                new AdminAuditRecorder.Operation(command.actor(), &quot;PERMISSION_DELETED&quot;, AuditTargetType.PERMISSION,</span>
+                        name, () -&gt; {
+<span class="fc" id="L274">                    Map&lt;String, Object&gt; before = permissionSnapshot(current);</span>
+<span class="fc" id="L275">                    before.put(&quot;roles&quot;, rolesGranting(name));</span>
+<span class="fc" id="L276">                    return before;</span>
+                }),
+                () -&gt; {
+<span class="fc bfc" id="L279" title="All 2 branches covered.">                    if (isSystemPermission(name)) {</span>
+<span class="fc" id="L280">                        throw new IamRuleViolationException(&quot;El permiso &quot; + name + &quot; es del sistema y no se puede eliminar.&quot;);</span>
+                    }
+<span class="fc bfc" id="L282" title="All 2 branches covered.">                    if (!command.force()) {</span>
+<span class="fc" id="L283">                        List&lt;String&gt; grantingRoles = rolesGranting(name);</span>
+<span class="pc bpc" id="L284" title="1 of 2 branches missed.">                        boolean heldByUsers = !roles.listUsersWithClientRole(permissionsClientId, name, 0, 1).isEmpty();</span>
+<span class="pc bpc" id="L285" title="1 of 4 branches missed.">                        if (!grantingRoles.isEmpty() || heldByUsers) {</span>
+<span class="fc" id="L286">                            throw new IamRuleViolationException(&quot;El permiso &quot; + name + &quot; está en uso&quot;</span>
+<span class="pc bpc" id="L287" title="1 of 2 branches missed.">                                    + (grantingRoles.isEmpty() ? &quot;&quot; : &quot; por los roles &quot; + grantingRoles)</span>
+<span class="pc bpc" id="L288" title="1 of 2 branches missed.">                                    + (heldByUsers ? &quot; y por usuarios&quot; : &quot;&quot;)</span>
+                                    + &quot;. Quítalo antes o confirma con force=true.&quot;);
+                        }
+                    }
+<span class="fc" id="L292">                    roles.deleteClientRole(permissionsClientId, name);</span>
+<span class="fc" id="L293">                    return name;</span>
+                },
+<span class="fc" id="L295">                deleted -&gt; Map.of(&quot;deleted&quot;, true, &quot;forced&quot;, command.force()));</span>
+<span class="fc" id="L296">    }</span>
+
+    // ---- matrix --------------------------------------------------------------------------------------------
+
+    @Override
+    public IamRoleViews.Matrix matrix() {
+<span class="fc" id="L302">        List&lt;IamRoleViews.Role&gt; roleViews = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L303">        Map&lt;String, List&lt;String&gt;&gt; grants = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L304">        roles.listRealmRoles().stream()</span>
+<span class="fc bfc" id="L305" title="All 2 branches covered.">                .filter(role -&gt; !KeycloakBuiltInRoles.isBuiltIn(role.name()))</span>
+<span class="fc" id="L306">                .sorted(Comparator.comparing(IdentityRole::name))</span>
+<span class="fc" id="L307">                .forEach(role -&gt; {</span>
+<span class="fc" id="L308">                    Set&lt;String&gt; permissions = compositeNames(role.name());</span>
+<span class="fc" id="L309">                    roleViews.add(roleView(role, permissions));</span>
+<span class="fc" id="L310">                    grants.put(role.name(), List.copyOf(permissions));</span>
+<span class="fc" id="L311">                });</span>
+<span class="fc" id="L312">        return new IamRoleViews.Matrix(roleViews, listPermissions(), grants);</span>
+    }
+
+    // ---- helpers -------------------------------------------------------------------------------------------
+
+    public static boolean isSystemRole(String name) {
+<span class="pc bpc" id="L318" title="1 of 4 branches missed.">        return SYSTEM_ROLES.contains(name) || KeycloakBuiltInRoles.isBuiltIn(name);</span>
+    }
+
+    public static boolean isSystemPermission(String name) {
+<span class="fc bfc" id="L322" title="All 6 branches covered.">        return name.startsWith(IAM_PREFIX) || CONTEXT_READ.equals(name) || PortalApplication.isPortalPermission(name);</span>
+    }
+
+    private List&lt;String&gt; rolesGranting(String permission) {
+<span class="fc" id="L326">        List&lt;String&gt; granting = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">        for (IdentityRole role : roles.listRealmRoles()) {</span>
+<span class="fc bfc" id="L328" title="All 2 branches covered.">            if (!KeycloakBuiltInRoles.isBuiltIn(role.name())</span>
+<span class="fc" id="L329">                    &amp;&amp; permissionNames(roles.listRealmRoleClientComposites(role.name(), permissionsClientId))</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">                    .contains(permission)) {</span>
+<span class="fc" id="L331">                granting.add(role.name());</span>
+            }
+<span class="fc" id="L333">        }</span>
+<span class="fc" id="L334">        granting.sort(Comparator.naturalOrder());</span>
+<span class="fc" id="L335">        return granting;</span>
+    }
+
+    private IdentityRole realmRole(String name) {
+<span class="fc" id="L339">        String trimmed = trim(name);</span>
+<span class="fc" id="L340">        return roles.findRealmRole(trimmed).orElseThrow(() -&gt;</span>
+<span class="fc" id="L341">                new IdentityResourceNotFoundException(&quot;No existe el rol &quot; + trimmed + &quot;.&quot;));</span>
+    }
+
+    private IdentityRole clientRole(String name) {
+<span class="fc" id="L345">        String trimmed = trim(name);</span>
+<span class="fc" id="L346">        return roles.findClientRole(permissionsClientId, trimmed).orElseThrow(() -&gt;</span>
+<span class="nc" id="L347">                new IdentityResourceNotFoundException(&quot;No existe el permiso &quot; + trimmed + &quot;.&quot;));</span>
+    }
+
+    private static PortalApplication requireApplication(String id) {
+<span class="fc bfc" id="L351" title="All 2 branches covered.">        if (id == null) {</span>
+<span class="fc" id="L352">            throw new ValidationException(&quot;Elige la aplicación del rol: &quot; + PortalApplication.ids() + &quot;.&quot;);</span>
+        }
+<span class="fc" id="L354">        return PortalApplication.fromId(id).orElseThrow(() -&gt; new ValidationException(</span>
+<span class="fc" id="L355">                &quot;Aplicación inválida: usa &quot; + PortalApplication.ids() + &quot;.&quot;));</span>
+    }
+
+    /** Leaves the role grouping exactly the access permission of {@code application}. */
+    private void setApplication(String roleName, Set&lt;String&gt; currentPermissions, PortalApplication application) {
+<span class="fc" id="L360">        Set&lt;String&gt; stale = currentPermissions.stream()</span>
+<span class="fc" id="L361">                .filter(PortalApplication::isPortalPermission)</span>
+<span class="fc bfc" id="L362" title="All 2 branches covered.">                .filter(permission -&gt; !permission.equals(application.permission()))</span>
+<span class="fc" id="L363">                .collect(Collectors.toCollection(TreeSet::new));</span>
+<span class="fc bfc" id="L364" title="All 2 branches covered.">        if (!currentPermissions.contains(application.permission())) {</span>
+<span class="fc" id="L365">            roles.addClientCompositesToRealmRole(roleName, permissionsClientId, Set.of(application.permission()));</span>
+        }
+<span class="fc bfc" id="L367" title="All 2 branches covered.">        if (!stale.isEmpty()) {</span>
+<span class="fc" id="L368">            roles.removeClientCompositesFromRealmRole(roleName, permissionsClientId, stale);</span>
+        }
+<span class="fc" id="L370">    }</span>
+
+    private Set&lt;String&gt; compositeNames(String roleName) {
+<span class="fc" id="L373">        return permissionNames(roles.listRealmRoleClientComposites(roleName, permissionsClientId));</span>
+    }
+
+    /** The application of a role: its first known {@code portal:*} permission, if any. */
+    private static Optional&lt;PortalApplication&gt; applicationOf(Set&lt;String&gt; permissions) {
+<span class="fc" id="L378">        return permissions.stream().map(PortalApplication::fromPermission).flatMap(Optional::stream).findFirst();</span>
+    }
+
+    private static Map&lt;String, List&lt;String&gt;&gt; withoutLegacyPortalAttribute(Map&lt;String, List&lt;String&gt;&gt; current) {
+<span class="pc bpc" id="L382" title="1 of 2 branches missed.">        Map&lt;String, List&lt;String&gt;&gt; attributes = new HashMap&lt;&gt;(current == null ? Map.of() : current);</span>
+<span class="fc" id="L383">        attributes.remove(LEGACY_PORTAL_ATTRIBUTE);</span>
+<span class="fc" id="L384">        return attributes;</span>
+    }
+
+    private static IamRoleViews.Role roleView(IdentityRole role, Set&lt;String&gt; permissions) {
+<span class="fc" id="L388">        return new IamRoleViews.Role(role.name(), role.description(),</span>
+<span class="fc" id="L389">                applicationOf(permissions).map(PortalApplication::id).orElse(null), isSystemRole(role.name()));</span>
+    }
+
+    private Map&lt;String, Object&gt; roleSnapshot(IdentityRole role) {
+<span class="fc" id="L393">        return roleSnapshot(role, compositeNames(role.name()));</span>
+    }
+
+    private static Map&lt;String, Object&gt; roleSnapshot(IdentityRole role, Set&lt;String&gt; permissions) {
+<span class="fc" id="L397">        Map&lt;String, Object&gt; snapshot = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L398">        snapshot.put(&quot;name&quot;, role.name());</span>
+<span class="fc" id="L399">        snapshot.put(&quot;description&quot;, role.description());</span>
+<span class="fc" id="L400">        snapshot.put(&quot;portal&quot;, applicationOf(permissions).map(PortalApplication::id).orElse(null));</span>
+<span class="fc" id="L401">        return snapshot;</span>
+    }
+
+    private static IamRoleViews.Permission permissionView(IdentityRole permission) {
+<span class="fc" id="L405">        String name = permission.name();</span>
+<span class="fc" id="L406">        int separator = name.lastIndexOf(':');</span>
+<span class="pc bpc" id="L407" title="1 of 2 branches missed.">        String resource = separator &gt; 0 ? name.substring(0, separator) : name;</span>
+<span class="pc bpc" id="L408" title="1 of 2 branches missed.">        String action = separator &gt; 0 ? name.substring(separator + 1) : &quot;&quot;;</span>
+<span class="fc" id="L409">        return new IamRoleViews.Permission(name, permission.description(), resource, action, isSystemPermission(name));</span>
+    }
+
+    private static List&lt;IamRoleViews.Permission&gt; permissionViews(List&lt;IdentityRole&gt; permissions) {
+<span class="fc" id="L413">        return permissions.stream().map(IamRoleAdministrationService::permissionView)</span>
+<span class="fc" id="L414">                .sorted(Comparator.comparing(IamRoleViews.Permission::name)).toList();</span>
+    }
+
+    private static Map&lt;String, Object&gt; permissionSnapshot(IdentityRole permission) {
+<span class="fc" id="L418">        Map&lt;String, Object&gt; snapshot = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L419">        snapshot.put(&quot;name&quot;, permission.name());</span>
+<span class="fc" id="L420">        snapshot.put(&quot;description&quot;, permission.description());</span>
+<span class="fc" id="L421">        return snapshot;</span>
+    }
+
+    private static Set&lt;String&gt; permissionNames(List&lt;IdentityRole&gt; permissions) {
+<span class="fc" id="L425">        return permissions.stream().map(IdentityRole::name).collect(Collectors.toCollection(TreeSet::new));</span>
+    }
+
+    private static Set&lt;String&gt; difference(Set&lt;String&gt; left, Set&lt;String&gt; right) {
+<span class="fc" id="L429">        Set&lt;String&gt; result = new TreeSet&lt;&gt;(left);</span>
+<span class="fc" id="L430">        result.removeAll(right);</span>
+<span class="fc" id="L431">        return result;</span>
+    }
+
+    private static String trim(String value) {
+<span class="pc bpc" id="L435" title="1 of 2 branches missed.">        return value == null ? null : value.trim();</span>
+    }
+
+    private static String blankToNull(String value) {
+<span class="fc bfc" id="L439" title="All 4 branches covered.">        return value == null || value.isBlank() ? null : value.trim();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

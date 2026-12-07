@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KeycloakAdminProperties.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.keycloak</a> &gt; <span class="el_source">KeycloakAdminProperties.java</span></div><h1>KeycloakAdminProperties.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.keycloak;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.time.Duration;
+
+/**
+ * Connection to the Keycloak Admin REST API with the {@code uatf-auth-service} service account
+ * ({@code client_credentials}). {@link #toString()} never prints the secret.
+ *
+ * @param baseUrl          Keycloak server URL without the realm, e.g. {@code http://keycloak:8080}
+ * @param realm            realm to administer
+ * @param clientId         confidential client whose service account calls the API
+ * @param clientSecret     secret of {@code clientId}; blank makes every call fail with 503
+ * @param connectTimeout   TCP connect timeout
+ * @param readTimeout      response timeout
+ * @param maxRetries       extra attempts for idempotent calls (GET, PUT, DELETE) on I/O errors and 502/503/504
+ * @param retryBackoff     wait before the first retry; doubled on each further retry
+ * @param tokenExpirySkew  the cached token is renewed this long before it expires
+ */
+@ConfigurationProperties(prefix = &quot;app.keycloak.admin&quot;)
+public record KeycloakAdminProperties(
+        String baseUrl,
+        String realm,
+        String clientId,
+        String clientSecret,
+        Duration connectTimeout,
+        Duration readTimeout,
+        Integer maxRetries,
+        Duration retryBackoff,
+        Duration tokenExpirySkew) {
+
+<span class="fc" id="L33">    public KeycloakAdminProperties {</span>
+<span class="pc bpc" id="L34" title="2 of 4 branches missed.">        baseUrl = stripTrailingSlash(baseUrl == null || baseUrl.isBlank() ? &quot;http://localhost:8080&quot; : baseUrl.trim());</span>
+<span class="pc bpc" id="L35" title="1 of 4 branches missed.">        realm = realm == null || realm.isBlank() ? &quot;uatf-dss-realm&quot; : realm.trim();</span>
+<span class="pc bpc" id="L36" title="1 of 4 branches missed.">        clientId = clientId == null || clientId.isBlank() ? &quot;uatf-auth-service&quot; : clientId.trim();</span>
+<span class="fc bfc" id="L37" title="All 2 branches covered.">        connectTimeout = connectTimeout == null ? Duration.ofSeconds(2) : connectTimeout;</span>
+<span class="fc bfc" id="L38" title="All 2 branches covered.">        readTimeout = readTimeout == null ? Duration.ofSeconds(5) : readTimeout;</span>
+<span class="pc bpc" id="L39" title="1 of 4 branches missed.">        maxRetries = maxRetries == null || maxRetries &lt; 0 ? 2 : maxRetries;</span>
+<span class="fc bfc" id="L40" title="All 2 branches covered.">        retryBackoff = retryBackoff == null ? Duration.ofMillis(200) : retryBackoff;</span>
+<span class="fc bfc" id="L41" title="All 2 branches covered.">        tokenExpirySkew = tokenExpirySkew == null ? Duration.ofSeconds(30) : tokenExpirySkew;</span>
+<span class="fc" id="L42">    }</span>
+
+    public boolean hasClientSecret() {
+<span class="fc bfc" id="L45" title="All 4 branches covered.">        return clientSecret != null &amp;&amp; !clientSecret.isBlank();</span>
+    }
+
+    private static String stripTrailingSlash(String url) {
+<span class="fc bfc" id="L49" title="All 2 branches covered.">        return url.endsWith(&quot;/&quot;) ? url.substring(0, url.length() - 1) : url;</span>
+    }
+
+    @Override
+    public String toString() {
+<span class="fc" id="L54">        return &quot;KeycloakAdminProperties[baseUrl=&quot; + baseUrl + &quot;, realm=&quot; + realm + &quot;, clientId=&quot; + clientId</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">                + &quot;, clientSecret=&quot; + (hasClientSecret() ? &quot;****&quot; : &quot;&lt;unset&gt;&quot;) + &quot;, connectTimeout=&quot; + connectTimeout</span>
+                + &quot;, readTimeout=&quot; + readTimeout + &quot;, maxRetries=&quot; + maxRetries + &quot;, retryBackoff=&quot; + retryBackoff
+                + &quot;, tokenExpirySkew=&quot; + tokenExpirySkew + &quot;]&quot;;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

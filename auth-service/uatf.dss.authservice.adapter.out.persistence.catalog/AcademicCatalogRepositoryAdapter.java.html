@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AcademicCatalogRepositoryAdapter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.persistence.catalog</a> &gt; <span class="el_source">AcademicCatalogRepositoryAdapter.java</span></div><h1>AcademicCatalogRepositoryAdapter.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.persistence.catalog;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import uatf.dss.authservice.application.port.out.AcademicCatalogRepository;
+import uatf.dss.authservice.domain.model.AcademicFaculty;
+import uatf.dss.authservice.domain.model.AcademicProgram;
+
+import java.util.List;
+
+@Repository
+public class AcademicCatalogRepositoryAdapter implements AcademicCatalogRepository {
+
+    private final JdbcTemplate jdbcTemplate;
+
+<span class="fc" id="L16">    public AcademicCatalogRepositoryAdapter(JdbcTemplate jdbcTemplate) {</span>
+<span class="fc" id="L17">        this.jdbcTemplate = jdbcTemplate;</span>
+<span class="fc" id="L18">    }</span>
+
+    @Override
+    public boolean existsActiveFaculty(Integer facultyId) {
+<span class="fc" id="L22">        Boolean exists = jdbcTemplate.queryForObject(</span>
+                &quot;SELECT EXISTS (SELECT 1 FROM academic_faculties WHERE faculty_id = ? AND is_active)&quot;,
+                Boolean.class,
+                facultyId);
+<span class="fc" id="L26">        return Boolean.TRUE.equals(exists);</span>
+    }
+
+    @Override
+    public boolean existsActiveProgram(String careerId, Integer facultyId) {
+<span class="fc" id="L31">        Boolean exists = jdbcTemplate.queryForObject(</span>
+                &quot;SELECT EXISTS (SELECT 1 FROM academic_programs &quot; +
+                        &quot;WHERE career_id = ? AND faculty_id = ? AND is_active)&quot;,
+                Boolean.class,
+                careerId,
+                facultyId);
+<span class="fc" id="L37">        return Boolean.TRUE.equals(exists);</span>
+    }
+
+    @Override
+    public List&lt;AcademicFaculty&gt; findActiveFaculties() {
+<span class="nc" id="L42">        return jdbcTemplate.query(</span>
+                &quot;SELECT faculty_id, name FROM academic_faculties &quot; +
+                        &quot;WHERE is_active = TRUE ORDER BY name, faculty_id&quot;,
+<span class="nc" id="L45">                (resultSet, rowNumber) -&gt; new AcademicFaculty(</span>
+<span class="nc" id="L46">                        resultSet.getInt(&quot;faculty_id&quot;), resultSet.getString(&quot;name&quot;)));</span>
+    }
+
+    @Override
+    public List&lt;AcademicProgram&gt; findActivePrograms() {
+<span class="nc" id="L51">        return jdbcTemplate.query(</span>
+                &quot;SELECT program.career_id, program.name, program.faculty_id &quot; +
+                        &quot;FROM academic_programs program &quot; +
+                        &quot;INNER JOIN academic_faculties faculty ON faculty.faculty_id = program.faculty_id &quot; +
+                        &quot;WHERE program.is_active = TRUE AND faculty.is_active = TRUE &quot; +
+                        &quot;ORDER BY program.name, program.career_id&quot;,
+<span class="nc" id="L57">                (resultSet, rowNumber) -&gt; new AcademicProgram(</span>
+<span class="nc" id="L58">                        resultSet.getString(&quot;career_id&quot;).trim(),</span>
+<span class="nc" id="L59">                        resultSet.getString(&quot;name&quot;),</span>
+<span class="nc" id="L60">                        resultSet.getInt(&quot;faculty_id&quot;)));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

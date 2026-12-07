@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KeycloakAdminConfig.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.configuration</a> &gt; <span class="el_source">KeycloakAdminConfig.java</span></div><h1>KeycloakAdminConfig.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.configuration;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import uatf.dss.authservice.adapter.out.keycloak.KeycloakAdminModule;
+import uatf.dss.authservice.adapter.out.keycloak.KeycloakAdminProperties;
+import uatf.dss.authservice.application.port.out.IdentityClientAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRealmAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
+import uatf.dss.authservice.application.port.out.IdentityUserAdminPort;
+
+import java.time.Clock;
+
+/**
+ * Wires the Keycloak Admin REST API adapter (IAM-003). Missing credentials do not stop the service from starting:
+ * the existing endpoints keep working and identity-administration calls fail with 503 until the secret is set.
+ */
+@Configuration
+@EnableConfigurationProperties(KeycloakAdminProperties.class)
+<span class="fc" id="L24">public class KeycloakAdminConfig {</span>
+
+<span class="fc" id="L26">    private static final Logger log = LoggerFactory.getLogger(KeycloakAdminConfig.class);</span>
+
+    @Bean
+    public KeycloakAdminModule keycloakAdminModule(KeycloakAdminProperties properties) {
+<span class="fc bfc" id="L30" title="All 2 branches covered.">        if (properties.hasClientSecret()) {</span>
+<span class="fc" id="L31">            log.info(&quot;Keycloak Admin API configurada: {}&quot;, properties);</span>
+        } else {
+<span class="fc" id="L33">            log.warn(&quot;KEYCLOAK_AUTH_SERVICE_CLIENT_SECRET no está definido: la administración de identidad responderá 503. {}&quot;,</span>
+                    properties);
+        }
+<span class="fc" id="L36">        return KeycloakAdminModule.create(properties, Clock.systemUTC());</span>
+    }
+
+    @Bean
+    public IdentityUserAdminPort identityUserAdminPort(KeycloakAdminModule module) {
+<span class="fc" id="L41">        return module.users();</span>
+    }
+
+    @Bean
+    public IdentityRoleAdminPort identityRoleAdminPort(KeycloakAdminModule module) {
+<span class="fc" id="L46">        return module.roles();</span>
+    }
+
+    @Bean
+    public IdentityRoleMappingPort identityRoleMappingPort(KeycloakAdminModule module) {
+<span class="fc" id="L51">        return module.roleMappings();</span>
+    }
+
+    @Bean
+    public IdentityClientAdminPort identityClientAdminPort(KeycloakAdminModule module) {
+<span class="fc" id="L56">        return module.clients();</span>
+    }
+
+    @Bean
+    public IdentityRealmAdminPort identityRealmAdminPort(KeycloakAdminModule module) {
+<span class="fc" id="L61">        return module.realm();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

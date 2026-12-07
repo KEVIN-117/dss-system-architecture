@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CsvExports.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.web</a> &gt; <span class="el_source">CsvExports.java</span></div><h1>CsvExports.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.web;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+
+import uatf.dss.authservice.application.service.AdminAuditRecorder;
+import uatf.dss.authservice.domain.exception.upstream.ExportAuditUnavailableException;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.time.Clock;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/** Shared plumbing of the CSV export endpoints: response headers, file name and the compact filter description. */
+final class CsvExports {
+
+<span class="fc" id="L27">    static final MediaType CSV = new MediaType(&quot;text&quot;, &quot;csv&quot;, java.nio.charset.StandardCharsets.UTF_8);</span>
+    /** Rows read per query while streaming; bounded memory regardless of the cap. */
+    static final int BATCH_SIZE = 100;
+
+<span class="fc" id="L31">    private static final ZoneId ZONE = ZoneId.of(&quot;America/La_Paz&quot;);</span>
+<span class="fc" id="L32">    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern(&quot;yyyyMMdd-HHmm&quot;);</span>
+
+<span class="fc" id="L34">    private static final Logger log = LoggerFactory.getLogger(CsvExports.class);</span>
+
+    private CsvExports() {
+    }
+
+    /** Writes the CSV to {@code out} and returns how many data rows it wrote. */
+    @FunctionalInterface
+    interface CsvBody {
+        long write(OutputStream out) throws IOException;
+    }
+
+    /**
+     * Commits the {@code PENDING} audit row of an export. Fail closed: if it cannot be written the export is
+     * refused with a 503 before any byte is sent.
+     */
+    static AdminAuditRecorder.PendingAudit beginAudit(AdminAuditRecorder recorder, AdminAuditRecorder.Operation operation) {
+        try {
+<span class="fc" id="L51">            return recorder.begin(operation);</span>
+<span class="fc" id="L52">        } catch (RuntimeException failure) {</span>
+<span class="fc" id="L53">            log.error(&quot;No se pudo registrar la auditoría previa de '{}'; la exportación se rechaza&quot;, operation.action(),</span>
+                    failure);
+<span class="fc" id="L55">            throw new ExportAuditUnavailableException();</span>
+        }
+    }
+
+    /** The streamed body: completes the audit row with the row count, or with the failure that interrupted it. */
+    static StreamingResponseBody audited(AdminAuditRecorder.PendingAudit audit, CsvBody csv) {
+<span class="fc" id="L61">        return out -&gt; {</span>
+            long written;
+            try {
+<span class="fc" id="L64">                written = csv.write(out);</span>
+<span class="fc" id="L65">            } catch (IOException failure) {</span>
+<span class="fc" id="L66">                var wrapped = new UncheckedIOException(failure);</span>
+<span class="fc" id="L67">                audit.failed(wrapped);</span>
+<span class="fc" id="L68">                throw wrapped;</span>
+<span class="fc" id="L69">            } catch (RuntimeException failure) {</span>
+<span class="fc" id="L70">                audit.failed(failure);</span>
+<span class="fc" id="L71">                throw failure;</span>
+<span class="fc" id="L72">            }</span>
+<span class="fc" id="L73">            audit.succeeded(Map.of(&quot;rows&quot;, written));</span>
+<span class="fc" id="L74">        };</span>
+    }
+
+    static ResponseEntity&lt;StreamingResponseBody&gt; response(String resource, Clock clock, StreamingResponseBody body) {
+<span class="fc" id="L78">        String filename = resource + &quot;-&quot; + STAMP.format(clock.instant().atZone(ZONE)) + &quot;.csv&quot;;</span>
+<span class="fc" id="L79">        return ResponseEntity.ok()</span>
+<span class="fc" id="L80">                .contentType(CSV)</span>
+<span class="fc" id="L81">                .header(HttpHeaders.CONTENT_DISPOSITION, &quot;attachment; filename=\&quot;&quot; + filename + &quot;\&quot;&quot;)</span>
+<span class="fc" id="L82">                .cacheControl(CacheControl.noStore())</span>
+<span class="fc" id="L83">                .body(body);</span>
+    }
+
+    /** {@code key=value; key=value} of the non-empty parameters, for the audit trail. */
+    static String describe(Consumer&lt;Map&lt;String, Object&gt;&gt; collector) {
+<span class="fc" id="L88">        Map&lt;String, Object&gt; params = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L89">        collector.accept(params);</span>
+<span class="fc" id="L90">        StringBuilder text = new StringBuilder();</span>
+<span class="fc" id="L91">        params.forEach((key, value) -&gt; {</span>
+<span class="pc bpc" id="L92" title="1 of 4 branches missed.">            if (value == null || value.toString().isBlank()) return;</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">            if (!text.isEmpty()) text.append(&quot;; &quot;);</span>
+<span class="fc" id="L94">            text.append(key).append('=').append(value);</span>
+<span class="fc" id="L95">        });</span>
+<span class="fc" id="L96">        return text.toString();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

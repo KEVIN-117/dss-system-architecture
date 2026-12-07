@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GetUserAcademicScopeService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.service</a> &gt; <span class="el_source">GetUserAcademicScopeService.java</span></div><h1>GetUserAcademicScopeService.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.service;
+
+import uatf.dss.authservice.application.port.in.GetUserAcademicScopeCommand;
+import uatf.dss.authservice.application.port.in.GetUserAcademicScopeUseCase;
+import uatf.dss.authservice.application.port.in.UserAcademicScope;
+import uatf.dss.authservice.application.port.out.AcademicContextRepository;
+import uatf.dss.authservice.application.port.out.UserRepository;
+import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
+import uatf.dss.authservice.domain.model.User;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+
+/**
+ * Resolves a user's analytics scope for service-to-service callers (olap-service backstop).
+ *
+ * &lt;p&gt;Unknown users raise {@link UserNotFoundException} (404) so the caller denies; this service
+ * never invents a default scope.
+ */
+public class GetUserAcademicScopeService implements GetUserAcademicScopeUseCase {
+
+    private static final String ROLE_PREFIX = &quot;ROLE_&quot;;
+
+    private final UserRepository userRepository;
+    private final AcademicContextRepository contextRepository;
+
+<span class="fc" id="L28">    public GetUserAcademicScopeService(UserRepository userRepository, AcademicContextRepository contextRepository) {</span>
+<span class="fc" id="L29">        this.userRepository = userRepository;</span>
+<span class="fc" id="L30">        this.contextRepository = contextRepository;</span>
+<span class="fc" id="L31">    }</span>
+
+    @Override
+    public UserAcademicScope execute(GetUserAcademicScopeCommand command) {
+<span class="fc" id="L35">        User user = userRepository.findByKeycloakId(command.keycloakId()).orElseThrow(UserNotFoundException::new);</span>
+
+<span class="fc" id="L37">        List&lt;String&gt; roles = userRepository.findRoleNamesByUserId(user.id()).stream()</span>
+<span class="fc" id="L38">                .filter(Objects::nonNull)</span>
+<span class="fc" id="L39">                .map(GetUserAcademicScopeService::normalizeRole)</span>
+<span class="fc bfc" id="L40" title="All 2 branches covered.">                .filter(role -&gt; !role.isEmpty())</span>
+<span class="fc" id="L41">                .distinct()</span>
+<span class="fc" id="L42">                .sorted()</span>
+<span class="fc" id="L43">                .toList();</span>
+
+<span class="fc" id="L45">        List&lt;UserAcademicScope.Context&gt; contexts = contextRepository.findAllByUserId(user.id()).stream()</span>
+<span class="fc" id="L46">                .map(context -&gt; new UserAcademicScope.Context(context.facultyId(), context.careerId()))</span>
+<span class="fc" id="L47">                .toList();</span>
+
+<span class="fc" id="L49">        return new UserAcademicScope(user.keycloakId(), user.isActive(), roles, contexts);</span>
+    }
+
+    private static String normalizeRole(String roleName) {
+<span class="fc" id="L53">        String normalized = roleName.trim().toUpperCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">        return normalized.startsWith(ROLE_PREFIX) ? normalized.substring(ROLE_PREFIX.length()) : normalized;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

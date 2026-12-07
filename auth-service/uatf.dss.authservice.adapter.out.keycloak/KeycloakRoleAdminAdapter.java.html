@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KeycloakRoleAdminAdapter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.keycloak</a> &gt; <span class="el_source">KeycloakRoleAdminAdapter.java</span></div><h1>KeycloakRoleAdminAdapter.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.keycloak;
+
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
+import uatf.dss.authservice.domain.exception.notfound.IdentityResourceNotFoundException;
+import uatf.dss.authservice.domain.model.identity.IdentityRole;
+import uatf.dss.authservice.domain.model.identity.IdentityRoleDraft;
+import uatf.dss.authservice.domain.model.identity.IdentityUser;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+
+import static uatf.dss.authservice.adapter.out.keycloak.KeycloakAdminHttpClient.Call;
+
+/** {@link IdentityRoleAdminPort} on {@code /roles}, {@code /clients/{id}/roles} and realm-role composites. */
+class KeycloakRoleAdminAdapter implements IdentityRoleAdminPort {
+
+<span class="fc" id="L21">    static final ParameterizedTypeReference&lt;List&lt;KeycloakRepresentations.RoleRepresentation&gt;&gt; ROLES =</span>
+<span class="fc" id="L22">            new ParameterizedTypeReference&lt;&gt;() {</span>
+            };
+<span class="fc" id="L24">    private static final ParameterizedTypeReference&lt;List&lt;KeycloakRepresentations.UserRepresentation&gt;&gt; USERS =</span>
+<span class="fc" id="L25">            new ParameterizedTypeReference&lt;&gt;() {</span>
+            };
+
+    private final KeycloakAdminHttpClient http;
+    private final KeycloakClientIdResolver clients;
+
+<span class="fc" id="L31">    KeycloakRoleAdminAdapter(KeycloakAdminHttpClient http, KeycloakClientIdResolver clients) {</span>
+<span class="fc" id="L32">        this.http = http;</span>
+<span class="fc" id="L33">        this.clients = clients;</span>
+<span class="fc" id="L34">    }</span>
+
+    // ---- realm roles -------------------------------------------------------------------------------------
+
+    @Override
+    public List&lt;IdentityRole&gt; listRealmRoles() {
+<span class="fc" id="L40">        return KeycloakMappers.toDomainRoles(http.fetch(</span>
+<span class="fc" id="L41">                Call.of(HttpMethod.GET, &quot;listar roles del realm&quot;, &quot;/roles&quot;).query(&quot;briefRepresentation&quot;, false), ROLES));</span>
+    }
+
+    @Override
+    public Optional&lt;IdentityRole&gt; findRealmRole(String roleName) {
+        try {
+<span class="fc" id="L47">            return Optional.of(KeycloakMappers.toDomain(realmRole(roleName)));</span>
+<span class="fc" id="L48">        } catch (IdentityResourceNotFoundException notFound) {</span>
+<span class="fc" id="L49">            return Optional.empty();</span>
+        }
+    }
+
+    @Override
+    public void createRealmRole(IdentityRoleDraft role) {
+<span class="fc" id="L55">        http.create(Call.of(HttpMethod.POST, &quot;crear rol &quot; + role.name(), &quot;/roles&quot;)</span>
+<span class="fc" id="L56">                .body(KeycloakMappers.toRepresentation(role)));</span>
+<span class="fc" id="L57">    }</span>
+
+    @Override
+    public void updateRealmRole(String roleName, IdentityRoleDraft role) {
+<span class="fc" id="L61">        http.send(Call.of(HttpMethod.PUT, &quot;actualizar rol &quot; + roleName, &quot;/roles/{role}&quot;, roleName)</span>
+<span class="fc" id="L62">                .body(KeycloakMappers.toRepresentation(role)));</span>
+<span class="fc" id="L63">    }</span>
+
+    @Override
+    public void deleteRealmRole(String roleName) {
+<span class="fc" id="L67">        http.send(Call.of(HttpMethod.DELETE, &quot;eliminar rol &quot; + roleName, &quot;/roles/{role}&quot;, roleName));</span>
+<span class="fc" id="L68">    }</span>
+
+    // ---- client roles ------------------------------------------------------------------------------------
+
+    @Override
+    public List&lt;IdentityRole&gt; listClientRoles(String clientId) {
+<span class="fc" id="L74">        return KeycloakMappers.toDomainRoles(clientRoles(clientId));</span>
+    }
+
+    @Override
+    public Optional&lt;IdentityRole&gt; findClientRole(String clientId, String roleName) {
+<span class="fc" id="L79">        String internalId = clients.internalId(clientId);</span>
+        try {
+<span class="fc" id="L81">            return Optional.of(KeycloakMappers.toDomain(http.fetch(</span>
+<span class="fc" id="L82">                    Call.of(HttpMethod.GET, &quot;obtener rol &quot; + roleName + &quot; de &quot; + clientId,</span>
+                            &quot;/clients/{client}/roles/{role}&quot;, internalId, roleName),
+                    KeycloakRepresentations.RoleRepresentation.class)));
+<span class="fc" id="L85">        } catch (IdentityResourceNotFoundException notFound) {</span>
+<span class="fc" id="L86">            return Optional.empty();</span>
+        }
+    }
+
+    @Override
+    public void createClientRole(String clientId, IdentityRoleDraft role) {
+<span class="fc" id="L92">        clients.withInternalId(clientId, internalId -&gt; http.create(</span>
+<span class="fc" id="L93">                Call.of(HttpMethod.POST, &quot;crear rol &quot; + role.name() + &quot; en &quot; + clientId, &quot;/clients/{client}/roles&quot;, internalId)</span>
+<span class="fc" id="L94">                        .body(KeycloakMappers.toRepresentation(role))));</span>
+<span class="fc" id="L95">    }</span>
+
+    @Override
+    public void updateClientRole(String clientId, String roleName, IdentityRoleDraft role) {
+<span class="fc" id="L99">        clients.withInternalId(clientId, internalId -&gt; {</span>
+<span class="fc" id="L100">            http.send(Call.of(HttpMethod.PUT, &quot;actualizar rol &quot; + roleName + &quot; de &quot; + clientId,</span>
+                            &quot;/clients/{client}/roles/{role}&quot;, internalId, roleName)
+<span class="fc" id="L102">                    .body(KeycloakMappers.toRepresentation(role)));</span>
+<span class="fc" id="L103">            return null;</span>
+        });
+<span class="fc" id="L105">    }</span>
+
+    @Override
+    public void deleteClientRole(String clientId, String roleName) {
+<span class="fc" id="L109">        clients.withInternalId(clientId, internalId -&gt; {</span>
+<span class="fc" id="L110">            http.send(Call.of(HttpMethod.DELETE, &quot;eliminar rol &quot; + roleName + &quot; de &quot; + clientId,</span>
+                    &quot;/clients/{client}/roles/{role}&quot;, internalId, roleName));
+<span class="fc" id="L112">            return null;</span>
+        });
+<span class="fc" id="L114">    }</span>
+
+    // ---- composites --------------------------------------------------------------------------------------
+
+    @Override
+    public List&lt;IdentityRole&gt; listRealmRoleClientComposites(String realmRoleName, String clientId) {
+<span class="fc" id="L120">        return KeycloakMappers.toDomainRoles(clients.withInternalId(clientId, internalId -&gt; http.fetch(</span>
+<span class="fc" id="L121">                Call.of(HttpMethod.GET, &quot;listar compuestos de &quot; + realmRoleName + &quot; en &quot; + clientId,</span>
+                        &quot;/roles/{role}/composites/clients/{client}&quot;, realmRoleName, internalId),
+                ROLES)));
+    }
+
+    @Override
+    public void addClientCompositesToRealmRole(String realmRoleName, String clientId, Set&lt;String&gt; clientRoleNames) {
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        if (clientRoleNames.isEmpty()) {</span>
+<span class="fc" id="L129">            return;</span>
+        }
+<span class="fc" id="L131">        List&lt;KeycloakRepresentations.RoleRepresentation&gt; references = clientRoleReferences(clientId, clientRoleNames);</span>
+<span class="fc" id="L132">        http.send(Call.of(HttpMethod.POST, &quot;agregar compuestos a &quot; + realmRoleName, &quot;/roles/{role}/composites&quot;, realmRoleName)</span>
+<span class="fc" id="L133">                .body(references));</span>
+<span class="fc" id="L134">    }</span>
+
+    @Override
+    public void removeClientCompositesFromRealmRole(String realmRoleName, String clientId, Set&lt;String&gt; clientRoleNames) {
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        if (clientRoleNames.isEmpty()) {</span>
+<span class="fc" id="L139">            return;</span>
+        }
+<span class="fc" id="L141">        List&lt;KeycloakRepresentations.RoleRepresentation&gt; references = clientRoleReferences(clientId, clientRoleNames);</span>
+<span class="fc" id="L142">        http.send(Call.of(HttpMethod.DELETE, &quot;quitar compuestos de &quot; + realmRoleName, &quot;/roles/{role}/composites&quot;, realmRoleName)</span>
+<span class="fc" id="L143">                .body(references));</span>
+<span class="fc" id="L144">    }</span>
+
+    // ---- holders -----------------------------------------------------------------------------------------
+
+    @Override
+    public List&lt;IdentityUser&gt; listUsersWithRealmRole(String roleName, int first, int max) {
+<span class="fc" id="L150">        return KeycloakMappers.toDomainUsers(http.fetch(</span>
+<span class="fc" id="L151">                Call.of(HttpMethod.GET, &quot;usuarios con rol &quot; + roleName, &quot;/roles/{role}/users&quot;, roleName)</span>
+<span class="fc" id="L152">                        .query(&quot;first&quot;, first).query(&quot;max&quot;, max).query(&quot;briefRepresentation&quot;, false),</span>
+                USERS));
+    }
+
+    @Override
+    public List&lt;IdentityUser&gt; listUsersWithClientRole(String clientId, String roleName, int first, int max) {
+<span class="fc" id="L158">        return KeycloakMappers.toDomainUsers(clients.withInternalId(clientId, internalId -&gt; http.fetch(</span>
+<span class="fc" id="L159">                Call.of(HttpMethod.GET, &quot;usuarios con &quot; + roleName + &quot; de &quot; + clientId,</span>
+                                &quot;/clients/{client}/roles/{role}/users&quot;, internalId, roleName)
+<span class="fc" id="L161">                        .query(&quot;first&quot;, first).query(&quot;max&quot;, max).query(&quot;briefRepresentation&quot;, false),</span>
+                USERS)));
+    }
+
+    // ---- helpers shared with the role-mapping adapter ----------------------------------------------------
+
+    KeycloakRepresentations.RoleRepresentation realmRole(String roleName) {
+<span class="fc" id="L168">        return http.fetch(Call.of(HttpMethod.GET, &quot;obtener rol &quot; + roleName, &quot;/roles/{role}&quot;, roleName),</span>
+                KeycloakRepresentations.RoleRepresentation.class);
+    }
+
+    List&lt;KeycloakRepresentations.RoleRepresentation&gt; clientRoles(String clientId) {
+<span class="fc" id="L173">        return clients.withInternalId(clientId, internalId -&gt; http.fetch(</span>
+<span class="fc" id="L174">                Call.of(HttpMethod.GET, &quot;listar roles de &quot; + clientId, &quot;/clients/{client}/roles&quot;, internalId)</span>
+<span class="fc" id="L175">                        .query(&quot;briefRepresentation&quot;, false),</span>
+                ROLES));
+    }
+
+    /** Resolves role names to the {@code id + name} references the API expects; fails listing every unknown name. */
+    List&lt;KeycloakRepresentations.RoleRepresentation&gt; clientRoleReferences(String clientId, Set&lt;String&gt; names) {
+<span class="fc" id="L181">        List&lt;KeycloakRepresentations.RoleRepresentation&gt; existing = clientRoles(clientId);</span>
+<span class="pc bpc" id="L182" title="1 of 2 branches missed.">        List&lt;KeycloakRepresentations.RoleRepresentation&gt; found = existing == null ? List.of() : existing.stream()</span>
+<span class="fc" id="L183">                .filter(role -&gt; names.contains(role.name()))</span>
+<span class="fc" id="L184">                .map(KeycloakRepresentations.RoleRepresentation::reference)</span>
+<span class="fc" id="L185">                .toList();</span>
+<span class="fc bfc" id="L186" title="All 2 branches covered.">        if (found.size() != names.size()) {</span>
+<span class="fc" id="L187">            Set&lt;String&gt; missing = new TreeSet&lt;&gt;(names);</span>
+<span class="pc" id="L188">            found.forEach(role -&gt; missing.remove(role.name()));</span>
+<span class="fc" id="L189">            throw new IdentityResourceNotFoundException(</span>
+                    &quot;No existen en Keycloak los roles &quot; + missing + &quot; del cliente &quot; + clientId + &quot;.&quot;);
+        }
+<span class="fc" id="L192">        return found;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

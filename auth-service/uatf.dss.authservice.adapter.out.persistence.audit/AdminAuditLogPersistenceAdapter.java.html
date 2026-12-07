@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminAuditLogPersistenceAdapter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.persistence.audit</a> &gt; <span class="el_source">AdminAuditLogPersistenceAdapter.java</span></div><h1>AdminAuditLogPersistenceAdapter.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.persistence.audit;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+import uatf.dss.authservice.application.port.in.AdminAuditCursor;
+import uatf.dss.authservice.application.port.in.ListAdminAuditQuery;
+import uatf.dss.authservice.application.port.out.AdminAuditLogRepository;
+import uatf.dss.authservice.domain.model.audit.AdminAuditEntry;
+import uatf.dss.authservice.domain.model.audit.AuditActor;
+import uatf.dss.authservice.domain.model.audit.AuditOutcome;
+import uatf.dss.authservice.domain.model.audit.AuditTargetType;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * {@link AdminAuditLogRepository} on the {@code admin_audit_log} table (V7), with JSON snapshots in {@code jsonb}.
+ * Reads (listing and keyset scan) go through Spring Data JPA; writes stay on JDBC so that their transaction
+ * semantics (joined or REQUIRES_NEW) are untouched.
+ */
+@Repository
+public class AdminAuditLogPersistenceAdapter implements AdminAuditLogRepository {
+
+<span class="fc" id="L34">    private static final TypeReference&lt;Map&lt;String, Object&gt;&gt; JSON_OBJECT = new TypeReference&lt;&gt;() {</span>
+    };
+    private static final String COLUMNS = &quot;id, occurred_at, actor_keycloak_id, actor_username, action, target_type, &quot;
+            + &quot;target_id, before_state, after_state, ip_address, outcome, failure_reason, completed_at&quot;;
+
+    private final JdbcTemplate jdbcTemplate;
+    private final SpringDataAdminAuditLogRepository springData;
+    private final JsonMapper jsonMapper;
+
+    public AdminAuditLogPersistenceAdapter(JdbcTemplate jdbcTemplate, SpringDataAdminAuditLogRepository springData,
+<span class="fc" id="L44">                                           JsonMapper jsonMapper) {</span>
+<span class="fc" id="L45">        this.jdbcTemplate = jdbcTemplate;</span>
+<span class="fc" id="L46">        this.springData = springData;</span>
+<span class="fc" id="L47">        this.jsonMapper = jsonMapper;</span>
+<span class="fc" id="L48">    }</span>
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void append(AdminAuditEntry entry) {
+<span class="fc" id="L53">        insert(entry);</span>
+<span class="fc" id="L54">    }</span>
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void appendIndependently(AdminAuditEntry entry) {
+<span class="fc" id="L59">        insert(entry);</span>
+<span class="fc" id="L60">    }</span>
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void completeIndependently(AdminAuditEntry entry) {
+<span class="fc" id="L65">        int updated = jdbcTemplate.update(&quot;&quot;&quot;</span>
+                        UPDATE admin_audit_log
+                           SET outcome = ?, after_state = CAST(? AS jsonb), failure_reason = ?, completed_at = ?
+                         WHERE id = ?&quot;&quot;&quot;,
+<span class="fc" id="L69">                entry.outcome().name(), json(entry.after()), entry.failureReason(), timestamp(entry.completedAt()),</span>
+<span class="fc" id="L70">                entry.id());</span>
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">        if (updated == 0) {</span>
+<span class="nc" id="L72">            insert(entry);</span>
+        }
+<span class="fc" id="L74">    }</span>
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page&lt;AdminAuditEntry&gt; search(ListAdminAuditQuery query, Pageable pageable) {
+        // Only page and size are taken from the caller: the order is fixed by the specification.
+<span class="fc" id="L80">        return springData.findAll(AdminAuditSpecifications.page(query),</span>
+<span class="fc" id="L81">                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())).map(this::toEntry);</span>
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List&lt;AdminAuditEntry&gt; scroll(ListAdminAuditQuery filters, AdminAuditCursor after, int limit) {
+<span class="fc" id="L87">        List&lt;AdminAuditLogEntity&gt; rows = springData.findBy(AdminAuditSpecifications.scroll(filters, after),</span>
+<span class="fc" id="L88">                query -&gt; query.limit(limit).all());</span>
+<span class="fc" id="L89">        return rows.stream().map(this::toEntry).toList();</span>
+    }
+
+    private void insert(AdminAuditEntry entry) {
+<span class="fc" id="L93">        jdbcTemplate.update(&quot;INSERT INTO admin_audit_log (&quot; + COLUMNS + &quot;) VALUES &quot;</span>
+                        + &quot;(?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?)&quot;,
+<span class="fc" id="L95">                entry.id(), timestamp(entry.occurredAt()), entry.actor().keycloakId(), entry.actor().username(),</span>
+<span class="fc" id="L96">                entry.action(), entry.targetType().name(), entry.targetId(), json(entry.before()), json(entry.after()),</span>
+<span class="fc" id="L97">                entry.actor().ipAddress(), entry.outcome().name(), entry.failureReason(),</span>
+<span class="fc" id="L98">                timestamp(entry.completedAt()));</span>
+<span class="fc" id="L99">    }</span>
+
+    private AdminAuditEntry toEntry(AdminAuditLogEntity row) {
+<span class="fc" id="L102">        return new AdminAuditEntry(</span>
+<span class="fc" id="L103">                row.getId(),</span>
+<span class="fc" id="L104">                row.getOccurredAt(),</span>
+<span class="fc" id="L105">                new AuditActor(row.getActorKeycloakId(), row.getActorUsername(), row.getIpAddress()),</span>
+<span class="fc" id="L106">                row.getAction(),</span>
+<span class="fc" id="L107">                AuditTargetType.valueOf(row.getTargetType()),</span>
+<span class="fc" id="L108">                row.getTargetId(),</span>
+<span class="fc" id="L109">                map(row.getBeforeState()),</span>
+<span class="fc" id="L110">                map(row.getAfterState()),</span>
+<span class="fc" id="L111">                AuditOutcome.valueOf(row.getOutcome()),</span>
+<span class="fc" id="L112">                row.getFailureReason(),</span>
+<span class="fc" id="L113">                row.getCompletedAt());</span>
+    }
+
+    private String json(Map&lt;String, Object&gt; value) {
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        return value == null ? null : jsonMapper.writeValueAsString(value);</span>
+    }
+
+    private Map&lt;String, Object&gt; map(String json) {
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        return json == null ? null : jsonMapper.readValue(json, JSON_OBJECT);</span>
+    }
+
+    private static Timestamp timestamp(Instant instant) {
+<span class="fc bfc" id="L125" title="All 2 branches covered.">        return instant == null ? null : Timestamp.from(instant);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

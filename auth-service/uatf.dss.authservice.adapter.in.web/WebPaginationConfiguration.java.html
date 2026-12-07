@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>WebPaginationConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.web</a> &gt; <span class="el_source">WebPaginationConfiguration.java</span></div><h1>WebPaginationConfiguration.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.web;
+
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
+import org.springframework.web.method.support.HandlerMethodArgumentResolver;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.util.List;
+
+/**
+ * Makes {@link StrictPageableHandlerMethodArgumentResolver} the resolver of {@code Pageable} (IAM-029).
+ *
+ * &lt;p&gt;Boot's {@code DataWebAutoConfiguration} is {@code @ConditionalOnMissingBean(PageableHandlerMethodArgumentResolver)}
+ * as a whole: declaring this bean makes it, and the {@code @EnableSpringDataWebSupport} it imports, back off. That
+ * leaves no Spring Data resolver that could correct {@code size} or {@code page} before this one rejects them.
+ * It lives in {@code adapter.in.web} because the architecture rules forbid {@code configuration} to depend on the web
+ * adapter and the web adapter to depend on {@code configuration}. {@code PaginationContextTest} guards that there is
+ * exactly one.
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(PaginationProperties.class)
+<span class="fc" id="L24">public class WebPaginationConfiguration {</span>
+
+    @Bean
+    public PageableHandlerMethodArgumentResolver pageableResolver(PaginationProperties properties) {
+<span class="fc" id="L28">        return new StrictPageableHandlerMethodArgumentResolver(properties.maxPageSize());</span>
+    }
+
+    @Bean
+    public WebMvcConfigurer pageableArgumentResolverConfigurer(PageableHandlerMethodArgumentResolver pageableResolver) {
+<span class="fc" id="L33">        return new WebMvcConfigurer() {</span>
+            @Override
+            public void addArgumentResolvers(List&lt;HandlerMethodArgumentResolver&gt; resolvers) {
+<span class="fc" id="L36">                resolvers.add(pageableResolver);</span>
+<span class="fc" id="L37">            }</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

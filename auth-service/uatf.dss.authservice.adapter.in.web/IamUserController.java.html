@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IamUserController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.web</a> &gt; <span class="el_source">IamUserController.java</span></div><h1>IamUserController.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import uatf.dss.authservice.application.port.in.IamUserAdministrationUseCase;
+import uatf.dss.authservice.application.port.in.IamUserCommands;
+import uatf.dss.authservice.application.port.in.IamUserViews;
+import uatf.dss.authservice.domain.model.identity.IdentityRequiredAction;
+
+import java.net.URI;
+import java.time.Duration;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * User administration in Keycloak from the admin portal (IAM-006). {@code {userId}} is the local user id exposed by
+ * {@code /admin/users}. Every write is audited and requires {@code iam:users:write} (temporary passwords: {@code iam:users:credentials}); reads require
+ * {@code iam:users:read}.
+ */
+@Validated
+@RestController
+@RequestMapping(&quot;/admin/iam/users&quot;)
+@Tag(name = &quot;Administración&quot;)
+@SecurityRequirement(name = &quot;bearerAuth&quot;)
+public class IamUserController {
+
+    private final IamUserAdministrationUseCase useCase;
+
+<span class="fc" id="L54">    public IamUserController(IamUserAdministrationUseCase useCase) {</span>
+<span class="fc" id="L55">        this.useCase = useCase;</span>
+<span class="fc" id="L56">    }</span>
+
+<span class="fc" id="L58">    public record CreateUserRequest(</span>
+            @NotBlank @Pattern(regexp = &quot;^[A-Za-z0-9._@-]{3,255}$&quot;,
+                    message = &quot;username: 3 a 255 caracteres; letras, números, punto, guion, guion bajo o @&quot;)
+            String username,
+            @NotBlank @Email @Size(max = 255) String email,
+            @Size(max = 255) String firstName,
+            @Size(max = 255) String lastName,
+            Boolean enabled,
+            Boolean sendInvitation) {
+    }
+
+<span class="fc" id="L69">    public record UpdateUserRequest(</span>
+            @Email @Size(max = 255) String email,
+            @Size(max = 255) String firstName,
+            @Size(max = 255) String lastName,
+            Boolean enabled) {
+    }
+
+<span class="fc" id="L76">    public record ActionsEmailRequest(</span>
+            @NotEmpty Set&lt;@NotNull IdentityRequiredAction&gt; actions,
+            @Min(1) @Max(720) Integer lifespanHours) {
+    }
+
+<span class="fc" id="L81">    public record ReplaceRolesRequest(@NotNull Set&lt;@NotBlank @Size(max = 255) String&gt; roles) {</span>
+    }
+
+<span class="fc" id="L84">    public record ReplacePermissionsRequest(@NotNull Set&lt;@NotBlank @Size(max = 255) String&gt; permissions) {</span>
+    }
+
+    @PostMapping
+    @PreAuthorize(&quot;hasAuthority('iam:users:write')&quot;)
+    @Operation(summary = &quot;Crear un usuario en Keycloak&quot;,
+            description = &quot;Crea el usuario sin contraseña y, salvo sendInvitation=false, le envía el correo para &quot;
+                    + &quot;definir la contraseña y verificar el correo.&quot;)
+    public ResponseEntity&lt;IamUserViews.IamUser&gt; create(@Valid @RequestBody CreateUserRequest request,
+                                                       JwtAuthenticationToken authentication,
+                                                       HttpServletRequest httpRequest) {
+<span class="fc" id="L95">        IamUserViews.IamUser created = useCase.createUser(new IamUserCommands.CreateUser(</span>
+<span class="fc" id="L96">                AuditActors.from(authentication, httpRequest), request.username(), request.email(),</span>
+<span class="pc bpc" id="L97" title="1 of 2 branches missed.">                request.firstName(), request.lastName(), !Boolean.FALSE.equals(request.enabled()),</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">                !Boolean.FALSE.equals(request.sendInvitation())));</span>
+<span class="fc" id="L99">        return ResponseEntity.created(URI.create(&quot;/admin/users/&quot; + created.id())).body(created);</span>
+    }
+
+    @PatchMapping(&quot;/{userId}&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:users:write')&quot;)
+    @Operation(summary = &quot;Actualizar datos básicos o activar/desactivar un usuario&quot;)
+    public ResponseEntity&lt;IamUserViews.IamUser&gt; update(@PathVariable UUID userId,
+                                                       @Valid @RequestBody UpdateUserRequest request,
+                                                       JwtAuthenticationToken authentication,
+                                                       HttpServletRequest httpRequest) {
+<span class="fc" id="L109">        return ResponseEntity.ok(useCase.updateUser(new IamUserCommands.UpdateUser(</span>
+<span class="fc" id="L110">                AuditActors.from(authentication, httpRequest), userId, request.email(), request.firstName(),</span>
+<span class="fc" id="L111">                request.lastName(), request.enabled())));</span>
+    }
+
+    @PostMapping(&quot;/{userId}/actions-email&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:users:write')&quot;)
+    @Operation(summary = &quot;Enviar acciones requeridas por correo&quot;,
+            description = &quot;Reenvía la invitación o pide restablecer la contraseña (UPDATE_PASSWORD).&quot;)
+    public ResponseEntity&lt;Void&gt; sendActionsEmail(@PathVariable UUID userId,
+                                                 @Valid @RequestBody ActionsEmailRequest request,
+                                                 JwtAuthenticationToken authentication,
+                                                 HttpServletRequest httpRequest) {
+<span class="pc" id="L122">        useCase.sendActionsEmail(new IamUserCommands.SendActionsEmail(AuditActors.from(authentication, httpRequest),</span>
+<span class="fc" id="L123">                userId, request.actions(),</span>
+<span class="pc bpc" id="L124" title="1 of 2 branches missed.">                request.lifespanHours() == null ? null : Duration.ofHours(request.lifespanHours())));</span>
+<span class="nc" id="L125">        return ResponseEntity.status(HttpStatus.ACCEPTED).build();</span>
+    }
+
+    @PostMapping(&quot;/{userId}/temporary-password&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:users:credentials')&quot;)
+    @Operation(summary = &quot;Generar una contraseña temporal&quot;,
+            description = &quot;La establece en Keycloak (el usuario debe cambiarla al iniciar sesión), cierra sus sesiones &quot;
+                    + &quot;y la devuelve una sola vez. No aplica a uno mismo, a usuarios desactivados ni a SUPERADMIN.&quot;)
+    public ResponseEntity&lt;IamUserViews.TemporaryPassword&gt; temporaryPassword(@PathVariable UUID userId,
+                                                                            JwtAuthenticationToken authentication,
+                                                                            HttpServletRequest httpRequest) {
+<span class="fc" id="L136">        return ResponseEntity.ok()</span>
+<span class="fc" id="L137">                .cacheControl(CacheControl.noStore())</span>
+<span class="fc" id="L138">                .body(useCase.generateTemporaryPassword(new IamUserCommands.GenerateTemporaryPassword(</span>
+<span class="fc" id="L139">                        AuditActors.from(authentication, httpRequest), userId)));</span>
+    }
+
+    @GetMapping(&quot;/{userId}/roles&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:users:read')&quot;)
+    @Operation(summary = &quot;Roles del realm del usuario (directos y efectivos)&quot;)
+    public ResponseEntity&lt;IamUserViews.IamAssignments&gt; roles(@PathVariable UUID userId) {
+<span class="fc" id="L146">        return ResponseEntity.ok(useCase.getRoles(userId));</span>
+    }
+
+    @PutMapping(&quot;/{userId}/roles&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:users:write')&quot;)
+    @Operation(summary = &quot;Reemplazar los roles del realm asignados directamente&quot;)
+    public ResponseEntity&lt;IamUserViews.IamAssignments&gt; replaceRoles(@PathVariable UUID userId,
+                                                                    @Valid @RequestBody ReplaceRolesRequest request,
+                                                                    JwtAuthenticationToken authentication,
+                                                                    HttpServletRequest httpRequest) {
+<span class="fc" id="L156">        return ResponseEntity.ok(useCase.replaceRoles(new IamUserCommands.ReplaceRoles(</span>
+<span class="fc" id="L157">                AuditActors.from(authentication, httpRequest), userId, request.roles())));</span>
+    }
+
+    @GetMapping(&quot;/{userId}/permissions&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:users:read')&quot;)
+    @Operation(summary = &quot;Permisos del usuario (directos y heredados de sus roles)&quot;)
+    public ResponseEntity&lt;IamUserViews.IamAssignments&gt; permissions(@PathVariable UUID userId) {
+<span class="fc" id="L164">        return ResponseEntity.ok(useCase.getPermissions(userId));</span>
+    }
+
+    @PutMapping(&quot;/{userId}/permissions&quot;)
+    @PreAuthorize(&quot;hasAuthority('iam:users:write')&quot;)
+    @Operation(summary = &quot;Reemplazar los permisos asignados directamente al usuario&quot;)
+    public ResponseEntity&lt;IamUserViews.IamAssignments&gt; replacePermissions(
+            @PathVariable UUID userId,
+            @Valid @RequestBody ReplacePermissionsRequest request,
+            JwtAuthenticationToken authentication,
+            HttpServletRequest httpRequest) {
+<span class="fc" id="L175">        return ResponseEntity.ok(useCase.replacePermissions(new IamUserCommands.ReplacePermissions(</span>
+<span class="fc" id="L176">                AuditActors.from(authentication, httpRequest), userId, request.permissions())));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

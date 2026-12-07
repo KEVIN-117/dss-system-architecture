@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KeycloakRoleMappingAdapter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.keycloak</a> &gt; <span class="el_source">KeycloakRoleMappingAdapter.java</span></div><h1>KeycloakRoleMappingAdapter.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.keycloak;
+
+import org.springframework.http.HttpMethod;
+import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
+import uatf.dss.authservice.domain.model.identity.IdentityRole;
+
+import java.util.List;
+import java.util.Set;
+
+import static uatf.dss.authservice.adapter.out.keycloak.KeycloakAdminHttpClient.Call;
+import static uatf.dss.authservice.adapter.out.keycloak.KeycloakRoleAdminAdapter.ROLES;
+
+/** {@link IdentityRoleMappingPort} on {@code /users/{id}/role-mappings}. */
+class KeycloakRoleMappingAdapter implements IdentityRoleMappingPort {
+
+    private final KeycloakAdminHttpClient http;
+    private final KeycloakClientIdResolver clients;
+    private final KeycloakRoleAdminAdapter roles;
+
+    KeycloakRoleMappingAdapter(KeycloakAdminHttpClient http, KeycloakClientIdResolver clients,
+<span class="fc" id="L21">                               KeycloakRoleAdminAdapter roles) {</span>
+<span class="fc" id="L22">        this.http = http;</span>
+<span class="fc" id="L23">        this.clients = clients;</span>
+<span class="fc" id="L24">        this.roles = roles;</span>
+<span class="fc" id="L25">    }</span>
+
+    @Override
+    public List&lt;IdentityRole&gt; listUserRealmRoles(String userId, boolean effective) {
+<span class="fc bfc" id="L29" title="All 2 branches covered.">        String path = effective ? &quot;/users/{id}/role-mappings/realm/composite&quot; : &quot;/users/{id}/role-mappings/realm&quot;;</span>
+<span class="fc" id="L30">        return KeycloakMappers.toDomainRoles(http.fetch(</span>
+<span class="fc" id="L31">                Call.of(HttpMethod.GET, &quot;roles del realm de &quot; + userId, path, userId)</span>
+<span class="fc bfc" id="L32" title="All 2 branches covered.">                        .query(&quot;briefRepresentation&quot;, effective ? false : null),</span>
+                ROLES));
+    }
+
+    @Override
+    public void addUserRealmRoles(String userId, Set&lt;String&gt; roleNames) {
+<span class="fc bfc" id="L38" title="All 2 branches covered.">        if (roleNames.isEmpty()) {</span>
+<span class="fc" id="L39">            return;</span>
+        }
+<span class="fc" id="L41">        http.send(Call.of(HttpMethod.POST, &quot;asignar roles del realm a &quot; + userId, &quot;/users/{id}/role-mappings/realm&quot;, userId)</span>
+<span class="fc" id="L42">                .body(realmRoleReferences(roleNames)));</span>
+<span class="fc" id="L43">    }</span>
+
+    @Override
+    public void removeUserRealmRoles(String userId, Set&lt;String&gt; roleNames) {
+<span class="fc bfc" id="L47" title="All 2 branches covered.">        if (roleNames.isEmpty()) {</span>
+<span class="fc" id="L48">            return;</span>
+        }
+<span class="fc" id="L50">        http.send(Call.of(HttpMethod.DELETE, &quot;quitar roles del realm a &quot; + userId, &quot;/users/{id}/role-mappings/realm&quot;, userId)</span>
+<span class="fc" id="L51">                .body(realmRoleReferences(roleNames)));</span>
+<span class="fc" id="L52">    }</span>
+
+    @Override
+    public List&lt;IdentityRole&gt; listUserClientRoles(String userId, String clientId, boolean effective) {
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        String path = effective</span>
+<span class="fc" id="L57">                ? &quot;/users/{id}/role-mappings/clients/{client}/composite&quot;</span>
+<span class="fc" id="L58">                : &quot;/users/{id}/role-mappings/clients/{client}&quot;;</span>
+<span class="fc" id="L59">        return KeycloakMappers.toDomainRoles(clients.withInternalId(clientId, internalId -&gt; http.fetch(</span>
+<span class="fc" id="L60">                Call.of(HttpMethod.GET, &quot;roles de &quot; + clientId + &quot; de &quot; + userId, path, userId, internalId)</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">                        .query(&quot;briefRepresentation&quot;, effective ? false : null),</span>
+                ROLES)));
+    }
+
+    @Override
+    public void addUserClientRoles(String userId, String clientId, Set&lt;String&gt; roleNames) {
+<span class="fc bfc" id="L67" title="All 2 branches covered.">        if (roleNames.isEmpty()) {</span>
+<span class="fc" id="L68">            return;</span>
+        }
+<span class="fc" id="L70">        List&lt;KeycloakRepresentations.RoleRepresentation&gt; references = roles.clientRoleReferences(clientId, roleNames);</span>
+<span class="fc" id="L71">        clients.withInternalId(clientId, internalId -&gt; {</span>
+<span class="fc" id="L72">            http.send(Call.of(HttpMethod.POST, &quot;asignar roles de &quot; + clientId + &quot; a &quot; + userId,</span>
+<span class="fc" id="L73">                    &quot;/users/{id}/role-mappings/clients/{client}&quot;, userId, internalId).body(references));</span>
+<span class="fc" id="L74">            return null;</span>
+        });
+<span class="fc" id="L76">    }</span>
+
+    @Override
+    public void removeUserClientRoles(String userId, String clientId, Set&lt;String&gt; roleNames) {
+<span class="fc bfc" id="L80" title="All 2 branches covered.">        if (roleNames.isEmpty()) {</span>
+<span class="fc" id="L81">            return;</span>
+        }
+<span class="fc" id="L83">        List&lt;KeycloakRepresentations.RoleRepresentation&gt; references = roles.clientRoleReferences(clientId, roleNames);</span>
+<span class="fc" id="L84">        clients.withInternalId(clientId, internalId -&gt; {</span>
+<span class="fc" id="L85">            http.send(Call.of(HttpMethod.DELETE, &quot;quitar roles de &quot; + clientId + &quot; a &quot; + userId,</span>
+<span class="fc" id="L86">                    &quot;/users/{id}/role-mappings/clients/{client}&quot;, userId, internalId).body(references));</span>
+<span class="fc" id="L87">            return null;</span>
+        });
+<span class="fc" id="L89">    }</span>
+
+    private List&lt;KeycloakRepresentations.RoleRepresentation&gt; realmRoleReferences(Set&lt;String&gt; roleNames) {
+<span class="fc" id="L92">        return roleNames.stream().sorted()</span>
+<span class="fc" id="L93">                .map(roles::realmRole)</span>
+<span class="fc" id="L94">                .map(KeycloakRepresentations.RoleRepresentation::reference)</span>
+<span class="fc" id="L95">                .toList();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

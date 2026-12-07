@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserAcademicScope.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.port.in</a> &gt; <span class="el_source">UserAcademicScope.java</span></div><h1>UserAcademicScope.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.port.in;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Service-to-service view of what a user may see in analytics: the DSS role snapshot and the
+ * academic contexts assigned in auth-service. Consumed by olap-service to pick Mondrian roles.
+ *
+ * &lt;p&gt;Deliberately carries no personal data (no username, email or names) and no internal ids.
+ *
+ * @param keycloakId the Keycloak subject the scope belongs to
+ * @param active     whether the user is active; consumers must deny inactive users
+ * @param roles      role snapshot, upper-case without the {@code ROLE_} prefix, sorted, de-duplicated
+ * @param contexts   assigned academic contexts (empty for RECTOR/SUPERADMIN)
+ */
+public record UserAcademicScope(
+        UUID keycloakId,
+        boolean active,
+        List&lt;String&gt; roles,
+        List&lt;Context&gt; contexts
+) {
+<span class="fc" id="L23">    public UserAcademicScope {</span>
+<span class="fc" id="L24">        roles = List.copyOf(roles);</span>
+<span class="fc" id="L25">        contexts = List.copyOf(contexts);</span>
+<span class="fc" id="L26">    }</span>
+
+    /** One academic context: a faculty, optionally narrowed to one career of that faculty. */
+<span class="fc" id="L29">    public record Context(Integer facultyId, String careerId) {}</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

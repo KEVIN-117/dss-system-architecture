@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RabbitMessagingConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.messaging</a> &gt; <span class="el_source">RabbitMessagingConfiguration.java</span></div><h1>RabbitMessagingConfiguration.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.messaging;
+
+import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.DirectExchange;
+import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.QueueBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration(proxyBeanMethods = false)
+<span class="fc" id="L12">public class RabbitMessagingConfiguration {</span>
+    public static final String USER_EVENTS_QUEUE = &quot;keycloak.user.events&quot;;
+    public static final String DEAD_LETTER_EXCHANGE = &quot;keycloak.user.events.dlx&quot;;
+    public static final String DEAD_LETTER_QUEUE = &quot;keycloak.user.events.dlq&quot;;
+    public static final String DEAD_LETTER_ROUTING_KEY = &quot;keycloak.user.events.dead&quot;;
+
+    @Bean
+    Queue keycloakUserEventsQueue() {
+<span class="fc" id="L20">        return QueueBuilder.durable(USER_EVENTS_QUEUE)</span>
+<span class="fc" id="L21">                .withArgument(&quot;x-dead-letter-exchange&quot;, DEAD_LETTER_EXCHANGE)</span>
+<span class="fc" id="L22">                .withArgument(&quot;x-dead-letter-routing-key&quot;, DEAD_LETTER_ROUTING_KEY)</span>
+<span class="fc" id="L23">                .build();</span>
+    }
+
+    @Bean
+    DirectExchange keycloakUserEventsDeadLetterExchange() {
+<span class="fc" id="L28">        return new DirectExchange(DEAD_LETTER_EXCHANGE, true, false);</span>
+    }
+
+    @Bean
+    Queue keycloakUserEventsDeadLetterQueue() {
+<span class="fc" id="L33">        return QueueBuilder.durable(DEAD_LETTER_QUEUE).build();</span>
+    }
+
+    @Bean
+    Binding keycloakUserEventsDeadLetterBinding(
+            Queue keycloakUserEventsDeadLetterQueue,
+            DirectExchange keycloakUserEventsDeadLetterExchange) {
+<span class="fc" id="L40">        return BindingBuilder.bind(keycloakUserEventsDeadLetterQueue)</span>
+<span class="fc" id="L41">                .to(keycloakUserEventsDeadLetterExchange)</span>
+<span class="fc" id="L42">                .with(DEAD_LETTER_ROUTING_KEY);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

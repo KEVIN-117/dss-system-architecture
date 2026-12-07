@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ClientIpResolver.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.shared</a> &gt; <span class="el_source">ClientIpResolver.java</span></div><h1>ClientIpResolver.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.shared;
+
+import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.NonNull;
+
+/**
+ * Resolves the client IP of an HTTP request for audit purposes. Moved from {@code AuditLoggingListener} (IAM-005)
+ * so that the login audit log and the administrative audit log apply exactly the same trust rules.
+ */
+public final class ClientIpResolver {
+
+    private ClientIpResolver() {
+    }
+
+    public static String resolve(HttpServletRequest request) {
+<span class="fc" id="L16">        return getClientIp(request);</span>
+    }
+
+    /**
+     * Extracts the client IP address in a way that is safer for audit logging.
+     * Assumptions:
+     * - When deployed behind a trusted reverse proxy (e.g. ingress/load-balancer),
+     *   the proxy terminates the connection and sets/cleans IP-related headers.
+     * - When the service is hit directly (no proxy), we do NOT trust client‑controlled
+     *   headers and instead use {@link HttpServletRequest#getRemoteAddr()}.
+     * Strategy:
+     * - If the remote address looks like a proxy address (loopback/private RFC1918),
+     *   we preferentially use proxy-populated headers (X-Real-IP, Forwarded, X-Forwarded-For).
+     * - Otherwise, we fall back to remoteAddr to avoid trusting spoofable headers.
+     */
+    private static String getClientIp(HttpServletRequest request) {
+<span class="pc bpc" id="L32" title="1 of 2 branches missed.">        if (request == null) {</span>
+<span class="nc" id="L33">            return &quot;&quot;;</span>
+        }
+
+<span class="fc" id="L36">        String remoteAddr = request.getRemoteAddr();</span>
+        // If this does not look like a proxy address, prefer the direct remote address
+<span class="pc bpc" id="L38" title="1 of 2 branches missed.">        if (!isLikelyProxyAddress(remoteAddr)) {</span>
+<span class="nc" id="L39">            return remoteAddr;</span>
+        }
+
+        // Prefer X-Real-IP if present (commonly set by Nginx / some proxies)
+<span class="fc" id="L43">        String realIp = trimToNull(request.getHeader(&quot;X-Real-IP&quot;));</span>
+<span class="pc bpc" id="L44" title="1 of 2 branches missed.">        if (realIp != null) {</span>
+<span class="nc" id="L45">            return realIp;</span>
+        }
+
+        // RFC 7239 Forwarded header: e.g. &quot;for=203.0.113.43;proto=https;host=example.com&quot;
+<span class="fc" id="L49">        String forwarded = trimToNull(request.getHeader(&quot;Forwarded&quot;));</span>
+<span class="pc bpc" id="L50" title="1 of 2 branches missed.">        if (forwarded != null) {</span>
+<span class="nc" id="L51">            String forwardedIp = extractIpFromForwardedHeader(forwarded);</span>
+<span class="nc bnc" id="L52" title="All 2 branches missed.">            if (forwardedIp != null) {</span>
+<span class="nc" id="L53">                return forwardedIp;</span>
+            }
+        }
+
+        // X-Forwarded-For: first value is the original client IP if proxy is trusted
+<span class="fc" id="L58">        String xff = trimToNull(request.getHeader(&quot;X-Forwarded-For&quot;));</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">        if (xff != null) {</span>
+<span class="fc" id="L60">            String[] parts = xff.split(&quot;,&quot;);</span>
+<span class="pc bpc" id="L61" title="1 of 2 branches missed.">            if (parts.length &gt; 0) {</span>
+<span class="fc" id="L62">                String candidate = parts[0].trim();</span>
+<span class="pc bpc" id="L63" title="1 of 2 branches missed.">                if (!candidate.isEmpty()) {</span>
+<span class="fc" id="L64">                    return candidate;</span>
+                }
+            }
+        }
+<span class="fc" id="L68">        return remoteAddr;</span>
+    }
+
+    /**
+     * Heuristic: treat loopback and RFC1918 private addresses as &quot;likely proxy&quot; addresses.
+     * This avoids trusting spoofable headers when the remote peer is a public client.
+     */
+    private static boolean isLikelyProxyAddress(String ip) {
+<span class="pc bpc" id="L76" title="1 of 2 branches missed.">        if (ip == null) {</span>
+<span class="nc" id="L77">            return false;</span>
+        }
+        // IPv4 private ranges and loopback
+<span class="pc bpc" id="L80" title="3 of 6 branches missed.">        if (ip.startsWith(&quot;127.&quot;) || ip.startsWith(&quot;10.&quot;) || ip.startsWith(&quot;192.168.&quot;)) {</span>
+<span class="fc" id="L81">            return true;</span>
+        }
+        // 172.16.0.0 - 172.31.255.255
+<span class="nc bnc" id="L84" title="All 2 branches missed.">        if (ip.startsWith(&quot;172.&quot;)) {</span>
+<span class="nc" id="L85">            String[] parts = ip.split(&quot;\\.&quot;);</span>
+<span class="nc bnc" id="L86" title="All 2 branches missed.">            if (parts.length &gt;= 2) {</span>
+                try {
+<span class="nc" id="L88">                    int secondOctet = Integer.parseInt(parts[1]);</span>
+<span class="nc bnc" id="L89" title="All 4 branches missed.">                    if (secondOctet &gt;= 16 &amp;&amp; secondOctet &lt;= 31) {</span>
+<span class="nc" id="L90">                        return true;</span>
+                    }
+<span class="nc" id="L92">                } catch (NumberFormatException ignored) {</span>
+                    // fall through to false
+<span class="nc" id="L94">                }</span>
+            }
+        }
+        // IPv6 loopback
+<span class="nc" id="L98">        return &quot;::1&quot;.equals(ip);</span>
+    }
+
+    private static String trimToNull(String value) {
+<span class="fc bfc" id="L102" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L103">            return null;</span>
+        }
+<span class="fc" id="L105">        String trimmed = value.trim();</span>
+<span class="pc bpc" id="L106" title="1 of 2 branches missed.">        return trimmed.isEmpty() ? null : trimmed;</span>
+    }
+
+    /**
+     * Parse a minimal &quot;Forwarded&quot; header to extract the first &quot;for&quot; parameter.
+     * Example header: &quot;for=203.0.113.43;proto=https;host=example.com&quot;
+     */
+    private static String extractIpFromForwardedHeader(String forwardedHeader) {
+<span class="nc bnc" id="L114" title="All 2 branches missed.">        if (forwardedHeader == null) {</span>
+<span class="nc" id="L115">            return null;</span>
+        }
+<span class="nc" id="L117">        String[] params = forwardedHeader.split(&quot;;&quot;);</span>
+<span class="nc bnc" id="L118" title="All 2 branches missed.">        for (String param : params) {</span>
+<span class="nc" id="L119">            String trimmed = param.trim();</span>
+<span class="nc bnc" id="L120" title="All 2 branches missed.">            if (trimmed.toLowerCase().startsWith(&quot;for=&quot;)) {</span>
+<span class="nc" id="L121">                String value = getValue(trimmed);</span>
+<span class="nc bnc" id="L122" title="All 2 branches missed.">                return value.isEmpty() ? null : value;</span>
+            }
+        }
+<span class="nc" id="L125">        return null;</span>
+    }
+
+    private static @NonNull String getValue(String trimmed) {
+<span class="nc" id="L129">        String value = trimmed.substring(4).trim();</span>
+<span class="nc bnc" id="L130" title="All 6 branches missed.">        if (value.startsWith(&quot;\&quot;&quot;) &amp;&amp; value.endsWith(&quot;\&quot;&quot;) &amp;&amp; value.length() &gt;= 2) {</span>
+<span class="nc" id="L131">            value = value.substring(1, value.length() - 1);</span>
+        }
+        // Some proxies use &quot;for=\&quot;[ip]:port\&quot;&quot; or &quot;for=[ip]:port&quot;
+<span class="nc" id="L134">        int portSeparator = value.indexOf(':');</span>
+<span class="nc bnc" id="L135" title="All 2 branches missed.">        if (portSeparator &gt; 0) {</span>
+<span class="nc" id="L136">            value = value.substring(0, portSeparator);</span>
+        }
+<span class="nc" id="L138">        return value;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

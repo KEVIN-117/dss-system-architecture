@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GlobalExceptionHandler.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.in.web</a> &gt; <span class="el_source">GlobalExceptionHandler.java</span></div><h1>GlobalExceptionHandler.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.in.web;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import jakarta.validation.ConstraintViolationException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import uatf.dss.authservice.domain.exception.DomainException;
+import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
+
+@RestControllerAdvice
+<span class="fc" id="L12">public class GlobalExceptionHandler {</span>
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ProblemDetail handleConstraintViolation(ConstraintViolationException ex) {
+<span class="fc" id="L16">        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(</span>
+                HttpStatus.BAD_REQUEST,
+                &quot;Uno o más parámetros de la solicitud no son válidos.&quot;);
+<span class="fc" id="L19">        problemDetail.setTitle(&quot;INVALID_REQUEST&quot;);</span>
+<span class="fc" id="L20">        return problemDetail;</span>
+    }
+
+    @ExceptionHandler(UserNotFoundException.class)
+    public ProblemDetail handleUserNotFound(UserNotFoundException ex) {
+<span class="fc" id="L25">        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(</span>
+                HttpStatus.NOT_FOUND,
+                &quot;El perfil del usuario aún no se ha sincronizado desde Keycloak.&quot;
+        );
+<span class="fc" id="L29">        problemDetail.setTitle(&quot;USER_NOT_SYNCED&quot;);</span>
+<span class="fc" id="L30">        return problemDetail;</span>
+    }
+
+    @ExceptionHandler(DomainException.class)
+    public ProblemDetail handleDomainException(DomainException ex) {
+<span class="fc" id="L35">        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L36">                HttpStatus.valueOf(ex.getHttpStatus()), ex.getMessage());</span>
+<span class="fc" id="L37">        problemDetail.setTitle(ex.getClass().getSimpleName());</span>
+<span class="fc" id="L38">        return problemDetail;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

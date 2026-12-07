@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ListAdminAuditQuery.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.port.in</a> &gt; <span class="el_source">ListAdminAuditQuery.java</span></div><h1>ListAdminAuditQuery.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.port.in;
+
+import uatf.dss.authservice.domain.model.audit.AuditOutcome;
+import uatf.dss.authservice.domain.model.audit.AuditTargetType;
+
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * Filters for the administrative audit log. Every filter is optional; {@code from} is inclusive and {@code to}
+ * exclusive. {@code actor} matches the actor's Keycloak id or username exactly. {@code q} is a case-insensitive
+ * &quot;contains&quot; over the actor (username or Keycloak id), the action code and the target id. {@code targetTypes}
+ * matches any of the given types (empty: all). Paging is not part of the query: it travels as a {@code Pageable}. {@code sort} empty means the default order: occurrence time
+ * descending, then id descending.
+ */
+public record ListAdminAuditQuery(
+        String actor,
+        String action,
+        String q,
+        List&lt;AuditTargetType&gt; targetTypes,
+        String targetId,
+        AuditOutcome outcome,
+        Instant from,
+        Instant to,
+        List&lt;SortOrder&lt;AdminAuditSortField&gt;&gt; sort) {
+
+<span class="fc" id="L27">    public ListAdminAuditQuery {</span>
+<span class="fc bfc" id="L28" title="All 2 branches covered.">        targetTypes = targetTypes == null ? List.of() : List.copyOf(targetTypes);</span>
+<span class="pc bpc" id="L29" title="1 of 2 branches missed.">        sort = sort == null ? List.of() : List.copyOf(sort);</span>
+<span class="fc" id="L30">    }</span>
+
+    /** The requested order, or occurrence time descending when none was requested. The id tie-break is implicit. */
+    public List&lt;SortOrder&lt;AdminAuditSortField&gt;&gt; effectiveSort() {
+<span class="fc bfc" id="L34" title="All 2 branches covered.">        return sort.isEmpty() ? List.of(new SortOrder&lt;&gt;(AdminAuditSortField.OCCURRED_AT, false)) : sort;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

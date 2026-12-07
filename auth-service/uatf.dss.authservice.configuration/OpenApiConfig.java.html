@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OpenApiConfig.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.configuration</a> &gt; <span class="el_source">OpenApiConfig.java</span></div><h1>OpenApiConfig.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.configuration;
+
+import io.swagger.v3.oas.annotations.OpenAPIDefinition;
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
+import io.swagger.v3.oas.annotations.info.Info;
+import io.swagger.v3.oas.annotations.security.SecurityScheme;
+import io.swagger.v3.oas.annotations.security.SecuritySchemes;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+@OpenAPIDefinition(
+        info = @Info(
+                title = &quot;DSS UATF Auth Service API&quot;,
+                version = &quot;1.0.0&quot;,
+                description = &quot;API de autenticación, perfil de usuario y contexto académico del DSS UATF.&quot;),
+        tags = {
+                @Tag(name = &quot;Autenticación&quot;, description = &quot;Consulta del perfil del usuario autenticado.&quot;),
+                @Tag(name = &quot;Administración&quot;, description = &quot;Administración protegida de contextos académicos.&quot;),
+                @Tag(name = &quot;Mensajería&quot;, description = &quot;Consumidores de eventos de Keycloak desde RabbitMQ.&quot;)
+        })
+@SecuritySchemes({
+        @SecurityScheme(
+                name = &quot;bearerAuth&quot;,
+                type = SecuritySchemeType.HTTP,
+                scheme = &quot;bearer&quot;,
+                bearerFormat = &quot;JWT&quot;,
+                description = &quot;Access token emitido por Keycloak.&quot;),
+})
+<span class="fc" id="L30">public class OpenApiConfig {</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

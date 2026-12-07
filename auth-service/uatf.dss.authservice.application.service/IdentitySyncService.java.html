@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IdentitySyncService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.application.service</a> &gt; <span class="el_source">IdentitySyncService.java</span></div><h1>IdentitySyncService.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.application.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import uatf.dss.authservice.application.port.in.IdentitySyncUseCase;
+import uatf.dss.authservice.application.port.in.KeycloakRoleSnapshot;
+import uatf.dss.authservice.application.port.in.SyncUserCommand;
+import uatf.dss.authservice.application.port.in.SyncUserUseCase;
+import uatf.dss.authservice.application.port.out.IdentityRoleAdminPort;
+import uatf.dss.authservice.application.port.out.IdentityRoleMappingPort;
+import uatf.dss.authservice.application.port.out.IdentityUserAdminPort;
+import uatf.dss.authservice.application.port.out.UserRepository;
+import uatf.dss.authservice.domain.exception.upstream.IdentityProviderException;
+import uatf.dss.authservice.domain.exception.validation.ValidationException;
+import uatf.dss.authservice.domain.model.User;
+import uatf.dss.authservice.domain.model.audit.AuditActor;
+import uatf.dss.authservice.domain.model.audit.AuditTargetType;
+import uatf.dss.authservice.domain.model.identity.IdentityRole;
+import uatf.dss.authservice.domain.model.identity.IdentityUser;
+
+import java.time.Clock;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+import static net.logstash.logback.argument.StructuredArguments.kv;
+
+/**
+ * Reconciles the local read model with Keycloak (IAM-010). The local role snapshot holds the &lt;em&gt;effective&lt;/em&gt; realm
+ * roles of each user (composites and groups expanded), which is what the JWT carries, so every decision auth-service
+ * makes from it (academic-scope precedence, the internal scope endpoint) matches the token.
+ */
+public class IdentitySyncService implements IdentitySyncUseCase {
+
+    static final String RESYNC_AUDIT_ACTION = &quot;USERS_RESYNCED&quot;;
+    static final int PAGE_SIZE = 100;
+
+<span class="fc" id="L43">    private static final Logger AUDIT_LOGGER = LoggerFactory.getLogger(&quot;AUDIT_LOGGER&quot;);</span>
+<span class="fc" id="L44">    private static final Logger log = LoggerFactory.getLogger(IdentitySyncService.class);</span>
+
+    private final IdentityUserAdminPort users;
+    private final IdentityRoleAdminPort roles;
+    private final IdentityRoleMappingPort mappings;
+    private final UserRepository localUsers;
+    private final SyncUserUseCase syncUser;
+    private final AdminAuditRecorder audit;
+    private final Clock clock;
+
+    public IdentitySyncService(IdentityUserAdminPort users, IdentityRoleAdminPort roles,
+                               IdentityRoleMappingPort mappings, UserRepository localUsers, SyncUserUseCase syncUser,
+<span class="fc" id="L56">                               AdminAuditRecorder audit, Clock clock) {</span>
+<span class="fc" id="L57">        this.users = users;</span>
+<span class="fc" id="L58">        this.roles = roles;</span>
+<span class="fc" id="L59">        this.mappings = mappings;</span>
+<span class="fc" id="L60">        this.localUsers = localUsers;</span>
+<span class="fc" id="L61">        this.syncUser = syncUser;</span>
+<span class="fc" id="L62">        this.audit = audit;</span>
+<span class="fc" id="L63">        this.clock = clock;</span>
+<span class="fc" id="L64">    }</span>
+
+    @Override
+    public boolean removeLocalUser(UUID keycloakId) {
+<span class="fc" id="L68">        boolean removed = localUsers.markDeleted(keycloakId, clock.instant());</span>
+<span class="fc" id="L69">        AUDIT_LOGGER.info(&quot;Usuario eliminado en Keycloak&quot;,</span>
+<span class="fc" id="L70">                kv(&quot;event_type&quot;, &quot;USER_DELETED_SYNCED&quot;),</span>
+<span class="fc" id="L71">                kv(&quot;keycloak_id&quot;, keycloakId),</span>
+<span class="fc" id="L72">                kv(&quot;local_user_found&quot;, removed));</span>
+<span class="fc" id="L73">        return removed;</span>
+    }
+
+    @Override
+    public int resyncAfterRoleChange(RoleChangeNotice change) {
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        if (!change.affectsRealmRoles()) {</span>
+<span class="fc" id="L79">            return 0; // Only permissions (client roles) changed: the local realm-role snapshot is unaffected.</span>
+        }
+<span class="fc" id="L81">        Set&lt;UUID&gt; targets = new LinkedHashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">        if (change.clientRole()) {</span>
+            // The local snapshot only holds realm roles; a client role matters when it has realm composites.
+            // Its direct holders are re-read; deeper chains are left to the full resync.
+<span class="pc bpc" id="L85" title="3 of 6 branches missed.">            if (change.clientId() != null &amp;&amp; change.name() != null &amp;&amp; change.change() != RoleChangeNotice.Change.DELETED) {</span>
+<span class="fc" id="L86">                forEachPage((first, max) -&gt; roles.listUsersWithClientRole(change.clientId(), change.name(), first, max),</span>
+<span class="fc" id="L87">                        user -&gt; targets.add(UUID.fromString(user.id())));</span>
+            }
+        } else {
+<span class="pc bpc" id="L90" title="1 of 4 branches missed.">            if (change.name() != null &amp;&amp; isCompositesChange(change.change())) {</span>
+                // The snapshot is effective, so this also covers users who get the role through another composite.
+<span class="fc" id="L92">                targets.addAll(localUsers.findKeycloakIdsByRoleNames(Set.of(change.name())));</span>
+            }
+<span class="pc bpc" id="L94" title="1 of 4 branches missed.">            if (change.name() == null || !isCompositesChange(change.change())) {</span>
+                // Deleted or renamed: whoever still holds a role name that Keycloak no longer has is out of date.
+<span class="fc" id="L96">                targets.addAll(localUsers.findKeycloakIdsByRoleNames(staleRoleNames()));</span>
+            }
+        }
+<span class="fc" id="L99">        targets.forEach(this::resyncUser);</span>
+<span class="fc" id="L100">        log.info(&quot;Cambio de rol sincronizado: role={}, change={}, users={}&quot;, change.name(), change.change(),</span>
+<span class="fc" id="L101">                targets.size());</span>
+<span class="fc" id="L102">        return targets.size();</span>
+    }
+
+    @Override
+    public ResyncReport resyncAll(AuditActor actor) {
+<span class="fc" id="L107">        return audit.recordRemote(</span>
+                new AdminAuditRecorder.Operation(actor, RESYNC_AUDIT_ACTION, AuditTargetType.USER, &quot;*&quot;, null),
+                this::resyncEveryUser,
+<span class="fc" id="L110">                report -&gt; Map.of(&quot;scanned&quot;, report.scanned(), &quot;synced&quot;, report.synced(), &quot;skipped&quot;, report.skipped(),</span>
+<span class="fc" id="L111">                        &quot;removed&quot;, report.removed()));</span>
+    }
+
+    private ResyncReport resyncEveryUser() {
+<span class="fc" id="L115">        Set&lt;UUID&gt; seen = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L116">        int[] synced = {0};</span>
+<span class="fc" id="L117">        int[] skipped = {0};</span>
+<span class="fc" id="L118">        forEachPage((first, max) -&gt; users.searchUsers(null, first, max), user -&gt; {</span>
+<span class="fc" id="L119">            seen.add(UUID.fromString(user.id())); // seen even if skipped: it exists, so it is never removed</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">            if (sync(user)) {</span>
+<span class="fc" id="L121">                synced[0]++;</span>
+            } else {
+<span class="fc" id="L123">                skipped[0]++;</span>
+            }
+<span class="fc" id="L125">        });</span>
+<span class="fc" id="L126">        long expected = users.countUsers(null);</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        if (seen.size() != expected) {</span>
+            // Users were added or removed while paging: deleting on a partial view could drop live users.
+<span class="fc" id="L129">            throw new IdentityProviderException(&quot;Keycloak cambió durante la resincronización (&quot; + seen.size()</span>
+                    + &quot; leídos, &quot; + expected + &quot; contados); vuelve a intentarlo.&quot;);
+        }
+<span class="fc" id="L132">        int removed = 0;</span>
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        for (UUID local : localUsers.findLiveKeycloakIds()) {</span>
+<span class="pc bpc" id="L134" title="1 of 4 branches missed.">            if (!seen.contains(local) &amp;&amp; removeLocalUser(local)) {</span>
+<span class="fc" id="L135">                removed++;</span>
+            }
+<span class="fc" id="L137">        }</span>
+<span class="fc" id="L138">        return new ResyncReport(seen.size(), synced[0], skipped[0], removed);</span>
+    }
+
+    private void resyncUser(UUID keycloakId) {
+<span class="fc" id="L142">        Optional&lt;IdentityUser&gt; user = users.findUserById(keycloakId.toString());</span>
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        if (user.isPresent()) {</span>
+<span class="fc" id="L144">            sync(user.get());</span>
+        } else {
+<span class="fc" id="L146">            removeLocalUser(keycloakId);</span>
+        }
+<span class="fc" id="L148">    }</span>
+
+    /**
+     * Refreshes the local copy. A Keycloak user that breaks the local rules (for example without e-mail, which the
+     * local model requires) is skipped and logged instead of failing the whole operation. It is checked before
+     * calling {@link SyncUserUseCase}, because an exception inside it would mark the caller's transaction (the event
+     * consumer's) for rollback even if caught here. Returns whether the user was synchronized.
+     */
+    private boolean sync(IdentityUser user) {
+        try {
+<span class="fc" id="L158">            User.create(null, UUID.fromString(user.id()), user.username(), user.email(), user.firstName(),</span>
+<span class="fc" id="L159">                    user.lastName(), user.enabled());</span>
+<span class="fc" id="L160">        } catch (ValidationException invalid) {</span>
+<span class="fc" id="L161">            log.warn(&quot;Usuario de Keycloak omitido en la sincronización: keycloakId={}, motivo={}&quot;, user.id(),</span>
+<span class="fc" id="L162">                    invalid.getMessage());</span>
+<span class="fc" id="L163">            return false;</span>
+<span class="fc" id="L164">        }</span>
+<span class="fc" id="L165">        List&lt;KeycloakRoleSnapshot&gt; effective = mappings.listUserRealmRoles(user.id(), true).stream()</span>
+<span class="fc" id="L166">                .map(role -&gt; new KeycloakRoleSnapshot(role.name(), false))</span>
+<span class="fc" id="L167">                .toList();</span>
+<span class="fc" id="L168">        syncUser.sync(new SyncUserCommand(UUID.fromString(user.id()), user.username(), user.email(),</span>
+<span class="fc" id="L169">                user.firstName(), user.lastName(), user.enabled(), effective));</span>
+<span class="fc" id="L170">        return true;</span>
+    }
+
+    private Set&lt;String&gt; staleRoleNames() {
+<span class="fc" id="L174">        Set&lt;String&gt; existing = roles.listRealmRoles().stream().map(IdentityRole::name).collect(Collectors.toSet());</span>
+<span class="fc" id="L175">        Set&lt;String&gt; stale = new HashSet&lt;&gt;(localUsers.findAssignedRoleNames());</span>
+<span class="fc" id="L176">        stale.removeAll(existing);</span>
+<span class="fc" id="L177">        return stale;</span>
+    }
+
+    private static boolean isCompositesChange(RoleChangeNotice.Change change) {
+<span class="pc bpc" id="L181" title="3 of 4 branches missed.">        return change == RoleChangeNotice.Change.COMPOSITES_ADDED || change == RoleChangeNotice.Change.COMPOSITES_REMOVED;</span>
+    }
+
+    private static void forEachPage(Page source, java.util.function.Consumer&lt;IdentityUser&gt; action) {
+<span class="fc" id="L185">        for (int first = 0; ; first += PAGE_SIZE) {</span>
+<span class="fc" id="L186">            List&lt;IdentityUser&gt; page = source.fetch(first, PAGE_SIZE);</span>
+<span class="fc" id="L187">            page.forEach(action);</span>
+<span class="fc bfc" id="L188" title="All 2 branches covered.">            if (page.size() &lt; PAGE_SIZE) {</span>
+<span class="fc" id="L189">                return;</span>
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface Page {
+        List&lt;IdentityUser&gt; fetch(int first, int max);
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

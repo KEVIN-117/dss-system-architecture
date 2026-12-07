@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserRepositoryAdapter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">uatf.dss.authservice.adapter.out.persistence.user</a> &gt; <span class="el_source">UserRepositoryAdapter.java</span></div><h1>UserRepositoryAdapter.java</h1><pre class="source lang-java linenums">package uatf.dss.authservice.adapter.out.persistence.user;
+
+import org.springframework.stereotype.Repository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.transaction.annotation.Transactional;
+import uatf.dss.authservice.adapter.out.persistence.role.RoleEntity;
+import uatf.dss.authservice.adapter.out.persistence.role.SpringDataRoleRepository;
+import uatf.dss.authservice.application.port.in.AdminUserCursor;
+import uatf.dss.authservice.application.port.in.AdminUserSortField;
+import uatf.dss.authservice.application.port.in.SortOrder;
+import uatf.dss.authservice.application.port.out.UserRepository;
+import uatf.dss.authservice.domain.exception.notfound.UserNotFoundException;
+import uatf.dss.authservice.domain.model.User;
+import java.util.Optional;
+import java.util.List;
+import java.util.UUID;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.Collection;
+import java.util.Map;
+
+@Repository
+public class UserRepositoryAdapter implements UserRepository {
+
+    private final SpringDataUserRepository springDataRepository;
+    private final SpringDataRoleRepository springDataRoleRepository;
+    private final UserPersistenceMapper mapper;
+
+    public UserRepositoryAdapter(
+            SpringDataUserRepository springDataRepository,
+            SpringDataRoleRepository springDataRoleRepository,
+<span class="fc" id="L35">            UserPersistenceMapper mapper) {</span>
+<span class="fc" id="L36">        this.springDataRepository = springDataRepository;</span>
+<span class="fc" id="L37">        this.springDataRoleRepository = springDataRoleRepository;</span>
+<span class="fc" id="L38">        this.mapper = mapper;</span>
+<span class="fc" id="L39">    }</span>
+
+    @Override
+    public Optional&lt;User&gt; findByKeycloakId(UUID keycloakId) {
+<span class="fc" id="L43">        return springDataRepository.findByKeycloakId(keycloakId)</span>
+<span class="fc" id="L44">                .map(mapper::toDomain);</span>
+    }
+
+    @Override
+    @Transactional
+    public User save(User user) {
+<span class="fc bfc" id="L50" title="All 2 branches covered.">        if (user.id() == null) {</span>
+<span class="fc" id="L51">            return mapper.toDomain(springDataRepository.save(mapper.toEntity(user)));</span>
+        }
+
+<span class="fc" id="L54">        return springDataRepository.findById(user.id())</span>
+<span class="fc" id="L55">                .map(existingEntity -&gt; {</span>
+<span class="fc" id="L56">                    mapper.updateEntity(user, existingEntity);</span>
+<span class="fc" id="L57">                    return mapper.toDomain(existingEntity);</span>
+                })
+<span class="pc" id="L59">                .orElseGet(() -&gt; mapper.toDomain(springDataRepository.save(mapper.toEntity(user))));</span>
+    }
+
+    @Override
+    public Optional&lt;User&gt; findById(UUID id) {
+<span class="fc" id="L64">        return springDataRepository.findById(id).map(mapper::toDomain);</span>
+    }
+
+    @Override
+    public List&lt;String&gt; findRoleNamesByUserId(UUID id) {
+<span class="fc" id="L69">        return springDataRepository.findRoleNamesByUserId(id);</span>
+    }
+
+    @Override
+    public Map&lt;UUID, List&lt;String&gt;&gt; findRoleNamesByUserIds(Collection&lt;UUID&gt; ids) {
+<span class="pc bpc" id="L74" title="1 of 2 branches missed.">        if (ids.isEmpty()) return Map.of();</span>
+<span class="fc" id="L75">        return springDataRepository.findRoleNamesByUserIds(List.copyOf(ids)).stream()</span>
+<span class="pc" id="L76">                .collect(Collectors.groupingBy(row -&gt; (UUID) row[0],</span>
+<span class="pc" id="L77">                        Collectors.mapping(row -&gt; (String) row[1], Collectors.toList())));</span>
+    }
+
+    @Override
+    @Transactional
+    public void replaceRoleSnapshot(UUID userId, Set&lt;String&gt; roleNames) {
+<span class="fc" id="L83">        UserEntity user = springDataRepository.findById(userId).orElseThrow(UserNotFoundException::new);</span>
+<span class="pc bpc" id="L84" title="1 of 2 branches missed.">        Set&lt;String&gt; requestedNames = roleNames == null ? Set.of() : Set.copyOf(roleNames);</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        if (requestedNames.isEmpty()) {</span>
+<span class="fc" id="L86">            user.setRoles(new HashSet&lt;&gt;());</span>
+<span class="fc" id="L87">            return;</span>
+        }
+        // Roles are data owned by Keycloak (IAM-004): a role seen for the first time is registered, never rejected.
+<span class="fc" id="L90">        Set&lt;RoleEntity&gt; resolvedRoles = new HashSet&lt;&gt;(springDataRoleRepository.findAllByNameIn(requestedNames));</span>
+<span class="fc" id="L91">        Set&lt;String&gt; missing = new HashSet&lt;&gt;(requestedNames);</span>
+<span class="fc" id="L92">        resolvedRoles.forEach(role -&gt; missing.remove(role.getName()));</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        if (!missing.isEmpty()) {</span>
+<span class="fc" id="L94">            missing.forEach(springDataRoleRepository::insertIfAbsent);</span>
+<span class="fc" id="L95">            resolvedRoles = new HashSet&lt;&gt;(springDataRoleRepository.findAllByNameIn(requestedNames));</span>
+        }
+<span class="fc" id="L97">        user.setRoles(resolvedRoles);</span>
+<span class="fc" id="L98">    }</span>
+
+    @Override
+    public Optional&lt;User&gt; findByEmail(String email) {
+<span class="fc" id="L102">        return springDataRepository.findByEmail(email).map(mapper::toDomain);</span>
+    }
+
+    @Override
+    public void delete(UUID id) {
+<span class="fc" id="L107">        UserEntity entity = springDataRepository.findById(id).orElseThrow(UserNotFoundException::new);</span>
+<span class="fc" id="L108">        entity.setActive(false);</span>
+<span class="fc" id="L109">        springDataRepository.save(entity);</span>
+<span class="fc" id="L110">    }</span>
+
+    @Override
+    @Transactional
+    public boolean markDeleted(UUID keycloakId, java.time.Instant deletedAt) {
+<span class="fc" id="L115">        return springDataRepository.findByKeycloakId(keycloakId)</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">                .filter(entity -&gt; entity.getDeletedAt() == null)</span>
+<span class="fc" id="L117">                .map(entity -&gt; {</span>
+<span class="fc" id="L118">                    String tombstone = &quot;deleted-&quot; + keycloakId;</span>
+<span class="fc" id="L119">                    entity.setUsername(tombstone);</span>
+<span class="fc" id="L120">                    entity.setEmail(tombstone + &quot;@deleted.invalid&quot;);</span>
+<span class="fc" id="L121">                    entity.setFirstName(null);</span>
+<span class="fc" id="L122">                    entity.setLastName(null);</span>
+<span class="fc" id="L123">                    entity.setActive(false);</span>
+<span class="fc" id="L124">                    entity.setDeletedAt(deletedAt);</span>
+<span class="fc" id="L125">                    entity.getRoles().clear();</span>
+<span class="fc" id="L126">                    entity.getAcademicContexts().clear();</span>
+<span class="fc" id="L127">                    return true;</span>
+                })
+<span class="fc" id="L129">                .orElse(false);</span>
+    }
+
+    @Override
+    public List&lt;UUID&gt; findKeycloakIdsByRoleNames(Collection&lt;String&gt; roleNames) {
+<span class="pc bpc" id="L134" title="2 of 4 branches missed.">        if (roleNames == null || roleNames.isEmpty()) return List.of();</span>
+<span class="fc" id="L135">        return springDataRepository.findLiveKeycloakIdsByRoleNames(Set.copyOf(roleNames));</span>
+    }
+
+    @Override
+    public Set&lt;String&gt; findAssignedRoleNames() {
+<span class="fc" id="L140">        return Set.copyOf(springDataRepository.findRoleNamesOfLiveUsers());</span>
+    }
+
+    @Override
+    public Set&lt;UUID&gt; findLiveKeycloakIds() {
+<span class="fc" id="L145">        return Set.copyOf(springDataRepository.findLiveKeycloakIds());</span>
+    }
+
+    @Override
+    public boolean existsByEmail(String email) {
+<span class="fc" id="L150">        return springDataRepository.existsByEmail(email);</span>
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page&lt;User&gt; searchDirectory(String query, Boolean active, String role, Integer facultyId, String careerId,
+                                      List&lt;SortOrder&lt;AdminUserSortField&gt;&gt; sort, Pageable pageable) {
+<span class="fc" id="L157">        var specification = UserDirectorySpecifications.directory(query, active, role, facultyId, careerId,</span>
+                sort, null);
+        // Only page and size are taken from the caller: the order is fixed by the specification.
+<span class="fc" id="L160">        return springDataRepository.findAll(specification,</span>
+<span class="fc" id="L161">                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())).map(mapper::toDomain);</span>
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List&lt;User&gt; scrollDirectory(String query, Boolean active, String role, Integer facultyId, String careerId,
+                                      List&lt;SortOrder&lt;AdminUserSortField&gt;&gt; sort, AdminUserCursor after, int limit) {
+<span class="fc" id="L168">        var specification = UserDirectorySpecifications.directory(query, active, role, facultyId, careerId,</span>
+                sort, after);
+<span class="fc" id="L170">        List&lt;UserEntity&gt; rows = springDataRepository.findBy(specification, fluent -&gt; fluent.limit(limit).all());</span>
+<span class="fc" id="L171">        return rows.stream().map(mapper::toDomain).toList();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
