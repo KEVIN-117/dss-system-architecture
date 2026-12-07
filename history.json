@@ -58,5 +58,15 @@
     "total": 2876,
     "report": "auth-service/index.html",
     "run_url": "https://github.com/KEVIN-117/dss-system-architecture/actions/runs/47727990406"
+  },
+  {
+    "service": "prediction-service",
+    "date": "2026-12-07T01:49:08+00:00",
+    "commit": "0a5fc60fa55ece6b5cdee8a1f05b85c4d2e32e69",
+    "line_pct": 84.0,
+    "covered": 5058,
+    "total": 6018,
+    "report": "prediction-service/htmlcov/index.html",
+    "run_url": "https://github.com/KEVIN-117/dss-system-architecture/actions/runs/47731337068"
   }
 ]

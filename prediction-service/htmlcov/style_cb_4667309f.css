@@ -389,3 +389,80 @@ kbd { border: 1px solid black; border-color: #888 #333 #333 #888; padding: .1em 
 #scroll_marker .marker { background: #ccc; position: absolute; min-height: 3px; width: 100%; }
 
 @media (prefers-color-scheme: dark) { #scroll_marker .marker { background: #444; } }
+
+/* dss-theme */
+:root {
+  color-scheme: light dark;
+  --radius: 0.75rem;
+  --background: #f5f9ff;
+  --foreground: #0b1a38;
+  --card: #ffffff;
+  --card-foreground: #0b1a38;
+  --primary: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --secondary: #e8f0fb;
+  --muted: #edf3fa;
+  --muted-foreground: #456181;
+  --border: #cbd9eb;
+  --ring: #06b6d4;
+  --success: #0e7490;
+  --destructive: #dc2626;
+  --shadow: 0 1px 2px rgb(11 26 56 / 6%), 0 4px 16px rgb(11 26 56 / 6%);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1d2431;
+    --foreground: #eef2f8;
+    --card: #252d3c;
+    --card-foreground: #eef2f8;
+    --primary: #7cb0ff;
+    --primary-foreground: #0d1626;
+    --secondary: #2e3748;
+    --muted: #2a3240;
+    --muted-foreground: #b3bdcd;
+    --border: #455064;
+    --ring: #7cc8ff;
+    --success: #6ee7d2;
+    --destructive: #ff9aa2;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 16px rgb(0 0 0 / 25%);
+  }
+}
+.dss-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0.625rem 1.25rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  border-bottom: 1px solid var(--border) !important;
+  font-family: 'Geist Variable', 'Geist', ui-sans-serif, system-ui, sans-serif !important;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.dss-nav a { color: var(--primary); font-weight: 600; text-decoration: none; }
+.dss-nav a:hover { text-decoration: underline; }
+.dss-nav a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.dss-nav span { color: var(--muted-foreground); }
+.dss-nav strong { margin-left: auto; }
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: 'Geist Variable', 'Geist', ui-sans-serif, system-ui, sans-serif;
+}
+header { background: var(--card); color: var(--card-foreground); border-bottom-color: var(--border); }
+header .content { color: inherit; }
+header.sticky { top: 0; }
+a { color: var(--primary); }
+a:focus-visible, a:focus { outline: 2px solid var(--ring); outline-offset: 2px; }
+.pc_cov { color: var(--primary); }
+#index th { background: var(--muted); color: var(--foreground); border-color: var(--border); }
+#index th:hover, #index th[aria-sort="ascending"], #index th[aria-sort="descending"] {
+  background: var(--secondary);
+}
+#index td, #index th.spacer { border-bottom-color: var(--border); }
+#index tr.region:hover { background: var(--muted); }
+#source p .t { border-left-color: var(--background); }
+#source p .t:hover { background: var(--muted); }
+footer .content { color: var(--muted-foreground); }
