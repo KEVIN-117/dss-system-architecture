@@ -263,6 +263,11 @@ _JACOCO_CSS = (
     --syn-tag: #b4d4ff;
     --syn-atv: #a7f3c0;
   }}
+  table.coverage thead td.up,
+  table.coverage thead td.down {{
+    background-color: #b3bdcd;
+    color: #0d1626;
+  }}
 }}
 body {{
   margin: 0;
@@ -364,6 +369,7 @@ body {{
 }}
 header {{ background: var(--card); color: var(--card-foreground); border-bottom-color: var(--border); }}
 header .content {{ color: inherit; }}
+header.sticky {{ top: 0; }}
 a {{ color: var(--primary); }}
 a:focus-visible, a:focus {{ outline: 2px solid var(--ring); outline-offset: 2px; }}
 .pc_cov {{ color: var(--primary); }}

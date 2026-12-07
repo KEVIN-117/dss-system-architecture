@@ -520,6 +520,7 @@ class ThemeReportTest(unittest.TestCase):
         self.assertIn(coverage_site.THEME_MARKER, css)
         self.assertIn("--background: #1d2431", css)
         self.assertNotIn("img[src$", css)
+        self.assertIn("header.sticky { top: 0; }", css)
 
     def test_nav_en_cada_pagina_con_ruta_relativa(self) -> None:
         write(self.target / "index.html", JACOCO_PAGE)
@@ -619,6 +620,40 @@ class ThemeReportTest(unittest.TestCase):
         self.assertIn(coverage_site.THEME_MARKER, css)
         self.assertNotIn(NAV_OPEN, (site / "index.html").read_text("utf-8"))
         self.assertEqual((report / "index.html").read_text("utf-8"), JACOCO_PAGE)
+
+    def test_jacoco_oscuro_chip_en_columna_ordenada(self) -> None:
+        dark = coverage_site._JACOCO_CSS.split("@media (prefers-color-scheme: dark)")[1]
+        self.assertIn("table.coverage thead td.up", dark)
+        self.assertIn("table.coverage thead td.down", dark)
+        self.assertIn("background-color: #b3bdcd", dark)
+        self.assertIn("color: #0d1626", dark)
+
+    def test_publish_tematiza_coveragepy(self) -> None:
+        root = Path(self._tmp.name)
+        report = root / "pyreport"
+        write(report / "coverage.xml", COBERTURA_XML)
+        write(report / "htmlcov/index.html", COVERAGEPY_PAGE)
+        write(report / "htmlcov/style_cb_4667309f.css", COVERAGEPY_CSS)
+        site = root / "pub2"
+        site.mkdir()
+        coverage_site.publish(
+            site=site,
+            service="prediction-service",
+            report=report,
+            commit="d" * 40,
+            repo=REPO,
+            run_url="https://github.com/org/repo/actions/runs/9",
+        )
+        css = (site / "prediction-service/htmlcov/style_cb_4667309f.css").read_text(
+            "utf-8"
+        )
+        self.assertTrue(css.startswith(COVERAGEPY_CSS))
+        self.assertTrue(css.endswith(coverage_site._COVERAGEPY_CSS))
+        page = (site / "prediction-service/htmlcov/index.html").read_text("utf-8")
+        self.assertEqual(page.count(NAV_OPEN), 1)
+        self.assertTrue(nav_after_body(page))
+        self.assertIn('<a href="../../index.html">\u2190 Portada</a>', page)
+        self.assertIn("<strong>prediction-service</strong>", page)
 
 
 if __name__ == "__main__":
