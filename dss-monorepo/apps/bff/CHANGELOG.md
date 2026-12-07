@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.29.1](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.29.0...bff-v1.29.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **olap-connector:** limitar la duración de las consultas MDX y responder la saturación (OLAP-108) ([#745](https://github.com/KEVIN-117/dss-system-architecture/issues/745)) ([c64d644](https://github.com/KEVIN-117/dss-system-architecture/commit/c64d644bcf4a3cab9da27c544198989f02611636))
+
 ## [1.29.0](https://github.com/KEVIN-117/dss-system-architecture/compare/bff-v1.28.0...bff-v1.29.0) (2026-12-05)
 
 
