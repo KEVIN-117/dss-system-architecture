@@ -114,8 +114,11 @@ jobs:
             dss-monorepo/libs/*/*/test-output/vitest/coverage/
           if-no-files-found: warn
           retention-days: 7
+      # Cada typecheck corre tsc --build y reconstruye en su dist/ las librerías
+      # referenciadas. En paralelo, dos tareas escriben el mismo dist/ a la vez y la
+      # que lee falla con TS6305 (pasó en el PR de release #751). Por eso va en serie.
       - name: Run affected typecheck
-        run: bun nx affected -t typecheck --parallel=3
+        run: bun nx affected -t typecheck --parallel=1
       # Application builds run in their e2e shard next to the tests that use them.
       - name: Build affected libraries
         run: bun nx affected -t build --parallel=3 --exclude='tag:type:app,tag:type:bff,tag:type:e2e'
