@@ -154,6 +154,13 @@ All notable changes to Saiku are documented here. This project follows
   `securityContext: { runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }` on
   the pod so the mounted volume is group-owned by the runtime user.
 
+## [1.4.2](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-service-v1.4.1...olap-service-v1.4.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **olap-service:** limitar la duración de las consultas MDX y responder la saturación (OLAP-108) ([#745](https://github.com/KEVIN-117/dss-system-architecture/issues/745)) ([274d9f9](https://github.com/KEVIN-117/dss-system-architecture/commit/274d9f9c2629ee461ccd141faf4f60f722eae228))
+
 ## [1.4.1](https://github.com/KEVIN-117/dss-system-architecture/compare/olap-service-v1.4.0...olap-service-v1.4.1) (2026-11-29)
 
 
