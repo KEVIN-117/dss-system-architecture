@@ -48,5 +48,15 @@
     "total": 2244,
     "report": "dw-control-service/html/index.html",
     "run_url": "https://github.com/KEVIN-117/dss-system-architecture/actions/runs/47727990406"
+  },
+  {
+    "service": "auth-service",
+    "date": "2026-12-07T01:19:58+00:00",
+    "commit": "c7e017373464cad7973d4746b0cbd5c8a60e2ee1",
+    "line_pct": 92.6,
+    "covered": 2662,
+    "total": 2876,
+    "report": "auth-service/index.html",
+    "run_url": "https://github.com/KEVIN-117/dss-system-architecture/actions/runs/47727990406"
   }
 ]
