@@ -208,6 +208,23 @@ class PublishTest(unittest.TestCase):
         self.assertIn("date", last)
         self.assertIn("auth-service", (self.site / "index.html").read_text("utf-8"))
 
+    def test_publish_mismo_commit_no_duplica_history(self) -> None:
+        self.publish("auth-service", commit="1" * 40)
+        self.publish("dw-control-service", commit="1" * 40)
+        self.publish("auth-service", commit="1" * 40)
+        history = self.history()
+        pairs = [(e["service"], e["commit"]) for e in history]
+        self.assertEqual(pairs.count(("auth-service", "1" * 40)), 1)
+        self.assertEqual(len(history), 2)
+        # La entrada reemplazada queda al final (la más reciente).
+        self.assertEqual(history[-1]["service"], "auth-service")
+        index = (self.site / "index.html").read_text("utf-8")
+        self.assertEqual(index.count("<td>auth-service</td>"), 1)
+        self.assertEqual(index.count("<td>dw-control-service</td>"), 1)
+        # Otro commit del mismo servicio sí agrega.
+        self.publish("auth-service", commit="2" * 40)
+        self.assertEqual(len(self.history()), 3)
+
     def test_publish_sin_history_previo(self) -> None:
         self.assertFalse((self.site / "history.json").exists())
         self.publish("prediction-service")

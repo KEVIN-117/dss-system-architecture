@@ -35,7 +35,7 @@ Si un servicio no cambia en un push a `main`, no se vuelve a publicar: su report
    ```yaml
    publish-x-coverage:
      needs: verify-x
-     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+     if: needs.verify-x.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
      uses: ./.github/workflows/coverage-pages.yml
      with:
        service: x-service
@@ -51,8 +51,12 @@ Si un servicio no cambia en un push a `main`, no se vuelve a publicar: su report
 
 Vitest (QA-003, `dss-monorepo-coverage`) no está publicado todavía. Para sumarlo hay que agregarlo a `SERVICES`, tener un reporte con XML de Cobertura o JaCoCo (por ejemplo el reporter `cobertura`) y un `index.html`, y añadir su job caller con `needs` sobre el job de `ci.yml` que sube el artefacto.
 
+## Publicaciones simultáneas y `cancelled`
+
+Si varias publicaciones ocurren en el mismo push, GitHub deja un solo deploy pendiente en el grupo de concurrencia `coverage-pages-deploy` y cancela el pendiente anterior. Ese job `deploy` (y su caller) puede quedar `cancelled`: es esperado y no requiere re-run, porque el deploy que sobrevive hace checkout después y publica todo.
+
 ## Si falla un despliegue
 
-- Reintenta el job `deploy` (o el run completo) desde la pestaña Actions. `publish` es idempotente, y `deploy` toma siempre el estado más reciente de `coverage-site`.
+- Reintenta el job `deploy` (o el run completo) desde la pestaña Actions. `publish` es idempotente (re-ejecutar el mismo commit reemplaza la entrada de `history.json` del par servicio+commit, no la duplica), y `deploy` toma siempre el estado más reciente de `coverage-site`.
 - Si no hay un run que reintentar, lanza `workflow_dispatch` de `container-release.yml` en `main`.
 - Si el push a `coverage-site` falla por permisos, revisa Settings > Actions > General (permisos de `GITHUB_TOKEN`).

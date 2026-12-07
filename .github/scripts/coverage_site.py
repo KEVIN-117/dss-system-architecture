@@ -122,7 +122,13 @@ def publish(
         shutil.rmtree(target)
     shutil.copytree(report, target)
 
-    history = _load_history(site)
+    # Idempotente ante re-runs: una sola entrada por (servicio, commit). La previa
+    # se descarta y la nueva va al final, que es la que la portada toma como última.
+    history = [
+        e
+        for e in _load_history(site)
+        if not (e.get("service") == service and e.get("commit") == commit)
+    ]
     history.append(
         {
             "service": service,
