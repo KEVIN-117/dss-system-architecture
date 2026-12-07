@@ -2,23 +2,199 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cobertura de pruebas</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --radius: 0.75rem;
+  --background: #f5f9ff;
+  --foreground: #0b1a38;
+  --card: #ffffff;
+  --card-foreground: #0b1a38;
+  --primary: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --secondary: #e8f0fb;
+  --muted: #edf3fa;
+  --muted-foreground: #456181;
+  --border: #cbd9eb;
+  --ring: #06b6d4;
+  --success: #0e7490;
+  --destructive: #dc2626;
+  --shadow: 0 1px 2px rgb(11 26 56 / 6%), 0 4px 16px rgb(11 26 56 / 6%);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1d2431;
+    --foreground: #eef2f8;
+    --card: #252d3c;
+    --card-foreground: #eef2f8;
+    --primary: #7cb0ff;
+    --primary-foreground: #0d1626;
+    --secondary: #2e3748;
+    --muted: #2a3240;
+    --muted-foreground: #b3bdcd;
+    --border: #455064;
+    --ring: #7cc8ff;
+    --success: #6ee7d2;
+    --destructive: #ff9aa2;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 16px rgb(0 0 0 / 25%);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: 'Geist Variable', 'Geist', ui-sans-serif, system-ui, sans-serif;
+  line-height: 1.5;
+}
+.wrap { max-width: 72rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+a { color: var(--primary); text-decoration: none; }
+a:hover, a:focus-visible { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mono, .num {
+  font-family: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+header { display: flex; align-items: center; gap: 1rem; margin-bottom: 2.5rem; }
+header img { height: 2.5rem; width: auto; border-radius: calc(var(--radius) / 2); }
+.brand { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--muted-foreground); }
+h1 { margin: 0; font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.2; }
+.subtitle { margin: 0.25rem 0 0; color: var(--muted-foreground); font-size: 0.9375rem; }
+h2 { margin: 0 0 1rem; font-size: 1.125rem; }
+section + section { margin-top: 3rem; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1.25rem;
+}
+article {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+article h3 { margin: 0; font-size: 1rem; }
+.pct { margin: 0; font-size: 2.5rem; font-weight: 700; line-height: 1; }
+.bar { height: 0.5rem; background: var(--muted); border-radius: 999px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--primary); border-radius: 999px; }
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.375rem 1rem;
+  margin: 0;
+}
+dt { font-size: 0.8125rem; color: var(--muted-foreground); }
+dd {
+  margin: 0;
+  font-family: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  text-align: right;
+}
+.empty { margin: 0; color: var(--muted-foreground); }
+.button {
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 0.5rem 1rem;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: calc(var(--radius) - 0.25rem);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.button:hover, .button:focus-visible { color: var(--primary-foreground); }
+.table-wrap {
+  overflow-x: auto;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+caption { padding: 1rem 1rem 0.5rem; text-align: left; color: var(--muted-foreground); }
+th, td { padding: 0.625rem 1rem; text-align: left; white-space: nowrap; }
+thead th { background: var(--secondary); border-bottom: 1px solid var(--border); }
+tbody tr + tr td { border-top: 1px solid var(--border); }
+.up { color: var(--success); }
+.down { color: var(--destructive); }
+footer { margin-top: 3rem; color: var(--muted-foreground); font-size: 0.875rem; }
+</style>
 </head>
 <body>
+<div class="wrap">
+<header>
+<img src="assets/dsa.png" alt="Logo de DSS-Chronos">
+<div>
+<p class="brand">DSS-Chronos</p>
 <h1>Cobertura de pruebas en main</h1>
+<p class="subtitle">Última actualización: <span class="num"><time datetime="2026-12-07T01:18:09+00:00">2026-12-07 01:18 UTC</time></span></p>
+</div>
+</header>
+<main>
+<section aria-labelledby="servicios">
+<h2 id="servicios">Servicios</h2>
+<div class="grid">
+<article>
+<h3>auth-service</h3>
+<p class="pct num">92.6 %</p>
+<div class="bar" aria-hidden="true"><div style="width: 92.6%"></div></div>
+<dl>
+<dt>Líneas</dt><dd>2662 de 2876</dd>
+<dt>Actualizado</dt><dd><time datetime="2026-12-07T00:57:20+00:00">2026-12-07 00:57 UTC</time></dd>
+<dt>Commit</dt><dd><a href="https://github.com/KEVIN-117/dss-system-architecture/commit/ab9012330a9af8e607f2c9a8615867a4cb648a44">ab90123</a></dd>
+</dl>
+<a class="button" href="auth-service/index.html">Ver reporte</a>
+</article>
+<article>
+<h3>dw-control-service</h3>
+<p class="pct num">73.0 %</p>
+<div class="bar" aria-hidden="true"><div style="width: 73.0%"></div></div>
+<dl>
+<dt>Líneas</dt><dd>1639 de 2244</dd>
+<dt>Actualizado</dt><dd><time datetime="2026-12-07T00:55:25+00:00">2026-12-07 00:55 UTC</time></dd>
+<dt>Commit</dt><dd><a href="https://github.com/KEVIN-117/dss-system-architecture/commit/ab9012330a9af8e607f2c9a8615867a4cb648a44">ab90123</a></dd>
+</dl>
+<a class="button" href="dw-control-service/html/index.html">Ver reporte</a>
+</article>
+<article>
+<h3>prediction-service</h3>
+<p class="pct num">84.0 %</p>
+<div class="bar" aria-hidden="true"><div style="width: 84.0%"></div></div>
+<dl>
+<dt>Líneas</dt><dd>5058 de 6018</dd>
+<dt>Actualizado</dt><dd><time datetime="2026-12-07T01:18:09+00:00">2026-12-07 01:18 UTC</time></dd>
+<dt>Commit</dt><dd><a href="https://github.com/KEVIN-117/dss-system-architecture/commit/c7e017373464cad7973d4746b0cbd5c8a60e2ee1">c7e0173</a></dd>
+</dl>
+<a class="button" href="prediction-service/htmlcov/index.html">Ver reporte</a>
+</article>
+</div>
+</section>
+<section aria-labelledby="historial">
+<h2 id="historial">Historial reciente</h2>
+<div class="table-wrap">
 <table>
-<tr>
-<th>Servicio</th><th>Líneas</th><th>Fecha (UTC)</th><th>Commit</th><th>Reporte</th>
-</tr>
-<tr>
-<td>auth-service</td><td>92.6 %</td><td>2026-12-07T00:57:20+00:00</td><td><a href="https://github.com/KEVIN-117/dss-system-architecture/commit/ab9012330a9af8e607f2c9a8615867a4cb648a44">ab90123</a></td><td><a href="auth-service/index.html">Ver reporte</a></td>
-</tr>
-<tr>
-<td>dw-control-service</td><td>73.0 %</td><td>2026-12-07T00:55:25+00:00</td><td><a href="https://github.com/KEVIN-117/dss-system-architecture/commit/ab9012330a9af8e607f2c9a8615867a4cb648a44">ab90123</a></td><td><a href="dw-control-service/html/index.html">Ver reporte</a></td>
-</tr>
-<tr>
-<td>prediction-service</td><td>84.0 %</td><td>2026-12-07T00:55:03+00:00</td><td><a href="https://github.com/KEVIN-117/dss-system-architecture/commit/ab9012330a9af8e607f2c9a8615867a4cb648a44">ab90123</a></td><td><a href="prediction-service/htmlcov/index.html">Ver reporte</a></td>
-</tr>
+<caption>Publicaciones recientes, más nuevas primero</caption>
+<thead><tr><th scope="col">Fecha</th><th scope="col">Servicio</th><th scope="col">Líneas</th><th scope="col">Variación</th><th scope="col">Commit</th></tr></thead>
+<tbody>
+<tr><td class="num"><time datetime="2026-12-07T01:18:09+00:00">2026-12-07 01:18 UTC</time></td><td>prediction-service</td><td class="num">84.0 %</td><td class="num">0.0</td><td><a class="mono" href="https://github.com/KEVIN-117/dss-system-architecture/commit/c7e017373464cad7973d4746b0cbd5c8a60e2ee1">c7e0173</a></td></tr>
+<tr><td class="num"><time datetime="2026-12-07T00:57:20+00:00">2026-12-07 00:57 UTC</time></td><td>auth-service</td><td class="num">92.6 %</td><td class="num">—</td><td><a class="mono" href="https://github.com/KEVIN-117/dss-system-architecture/commit/ab9012330a9af8e607f2c9a8615867a4cb648a44">ab90123</a></td></tr>
+<tr><td class="num"><time datetime="2026-12-07T00:55:25+00:00">2026-12-07 00:55 UTC</time></td><td>dw-control-service</td><td class="num">73.0 %</td><td class="num">—</td><td><a class="mono" href="https://github.com/KEVIN-117/dss-system-architecture/commit/ab9012330a9af8e607f2c9a8615867a4cb648a44">ab90123</a></td></tr>
+<tr><td class="num"><time datetime="2026-12-07T00:55:03+00:00">2026-12-07 00:55 UTC</time></td><td>prediction-service</td><td class="num">84.0 %</td><td class="num">—</td><td><a class="mono" href="https://github.com/KEVIN-117/dss-system-architecture/commit/ab9012330a9af8e607f2c9a8615867a4cb648a44">ab90123</a></td></tr>
+</tbody>
 </table>
+</div>
+</section>
+</main>
+<footer>
+<p><a href="https://github.com/KEVIN-117/dss-system-architecture">KEVIN-117/dss-system-architecture</a> · Generado por coverage_site.py</p>
+</footer>
+</div>
 </body>
 </html>
