@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/dw-control-service-ci.yml"
       - ".github/scripts/jacoco_summary*.py"
+      - ".github/scripts/coverage_site*.py"
+      - ".github/workflows/coverage-pages.yml"
       - ".github/workflows/container-release.yml"
       - ".github/release-please-config.json"
       - ".release-please-manifest.json"

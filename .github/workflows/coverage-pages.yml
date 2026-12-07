@@ -1,0 +1,137 @@
+name: Coverage Pages
+
+# Reusable workflow: publishes the coverage report that a service CI uploaded
+# in the same run to the `coverage-site` branch and deploys it to GitHub Pages.
+# Callers must only run it on main (see docs/ci-cd/coverage-site.md).
+
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: Service name; must be listed in SERVICES of coverage_site.py
+        required: true
+        type: string
+      artifact-name:
+        description: Name of the coverage artifact uploaded earlier in this run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish ${{ inputs.service }} coverage to coverage-site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v4
+        with:
+          path: src
+
+      - name: Download coverage artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: report
+
+      - name: Checkout site
+        uses: actions/checkout@v4
+        with:
+          path: site
+          fetch-depth: 0
+
+      - name: Switch to coverage-site branch
+        working-directory: site
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin coverage-site > /dev/null; then
+            git fetch origin coverage-site
+            git switch coverage-site
+          else
+            git switch --orphan coverage-site
+            git rm -rf --ignore-unmatch . > /dev/null
+            git clean -ffdx
+          fi
+
+      - name: Configure git identity
+        working-directory: site
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+
+      - name: Publish report and push with retries
+        env:
+          SERVICE: ${{ inputs.service }}
+        run: |
+          set -euo pipefail
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          short_sha="${GITHUB_SHA::7}"
+          pushed=false
+          for i in 1 2 3 4 5; do
+            python3 src/.github/scripts/coverage_site.py publish \
+              --site site \
+              --service "$SERVICE" \
+              --report report \
+              --commit "$GITHUB_SHA" \
+              --repo "$GITHUB_REPOSITORY" \
+              --run-url "$run_url"
+            git -C site add -A
+            git -C site commit -m "coverage($SERVICE): $short_sha"
+            if git -C site push origin coverage-site; then
+              pushed=true
+              break
+            fi
+            echo "::warning::Push rejected (attempt $i of 5); retrying on top of origin/coverage-site"
+            if [ "$i" -lt 5 ]; then
+              sleep $((2 ** i))
+              if git -C site fetch origin coverage-site; then
+                git -C site reset --hard origin/coverage-site
+              fi
+            fi
+          done
+          if [ "$pushed" != "true" ]; then
+            echo "::error::Could not push coverage-site after 5 attempts"
+            exit 1
+          fi
+
+  deploy:
+    name: Deploy coverage site to GitHub Pages
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # deploy-pages does not support two simultaneous deployments. A newer
+    # deployment checks out coverage-site after the older one, so it already
+    # contains everything the older one would have published.
+    concurrency:
+      group: coverage-pages-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Checkout coverage-site
+        uses: actions/checkout@v4
+        with:
+          ref: coverage-site
+          path: site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          name: github-pages-${{ inputs.service }}
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ inputs.service }}

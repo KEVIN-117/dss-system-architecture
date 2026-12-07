@@ -6,6 +6,8 @@ on:
     paths:
       - ".github/workflows/**"
       - ".github/scripts/jacoco_summary*.py"
+      - ".github/scripts/coverage_site*.py"
+      - ".github/workflows/coverage-pages.yml"
       - ".github/release-please-config.json"
       - ".release-please-manifest.json"
       - ".env.example"
@@ -144,6 +146,8 @@ jobs:
               - *shared
               - ".github/workflows/auth-service-ci.yml"
               - ".github/scripts/jacoco_summary*.py"
+              - ".github/scripts/coverage_site*.py"
+              - ".github/workflows/coverage-pages.yml"
               - "auth-service/**"
               - "infra/keycloak/realm/**"
               - "infra/rabbitmq/**"
@@ -175,6 +179,8 @@ jobs:
               - *shared
               - ".github/workflows/dw-control-service-ci.yml"
               - ".github/scripts/jacoco_summary*.py"
+              - ".github/scripts/coverage_site*.py"
+              - ".github/workflows/coverage-pages.yml"
               - "dw-control-service/**"
               - "infra/keycloak/realm/**"
               - "docs/envs/dw-control-service.md"
@@ -190,6 +196,19 @@ jobs:
     needs: changes
     if: needs.changes.outputs.auth == 'true' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/auth-service-ci.yml
+
+  publish-auth-coverage:
+    name: Publish auth-service coverage
+    needs: verify-auth-service
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.verify-auth-service.result == 'success'
+    uses: ./.github/workflows/coverage-pages.yml
+    with:
+      service: auth-service
+      artifact-name: auth-service-coverage
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
 
   verify-keycloak:
     name: Verify Keycloak
@@ -216,6 +235,19 @@ jobs:
     needs: changes
     if: needs.changes.outputs.dw_control == 'true' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/dw-control-service-ci.yml
+
+  publish-dw-coverage:
+    name: Publish dw-control-service coverage
+    needs: verify-dw-control-service
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.verify-dw-control-service.result == 'success'
+    uses: ./.github/workflows/coverage-pages.yml
+    with:
+      service: dw-control-service
+      artifact-name: dw-control-service-coverage
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
 
   verify-dss-monorepo:
     name: Verify affected DSS frontend projects
