@@ -1,6 +1,6 @@
 {
   "auth-service": "1.21.0",
-  "olap-service": "1.4.1",
+  "olap-service": "1.4.2",
   "infra/keycloak": "1.17.0",
   "infra/dw-schema": "1.15.0",
   "etl-layer/apache-hop": "1.5.0",
