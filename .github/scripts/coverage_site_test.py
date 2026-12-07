@@ -461,5 +461,165 @@ class PublishTest(unittest.TestCase):
             self.publish("auth-service")
 
 
+JACOCO_CSS = "body, td {\n  font-family:sans-serif;\n}\n"
+COVERAGEPY_CSS = '@charset "UTF-8";\nbody { background: #fff; }\n'
+JACOCO_PAGE = (
+    '<?xml version="1.0" encoding="UTF-8"?><html><head>'
+    '<link rel="stylesheet" href="jacoco-resources/report.css"/></head>'
+    "<body onload=\"initialSort(['breadcrumb'])\"><h1>x</h1></body></html>"
+)
+COVERAGEPY_PAGE = (
+    "<!DOCTYPE html>\n<html>\n<head>\n"
+    '<link rel="stylesheet" href="style_cb_4667309f.css" type="text/css">\n'
+    '</head>\n<body class="indexfile">\n<header>x</header>\n</body>\n</html>\n'
+)
+NAV_OPEN = '<nav class="dss-nav"'
+
+
+def nav_after_body(page: str) -> bool:
+    start = page.index("<body")
+    return page[page.index(">", start) + 1 :].startswith(NAV_OPEN)
+
+
+class ThemeReportTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.site = Path(self._tmp.name) / "site"
+        self.target = self.site / "auth-service"
+
+    def theme(self, service: str = "auth-service") -> None:
+        coverage_site.theme_report(self.target, service, site=self.site)
+
+    def read(self, rel: str) -> str:
+        return (self.target / rel).read_text(encoding="utf-8")
+
+    def test_tema_jacoco_conserva_original_y_agrega_capa(self) -> None:
+        write(self.target / "jacoco-resources/report.css", JACOCO_CSS)
+        write(self.target / "pkg/jacoco-resources/report.css", JACOCO_CSS)
+        self.theme()
+        for rel in ("jacoco-resources/report.css", "pkg/jacoco-resources/report.css"):
+            css = self.read(rel)
+            self.assertTrue(css.startswith(JACOCO_CSS))
+            layer = css[len(JACOCO_CSS) :]
+            self.assertIn(coverage_site.THEME_MARKER, layer)
+            self.assertIn(coverage_site._TOKENS_CSS, layer)
+            self.assertIn(coverage_site._JACOCO_CSS, layer)
+            self.assertTrue(css.endswith(coverage_site._JACOCO_CSS))
+            claro, oscuro = layer.split("@media (prefers-color-scheme: dark)", 1)
+            self.assertIn("--background: #f5f9ff", claro)
+            self.assertIn("--background: #1d2431", oscuro)
+            self.assertNotIn("<script", css.lower())
+
+    def test_tema_coveragepy_conserva_original_y_agrega_capa(self) -> None:
+        write(self.target / "htmlcov/style_cb_4667309f.css", COVERAGEPY_CSS)
+        self.theme()
+        css = self.read("htmlcov/style_cb_4667309f.css")
+        self.assertTrue(css.startswith(COVERAGEPY_CSS))
+        self.assertTrue(css.endswith(coverage_site._COVERAGEPY_CSS))
+        self.assertIn(coverage_site.THEME_MARKER, css)
+        self.assertIn("--background: #1d2431", css)
+        self.assertNotIn("img[src$", css)
+
+    def test_nav_en_cada_pagina_con_ruta_relativa(self) -> None:
+        write(self.target / "index.html", JACOCO_PAGE)
+        write(self.target / "chronos.auth/Foo.java.html", JACOCO_PAGE)
+        write(self.target / "html/index.html", COVERAGEPY_PAGE)
+        self.theme("auth-<b>&service")
+        expected = {
+            "index.html": "../index.html",
+            "chronos.auth/Foo.java.html": "../../index.html",
+            "html/index.html": "../../index.html",
+        }
+        for rel, href in expected.items():
+            page = self.read(rel)
+            self.assertEqual(page.count(NAV_OPEN), 1, rel)
+            self.assertEqual(page.count("dss-nav"), 1, rel)
+            self.assertTrue(nav_after_body(page), rel)
+            self.assertIn(f'<a href="{href}">\u2190 Portada</a>', page)
+            self.assertIn("<strong>auth-&lt;b&gt;&amp;service</strong>", page)
+            self.assertNotIn("<b>", page)
+        self.assertIn("onload=", self.read("index.html"))
+
+    def test_reporte_desconocido_sin_capa(self) -> None:
+        write(self.target / "index.html", JACOCO_PAGE)
+        write(self.target / "otro.css", "a { color: red; }\n")
+        self.theme()
+        self.assertEqual(self.read("otro.css"), "a { color: red; }\n")
+        self.assertEqual(self.read("index.html").count(NAV_OPEN), 1)
+        self.assertIn('href="../index.html"', self.read("index.html"))
+
+    def test_html_sin_body_queda_igual(self) -> None:
+        fragment = "<html><head></head><p>sin cuerpo</p></html>"
+        write(self.target / "fragmento.html", fragment)
+        write(self.target / "index.html", JACOCO_PAGE)
+        self.theme()
+        self.assertEqual(self.read("fragmento.html"), fragment)
+        self.assertEqual(self.read("index.html").count(NAV_OPEN), 1)
+
+    def test_theme_report_idempotente(self) -> None:
+        write(self.target / "jacoco-resources/report.css", JACOCO_CSS)
+        write(self.target / "htmlcov/style_cb_1.css", COVERAGEPY_CSS)
+        write(self.target / "index.html", JACOCO_PAGE)
+        self.theme()
+        snapshot = {
+            p.relative_to(self.target): p.read_bytes()
+            for p in self.target.rglob("*")
+            if p.is_file()
+        }
+        self.theme()
+        again = {
+            p.relative_to(self.target): p.read_bytes()
+            for p in self.target.rglob("*")
+            if p.is_file()
+        }
+        self.assertEqual(snapshot, again)
+        css = self.read("jacoco-resources/report.css")
+        self.assertEqual(css.count(coverage_site.THEME_MARKER), 1)
+
+    def test_bytes_no_utf8_se_conservan(self) -> None:
+        raw = b"<html><body>caf\xe9 \xff</body></html>"
+        path = self.target / "latin.html"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(raw)
+        self.theme()
+        out = path.read_bytes()
+        self.assertIn(b"caf\xe9 \xff</body>", out)
+        self.assertEqual(out.count(NAV_OPEN.encode()), 1)
+
+    def test_utf8_se_conserva(self) -> None:
+        write(
+            self.target / "index.html",
+            JACOCO_PAGE.replace("<h1>x", "<h1>\u00f1and\u00fa"),
+        )
+        self.theme()
+        self.assertIn("<h1>\u00f1and\u00fa</h1>", self.read("index.html"))
+
+    def test_publish_aplica_tema(self) -> None:
+        root = Path(self._tmp.name)
+        report = root / "report"
+        write(report / "jacoco.xml", JACOCO_XML)
+        write(report / "index.html", JACOCO_PAGE)
+        write(report / "jacoco-resources/report.css", JACOCO_CSS)
+        site = root / "pub"
+        site.mkdir()
+        coverage_site.publish(
+            site=site,
+            service="auth-service",
+            report=report,
+            commit="c" * 40,
+            repo=REPO,
+            run_url="https://github.com/org/repo/actions/runs/9",
+        )
+        page = (site / "auth-service/index.html").read_text(encoding="utf-8")
+        self.assertEqual(page.count(NAV_OPEN), 1)
+        self.assertIn('href="../index.html"', page)
+        css = (site / "auth-service/jacoco-resources/report.css").read_text("utf-8")
+        self.assertTrue(css.startswith(JACOCO_CSS))
+        self.assertIn(coverage_site.THEME_MARKER, css)
+        self.assertNotIn(NAV_OPEN, (site / "index.html").read_text("utf-8"))
+        self.assertEqual((report / "index.html").read_text("utf-8"), JACOCO_PAGE)
+
+
 if __name__ == "__main__":
     unittest.main()

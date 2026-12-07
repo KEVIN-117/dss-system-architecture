@@ -17,7 +17,17 @@ La portada es HTML estático sin JavaScript, con el estilo del design system de 
 
 ### Riesgo: deriva de tokens
 
-Los colores y el radio de la portada están copiados a mano en `_CSS` (`coverage_site.py`) desde `dss-monorepo/libs/ui/design-system/src/styles/globals.css` (`:root` claro y `.dark` Pizarra). Si esos tokens cambian, la portada no se entera: hay que actualizar `_CSS` y su test (`test_portada_tokens_claro_y_oscuro_sin_script`). Las fuentes Geist no se sirven; sin ellas el navegador usa la fuente del sistema.
+Los colores y el radio de la portada y de las capas de los reportes están copiados a mano en `_TOKENS_CSS` (`coverage_site.py`) desde `dss-monorepo/libs/ui/design-system/src/styles/globals.css` (`:root` claro y `.dark` Pizarra). Si esos tokens cambian, la portada y los reportes no se enteran: hay que actualizar `_TOKENS_CSS` y su test (`test_portada_tokens_claro_y_oscuro_sin_script`). Las fuentes Geist no se sirven; sin ellas el navegador usa la fuente del sistema.
+
+## Capa de tema en los reportes
+
+`publish` llama a `theme_report` justo después de copiar el reporte a `<servicio>/`, así que el reporte original del artefacto no se toca; solo cambia la copia publicada. No se agrega JavaScript ni archivos nuevos al sitio.
+
+- **JaCoCo** (`jacoco-resources/report.css`, auth y dw): se conserva el CSS original y se agrega al final el marcador `/* dss-theme */`, los tokens compartidos (`_TOKENS_CSS`, claro y Pizarra en `prefers-color-scheme: dark`) y `_JACOCO_CSS`: tablas con bordes `--border` y encabezado `--muted`, barras pintadas con `--destructive`/`--success` (el GIF se desplaza fuera de la caja con `object-position` y el ancho del atributo `width` lo pinta el fondo), código fuente sobre `--card` con tintes del 18 % para líneas cubiertas, parciales y no cubiertas, y colores de sintaxis con contraste AA en ambos temas.
+- **coverage.py** (`style_cb_*.css`, prediction): mismo procedimiento con `_COVERAGEPY_CSS` (fondo, encabezado, enlaces, foco y tabla de índice). No se tocan los colores `.run`/`.mis`/`.par`/`.exc`, que ya tienen modo oscuro.
+- **Barra de navegación**: cada `.html` publicado recibe, justo después de `<body…>`, un `<nav class="dss-nav">` con el enlace "← Portada", el texto "DSS-Chronos · Cobertura" y el nombre del servicio escapado. El enlace es relativo a la raíz del sitio (`../index.html` en `<servicio>/index.html`, `../../index.html` en una subcarpeta). Un HTML sin `<body` queda sin cambios. El `<nav>` lleva estilos inline mínimos, así que se ve aunque el reporte no tenga CSS reconocible.
+- **Idempotencia**: no se agrega la capa si el CSS ya contiene `/* dss-theme */`, ni el `<nav>` si la página ya tiene `class="dss-nav"`. Los archivos se leen y escriben como bytes UTF-8 con `surrogateescape`, para no alterar bytes ajenos a UTF-8 ni los saltos de línea.
+- **Riesgo**: los selectores dependen del marcado de JaCoCo 0.8.16 y coverage.py 7.18. Si un upgrade los cambia, las reglas simplemente dejan de aplicar y el reporte vuelve a verse como el original. Los tokens se mantienen en un solo lugar (`_TOKENS_CSS`), que usan la portada y las capas; el color `--warning` de las líneas parciales solo existe en `_JACOCO_CSS`, porque el design system de la portada no lo incluye.
 
 ## Flujo
 
