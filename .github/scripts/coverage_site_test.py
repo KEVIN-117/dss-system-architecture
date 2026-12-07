@@ -1,5 +1,7 @@
 """Tests de coverage_site.py (stdlib unittest)."""
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -138,9 +140,9 @@ class RenderIndexTest(unittest.TestCase):
         self.assertIn('href="auth-service/index.html"', page)
         self.assertIn('href="dw-control-service/index.html"', page)
         self.assertEqual(page.count("Sin datos"), 1)
-        orden = [page.index(f"<h2>{s}</h2>") for s in coverage_site.SERVICES]
+        orden = [page.index(f"<h3>{s}</h3>") for s in coverage_site.SERVICES]
         self.assertEqual(orden, sorted(orden))
-        sin_datos = page[page.index("<h2>prediction-service</h2>") :]
+        sin_datos = page[page.index("<h3>prediction-service</h3>") :]
         sin_datos = sin_datos[: sin_datos.index("</article>")]
         self.assertIn("Sin datos", sin_datos)
         self.assertNotIn("<a ", sin_datos)
@@ -178,6 +180,34 @@ class RenderIndexTest(unittest.TestCase):
             page,
         )
         self.assertNotIn("<b>", page)
+
+    def test_caption_historial_sin_numero(self) -> None:
+        page = coverage_site.render_index([], REPO)
+        self.assertIn(
+            "<caption>Publicaciones recientes, m\u00e1s nuevas primero</caption>", page
+        )
+
+    def test_tarjetas_usan_h3(self) -> None:
+        page = coverage_site.render_index([entry("auth-service")], REPO)
+        self.assertEqual(page.count("<h3>"), 3)
+        self.assertNotIn("<article>\n<h2>", page)
+
+    def test_empate_de_fecha_gana_la_ultima_agregada(self) -> None:
+        history = [
+            entry("auth-service", date=day(5), commit="a" * 40, pct=60.0),
+            entry("auth-service", date=day(5), commit="b" * 40, pct=65.0),
+        ]
+        page = coverage_site.render_index(history, REPO)
+        card = page[page.index("<article") : page.index("</article>")]
+        self.assertIn("65.0 %", card)
+        self.assertIn(">bbbbbbb<", card)
+        recent = coverage_site.recent_history(history)
+        self.assertEqual(recent[0][0]["commit"], "b" * 40)
+        self.assertAlmostEqual(recent[0][1] or 0.0, 5.0)
+        self.assertIsNone(recent[1][1])
+        rows = table_of(page).split("<tbody>")[1]
+        self.assertLess(rows.index(">bbbbbbb<"), rows.index(">aaaaaaa<"))
+        self.assertIn('class="num up">+5.0<', rows)
 
     def test_historia_vacia(self) -> None:
         page = coverage_site.render_index([], REPO)
@@ -221,9 +251,9 @@ class RenderIndexTest(unittest.TestCase):
         self.assertEqual(rows.count("<tr"), 10)
         self.assertEqual(rows.count("\u2014"), 1)  # solo dw-control-service
         # Signo menos tipográfico (U+2212) para bajadas; "+" para subidas.
-        self.assertIn("+1.2", rows)
-        self.assertIn("\u22120.4", rows)
-        self.assertIn(">0.0<", rows)
+        self.assertIn('class="num up">+1.2<', rows)
+        self.assertIn('class="num down">\u22120.4<', rows)
+        self.assertIn('class="num">0.0<', rows)
         self.assertLess(rows.index(day(20)), rows.index(day(12)))
         self.assertNotIn(day(3), rows)
 
@@ -377,6 +407,19 @@ class PublishTest(unittest.TestCase):
         self.assertIn(
             '<img src="assets/dsa.png"', (self.site / "index.html").read_text("utf-8")
         )
+
+    def test_publish_logo_inexistente_avisa_por_stderr(self) -> None:
+        missing = self.root / "no-existe.png"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.publish("auth-service", logo=missing)
+        self.assertIn(f"::warning::Logo no encontrado: {missing}", err.getvalue())
+
+    def test_publish_sin_logo_no_avisa(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.publish("auth-service")
+        self.assertEqual(err.getvalue(), "")
 
     def test_publish_sin_logo_no_falla(self) -> None:
         self.publish("auth-service")

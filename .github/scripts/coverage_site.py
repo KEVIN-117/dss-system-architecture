@@ -71,10 +71,11 @@ def _load_history(site: Path) -> list[HistoryEntry]:
 
 
 def _latest(history: list[HistoryEntry], service: str) -> HistoryEntry | None:
-    entries = [e for e in history if e.get("service") == service]
+    entries = [(i, e) for i, e in enumerate(history) if e.get("service") == service]
     if not entries:
         return None
-    return max(entries, key=lambda e: str(e.get("date", "")))
+    # Ante fechas iguales gana la última agregada al historial.
+    return max(entries, key=lambda t: (str(t[1].get("date", "")), t[0]))[1]
 
 
 # Tokens copiados a mano de dss-monorepo/libs/ui/design-system/src/styles/globals.css
@@ -155,7 +156,7 @@ article {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
-article h2 { margin: 0; font-size: 1rem; }
+article h3 { margin: 0; font-size: 1rem; }
 .pct { margin: 0; font-size: 2.5rem; font-weight: 700; line-height: 1; }
 .bar { height: 0.5rem; background: var(--muted); border-radius: 999px; overflow: hidden; }
 .bar > div { height: 100%; background: var(--primary); border-radius: 999px; }
@@ -217,7 +218,10 @@ def recent_history(
     """
     previous: dict[str, float] = {}
     rows: list[tuple[HistoryEntry, float | None]] = []
-    for item in sorted(history, key=lambda e: str(e.get("date", ""))):
+    ordered = sorted(
+        enumerate(history), key=lambda t: (str(t[1].get("date", "")), t[0])
+    )
+    for _, item in ordered:
         service = str(item.get("service", ""))
         pct = _pct(item)
         before = previous.get(service)
@@ -254,7 +258,7 @@ def _time(raw: object) -> str:
 def _card(service: str, last: HistoryEntry | None, repo: str) -> str:
     name = html.escape(service)
     if last is None:
-        return f'<article>\n<h2>{name}</h2>\n<p class="empty">Sin datos</p>\n</article>'
+        return f'<article>\n<h3>{name}</h3>\n<p class="empty">Sin datos</p>\n</article>'
     commit = str(last.get("commit", ""))
     commit_url = html.escape(f"https://github.com/{repo}/commit/{commit}")
     pct = _pct(last)
@@ -262,7 +266,7 @@ def _card(service: str, last: HistoryEntry | None, repo: str) -> str:
     covered = html.escape(str(last.get("covered", "")))
     total = html.escape(str(last.get("total", "")))
     return (
-        f"<article>\n<h2>{name}</h2>\n"
+        f"<article>\n<h3>{name}</h3>\n"
         f'<p class="pct num">{html.escape(f"{pct:.1f} %")}</p>\n'
         f'<div class="bar" aria-hidden="true"><div style="width: {width:.1f}%"></div></div>\n'
         "<dl>\n"
@@ -313,7 +317,7 @@ def render_index(
         f'<div class="grid">\n{cards}\n</div>\n</section>\n'
         '<section aria-labelledby="historial">\n<h2 id="historial">Historial reciente</h2>\n'
         '<div class="table-wrap">\n<table>\n'
-        f"<caption>Últimas {HISTORY_LIMIT} publicaciones, más nuevas primero</caption>\n"
+        "<caption>Publicaciones recientes, más nuevas primero</caption>\n"
         '<thead><tr><th scope="col">Fecha</th><th scope="col">Servicio</th>'
         '<th scope="col">Líneas</th><th scope="col">Variación</th>'
         '<th scope="col">Commit</th></tr></thead>\n'
@@ -326,6 +330,8 @@ def render_index(
 def _site_logo(site: Path, logo: Path | None) -> str | None:
     """Copia el logo al sitio y devuelve su ruta relativa, o None si no hay."""
     target = site / LOGO_PATH
+    if logo is not None and not logo.is_file():
+        sys.stderr.write(f"::warning::Logo no encontrado: {logo}\n")
     if logo is not None and logo.is_file():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(logo, target)
