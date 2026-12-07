@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EtlScheduleController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.in.rest.loadmanager</a> &gt; <span class="el_source">EtlScheduleController.java</span></div><h1>EtlScheduleController.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.in.rest.loadmanager;
+
+import chronos.dw.admin.application.port.in.ManageEtlSchedulesUseCase;
+import chronos.dw.admin.application.service.OperatingWindowPolicy;
+import chronos.dw.admin.domain.model.EtlSchedule;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import java.net.URI;
+import java.time.Clock;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Load Manager schedules (LM-004/LM-005). Reads require {@code dw:etl-monitor:read}; changes require {@code
+ * dw:etl-schedule:manage} (SecurityConfig). The fire history of a schedule is {@code GET
+ * /api/v1/etl/launches?scheduleId=}.
+ */
+@RestController
+@RequestMapping(&quot;/api/v1/etl/schedules&quot;)
+@Validated
+public class EtlScheduleController {
+
+    private final ManageEtlSchedulesUseCase schedules;
+    private final OperatingWindowPolicy operatingWindow;
+    private final Clock clock;
+
+    public EtlScheduleController(
+<span class="fc" id="L45">            ManageEtlSchedulesUseCase schedules, OperatingWindowPolicy operatingWindow, Clock clock) {</span>
+<span class="fc" id="L46">        this.schedules = schedules;</span>
+<span class="fc" id="L47">        this.operatingWindow = operatingWindow;</span>
+<span class="fc" id="L48">        this.clock = clock;</span>
+<span class="fc" id="L49">    }</span>
+
+    @GetMapping
+    public List&lt;EtlScheduleResponse&gt; list() {
+<span class="nc" id="L53">        return schedules.list().stream().map(this::response).toList();</span>
+    }
+
+    @GetMapping(&quot;/{scheduleId}&quot;)
+    public EtlScheduleResponse get(@PathVariable @Positive long scheduleId) {
+<span class="nc" id="L58">        return response(schedules.get(scheduleId));</span>
+    }
+
+    /** Next occurrences of an expression and whether it would be accepted. Does not store anything. */
+    @GetMapping(&quot;/preview&quot;)
+    public SchedulePreviewResponse preview(
+            @RequestParam @NotBlank @Size(max = 120) String cronExpression,
+            @RequestParam(required = false) @Size(max = 64) String timezone,
+            @RequestParam(defaultValue = &quot;10&quot;) @Min(1) @Max(50) Integer count) {
+<span class="fc" id="L67">        var occurrences = schedules.preview(cronExpression, timezone, count).stream()</span>
+<span class="fc" id="L68">                .map(SchedulePreviewResponse.Occurrence::from)</span>
+<span class="fc" id="L69">                .toList();</span>
+<span class="fc" id="L70">        Optional&lt;String&gt; error = schedules.validationError(cronExpression, timezone);</span>
+<span class="fc" id="L71">        return new SchedulePreviewResponse(</span>
+<span class="fc" id="L72">                cronExpression.trim(),</span>
+<span class="fc" id="L73">                operatingWindow.parseZone(timezone).getId(),</span>
+<span class="fc" id="L74">                operatingWindow.describe(),</span>
+<span class="fc" id="L75">                error.isEmpty(),</span>
+<span class="fc" id="L76">                error.orElse(null),</span>
+                occurrences);
+    }
+
+    @PostMapping
+    public ResponseEntity&lt;EtlScheduleResponse&gt; create(
+            @Valid @RequestBody CreateEtlScheduleRequest request, @AuthenticationPrincipal Jwt jwt) {
+<span class="fc" id="L83">        EtlSchedule created = schedules.create(request.toDefinition(), jwt.getSubject());</span>
+<span class="fc" id="L84">        return ResponseEntity.created(URI.create(&quot;/api/v1/etl/schedules/&quot; + created.id()))</span>
+<span class="fc" id="L85">                .body(response(created));</span>
+    }
+
+    @PutMapping(&quot;/{scheduleId}&quot;)
+    public EtlScheduleResponse update(
+            @PathVariable @Positive long scheduleId,
+            @Valid @RequestBody UpdateEtlScheduleRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+<span class="nc" id="L93">        return response(schedules.update(scheduleId, request.rowVersion(), request.toDefinition(), jwt.getSubject()));</span>
+    }
+
+    @PostMapping(&quot;/{scheduleId}/enable&quot;)
+    public EtlScheduleResponse enable(
+            @PathVariable @Positive long scheduleId,
+            @Valid @RequestBody EtlScheduleVersionRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+<span class="nc" id="L101">        return response(schedules.setEnabled(scheduleId, request.rowVersion(), true, jwt.getSubject()));</span>
+    }
+
+    @PostMapping(&quot;/{scheduleId}/disable&quot;)
+    public EtlScheduleResponse disable(
+            @PathVariable @Positive long scheduleId,
+            @Valid @RequestBody EtlScheduleVersionRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+<span class="fc" id="L109">        return response(schedules.setEnabled(scheduleId, request.rowVersion(), false, jwt.getSubject()));</span>
+    }
+
+    /** Soft delete: launches it fired keep pointing at it. */
+    @DeleteMapping(&quot;/{scheduleId}&quot;)
+    public ResponseEntity&lt;Void&gt; delete(
+            @PathVariable @Positive long scheduleId,
+            @RequestParam @Positive Integer rowVersion,
+            @AuthenticationPrincipal Jwt jwt) {
+<span class="fc" id="L118">        schedules.delete(scheduleId, rowVersion, jwt.getSubject());</span>
+<span class="fc" id="L119">        return ResponseEntity.noContent().build();</span>
+    }
+
+    private EtlScheduleResponse response(EtlSchedule schedule) {
+<span class="fc" id="L123">        return EtlScheduleResponse.from(schedule, clock.instant());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

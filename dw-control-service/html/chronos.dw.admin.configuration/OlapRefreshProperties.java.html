@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OlapRefreshProperties.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.configuration</a> &gt; <span class="el_source">OlapRefreshProperties.java</span></div><h1>OlapRefreshProperties.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.configuration;
+
+import java.net.URI;
+import java.time.Duration;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
+
+/**
+ * Automatic olap-service connection refresh after each DW publication (LM-008, {@code app.olap.refresh.*}).
+ *
+ * &lt;p&gt;Calls {@code GET {baseUrl}/rest/saiku/{username}/discover/{connection}/refresh} with a client-credentials token.
+ * The {@code {username}} path segment is only a route placeholder in olap-service (it is never compared with the
+ * token principal), so it defaults to the service account's name for readable access logs.
+ *
+ * @param enabled run the refresh job in this instance (off by default; several instances are safe)
+ * @param baseUrl olap-service root, for example {@code http://olap-service:8080}
+ * @param connection Saiku connection to refresh
+ * @param username value of the {@code {username}} path segment
+ * @param intervalMs delay between two checks for a new publication
+ * @param leaseSeconds how long a claimed refresh is reserved for this instance
+ * @param connectTimeout HTTP connect timeout
+ * @param readTimeout HTTP read timeout; generous because reloading a Mondrian connection is slow
+ * @param tokenUri Keycloak token endpoint
+ * @param clientId confidential client with a service account that holds {@code olap:user}
+ * @param clientSecret client secret; environment only, never logged
+ */
+@ConfigurationProperties(prefix = &quot;app.olap.refresh&quot;)
+public record OlapRefreshProperties(
+        Boolean enabled,
+        String baseUrl,
+        String connection,
+        String username,
+        Long intervalMs,
+        Integer leaseSeconds,
+        Duration connectTimeout,
+        Duration readTimeout,
+        String tokenUri,
+        String clientId,
+        String clientSecret) {
+
+    public static final String DEFAULT_USERNAME = &quot;service-account-dw-control-olap-refresh&quot;;
+
+    @ConstructorBinding
+<span class="fc" id="L44">    public OlapRefreshProperties {</span>
+<span class="fc bfc" id="L45" title="All 4 branches covered.">        enabled = enabled != null &amp;&amp; enabled;</span>
+<span class="fc" id="L46">        baseUrl = trimToNull(baseUrl);</span>
+<span class="fc bfc" id="L47" title="All 2 branches covered.">        connection = blank(connection) ? &quot;uatf-dw&quot; : connection.trim();</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">        username = blank(username) ? DEFAULT_USERNAME : username.trim();</span>
+<span class="fc bfc" id="L49" title="All 2 branches covered.">        intervalMs = intervalMs == null ? 60_000L : intervalMs;</span>
+<span class="fc bfc" id="L50" title="All 2 branches covered.">        leaseSeconds = leaseSeconds == null ? 120 : leaseSeconds;</span>
+<span class="fc bfc" id="L51" title="All 2 branches covered.">        connectTimeout = connectTimeout == null ? Duration.ofSeconds(5) : connectTimeout;</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">        readTimeout = readTimeout == null ? Duration.ofSeconds(60) : readTimeout;</span>
+<span class="fc" id="L53">        tokenUri = trimToNull(tokenUri);</span>
+<span class="fc" id="L54">        clientId = trimToNull(clientId);</span>
+<span class="fc" id="L55">        clientSecret = trimToNull(clientSecret);</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        if (enabled) {</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">            if (intervalMs &lt; 1_000) {</span>
+<span class="fc" id="L58">                throw new IllegalArgumentException(&quot;app.olap.refresh.interval-ms must be at least 1000&quot;);</span>
+            }
+<span class="pc bpc" id="L60" title="1 of 4 branches missed.">            if (leaseSeconds &lt; 30 || leaseSeconds &gt; 3600) {</span>
+<span class="fc" id="L61">                throw new IllegalArgumentException(&quot;app.olap.refresh.lease-seconds must be between 30 and 3600&quot;);</span>
+            }
+<span class="fc" id="L63">            requireHttpUrl(baseUrl, &quot;app.olap.refresh.base-url (DW_CONTROL_OLAP_REFRESH_BASE_URL)&quot;);</span>
+<span class="fc" id="L64">            requireHttpUrl(tokenUri, &quot;app.olap.refresh.token-uri (DW_CONTROL_OLAP_REFRESH_TOKEN_URI)&quot;);</span>
+<span class="fc" id="L65">            require(clientId, &quot;app.olap.refresh.client-id (DW_CONTROL_OLAP_REFRESH_CLIENT_ID)&quot;);</span>
+<span class="fc" id="L66">            require(clientSecret, &quot;app.olap.refresh.client-secret (DW_CONTROL_OLAP_REFRESH_CLIENT_SECRET)&quot;);</span>
+        }
+<span class="fc" id="L68">    }</span>
+
+    /** Disabled configuration. */
+    public static OlapRefreshProperties disabled() {
+<span class="fc" id="L72">        return new OlapRefreshProperties(null, null, null, null, null, null, null, null, null, null, null);</span>
+    }
+
+    @Override
+    public String toString() {
+<span class="fc" id="L77">        return &quot;OlapRefreshProperties[enabled=&quot; + enabled + &quot;, baseUrl=&quot; + baseUrl + &quot;, connection=&quot; + connection</span>
+                + &quot;, username=&quot; + username + &quot;, intervalMs=&quot; + intervalMs + &quot;, clientId=&quot; + clientId
+<span class="pc bpc" id="L79" title="1 of 2 branches missed.">                + &quot;, clientSecret=&quot; + (clientSecret == null ? &quot;&lt;unset&gt;&quot; : &quot;***&quot;) + &quot;]&quot;;</span>
+    }
+
+    private static void require(String value, String name) {
+<span class="fc bfc" id="L83" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L84">            throw new IllegalArgumentException(name + &quot; is required when app.olap.refresh.enabled=true&quot;);</span>
+        }
+<span class="fc" id="L86">    }</span>
+
+    private static void requireHttpUrl(String value, String name) {
+<span class="fc" id="L89">        require(value, name);</span>
+        URI uri;
+        try {
+<span class="fc" id="L92">            uri = URI.create(value);</span>
+<span class="nc" id="L93">        } catch (IllegalArgumentException exception) {</span>
+<span class="nc" id="L94">            throw new IllegalArgumentException(name + &quot; is not a valid URL&quot;);</span>
+<span class="fc" id="L95">        }</span>
+<span class="pc bpc" id="L96" title="3 of 6 branches missed.">        if (uri.getHost() == null || !(&quot;http&quot;.equals(uri.getScheme()) || &quot;https&quot;.equals(uri.getScheme()))) {</span>
+<span class="fc" id="L97">            throw new IllegalArgumentException(name + &quot; must be an absolute http(s) URL&quot;);</span>
+        }
+<span class="fc" id="L99">    }</span>
+
+    private static boolean blank(String value) {
+<span class="fc bfc" id="L102" title="All 4 branches covered.">        return value == null || value.isBlank();</span>
+    }
+
+    private static String trimToNull(String value) {
+<span class="fc bfc" id="L106" title="All 2 branches covered.">        return blank(value) ? null : value.trim();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

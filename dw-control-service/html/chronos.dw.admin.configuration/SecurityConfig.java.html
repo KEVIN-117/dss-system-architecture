@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SecurityConfig.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.configuration</a> &gt; <span class="el_source">SecurityConfig.java</span></div><h1>SecurityConfig.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.configuration;
+
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity
+<span class="fc" id="L26">public class SecurityConfig {</span>
+
+    @Bean
+    SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtDecoder jwtDecoder,
+            DwControlJwtAuthenticationConverter authenticationConverter,
+            ApiAuthenticationEntryPoint authenticationEntryPoint,
+            ApiAccessDeniedHandler accessDeniedHandler)
+            throws Exception {
+<span class="fc" id="L36">        http.csrf(AbstractHttpConfigurer::disable)</span>
+<span class="fc" id="L37">                .sessionManagement(session -&gt; session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))</span>
+<span class="fc" id="L38">                .exceptionHandling(exceptions -&gt; exceptions</span>
+<span class="fc" id="L39">                        .authenticationEntryPoint(authenticationEntryPoint)</span>
+<span class="fc" id="L40">                        .accessDeniedHandler(accessDeniedHandler))</span>
+<span class="fc" id="L41">                .authorizeHttpRequests(authorize -&gt; authorize</span>
+<span class="fc" id="L42">                        .requestMatchers(</span>
+                                &quot;/actuator/health&quot;,
+                                &quot;/actuator/health/**&quot;,
+                                &quot;/actuator/info&quot;,
+                                &quot;/livez&quot;,
+                                &quot;/readyz&quot;,
+                                &quot;/v3/api-docs/**&quot;,
+                                &quot;/swagger-ui/**&quot;,
+                                &quot;/swagger-ui.html&quot;)
+<span class="fc" id="L51">                        .permitAll()</span>
+                        // dss-permissions names only (IAM-011); legacy DW_* roles are translated by the converter.
+<span class="fc" id="L53">                        .requestMatchers(HttpMethod.GET, &quot;/api/v1/academic-closures&quot;, &quot;/api/v1/academic-closures/**&quot;)</span>
+<span class="fc" id="L54">                        .hasAuthority(DwControlJwtAuthenticationConverter.CLOSURE_READ)</span>
+<span class="fc" id="L55">                        .requestMatchers(HttpMethod.POST, &quot;/api/v1/academic-closures&quot;, &quot;/api/v1/academic-closures/**&quot;)</span>
+<span class="fc" id="L56">                        .hasAuthority(DwControlJwtAuthenticationConverter.CLOSURE_MANAGE)</span>
+<span class="fc" id="L57">                        .requestMatchers(HttpMethod.GET, &quot;/api/v1/etl/executions&quot;, &quot;/api/v1/etl/executions/**&quot;)</span>
+<span class="fc" id="L58">                        .hasAuthority(DwControlJwtAuthenticationConverter.ETL_MONITOR_READ)</span>
+                        // Load Manager (LM-005): reads with the monitor permission, actions with their own.
+<span class="fc" id="L60">                        .requestMatchers(</span>
+                                HttpMethod.GET,
+                                &quot;/api/v1/etl/health&quot;,
+                                &quot;/api/v1/etl/status&quot;,
+                                &quot;/api/v1/etl/processes&quot;,
+                                &quot;/api/v1/etl/launches&quot;,
+                                &quot;/api/v1/etl/launches/**&quot;,
+                                &quot;/api/v1/etl/schedules&quot;,
+                                &quot;/api/v1/etl/schedules/**&quot;)
+<span class="fc" id="L69">                        .hasAuthority(DwControlJwtAuthenticationConverter.ETL_MONITOR_READ)</span>
+<span class="fc" id="L70">                        .requestMatchers(HttpMethod.POST, &quot;/api/v1/etl/launches&quot;, &quot;/api/v1/etl/launches/*/stop&quot;)</span>
+<span class="fc" id="L71">                        .hasAuthority(DwControlJwtAuthenticationConverter.ETL_EXECUTE)</span>
+<span class="fc" id="L72">                        .requestMatchers(HttpMethod.POST, &quot;/api/v1/etl/schedules&quot;, &quot;/api/v1/etl/schedules/**&quot;)</span>
+<span class="fc" id="L73">                        .hasAuthority(DwControlJwtAuthenticationConverter.ETL_SCHEDULE_MANAGE)</span>
+<span class="fc" id="L74">                        .requestMatchers(HttpMethod.PUT, &quot;/api/v1/etl/schedules/*&quot;)</span>
+<span class="fc" id="L75">                        .hasAuthority(DwControlJwtAuthenticationConverter.ETL_SCHEDULE_MANAGE)</span>
+<span class="fc" id="L76">                        .requestMatchers(HttpMethod.DELETE, &quot;/api/v1/etl/schedules/*&quot;)</span>
+<span class="fc" id="L77">                        .hasAuthority(DwControlJwtAuthenticationConverter.ETL_SCHEDULE_MANAGE)</span>
+<span class="fc" id="L78">                        .anyRequest()</span>
+<span class="fc" id="L79">                        .denyAll())</span>
+<span class="fc" id="L80">                .oauth2ResourceServer(resourceServer -&gt; resourceServer</span>
+<span class="fc" id="L81">                        .authenticationEntryPoint(authenticationEntryPoint)</span>
+<span class="fc" id="L82">                        .accessDeniedHandler(accessDeniedHandler)</span>
+<span class="fc" id="L83">                        .jwt(jwt -&gt; jwt.decoder(jwtDecoder).jwtAuthenticationConverter(authenticationConverter)));</span>
+<span class="fc" id="L84">        return http.build();</span>
+    }
+
+    @Bean
+    DwControlJwtAuthenticationConverter dwControlJwtAuthenticationConverter(
+            @Value(&quot;${app.security.jwt.permissions-client-id:dss-permissions}&quot;) String permissionsClientId) {
+<span class="fc" id="L90">        return new DwControlJwtAuthenticationConverter(permissionsClientId);</span>
+    }
+
+    @Bean
+    JwtDecoder jwtDecoder(
+            @Value(&quot;${app.security.jwt.jwk-set-uri}&quot;) String jwkSetUri,
+            @Value(&quot;${app.security.jwt.issuer-uri}&quot;) String issuerUri,
+            @Value(&quot;${app.security.jwt.audience}&quot;) String audience) {
+<span class="fc" id="L98">        requireConfigured(jwkSetUri, &quot;JWK Set URI&quot;);</span>
+<span class="fc" id="L99">        requireConfigured(issuerUri, &quot;issuer URI&quot;);</span>
+<span class="fc" id="L100">        requireConfigured(audience, &quot;audience&quot;);</span>
+
+<span class="fc" id="L102">        NimbusJwtDecoder decoder =</span>
+<span class="fc" id="L103">                NimbusJwtDecoder.withJwkSetUri(jwkSetUri.trim()).build();</span>
+<span class="fc" id="L104">        decoder.setJwtValidator(jwtValidator(issuerUri.trim(), audience.trim()));</span>
+<span class="fc" id="L105">        return decoder;</span>
+    }
+
+    static OAuth2TokenValidator&lt;Jwt&gt; jwtValidator(String issuerUri, String audience) {
+<span class="fc" id="L109">        OAuth2TokenValidator&lt;Jwt&gt; issuerAndTimeValidator = JwtValidators.createDefaultWithIssuer(issuerUri);</span>
+<span class="fc" id="L110">        OAuth2TokenValidator&lt;Jwt&gt; audienceValidator = new JwtClaimValidator&lt;List&lt;String&gt;&gt;(</span>
+<span class="pc bpc" id="L111" title="1 of 4 branches missed.">                JwtClaimNames.AUD, audiences -&gt; audiences != null &amp;&amp; audiences.contains(audience));</span>
+<span class="fc" id="L112">        return new DelegatingOAuth2TokenValidator&lt;&gt;(issuerAndTimeValidator, audienceValidator);</span>
+    }
+
+    private static void requireConfigured(String value, String name) {
+<span class="pc bpc" id="L116" title="2 of 4 branches missed.">        if (value == null || value.isBlank()) {</span>
+<span class="nc" id="L117">            throw new IllegalStateException(&quot;Keycloak &quot; + name + &quot; must be configured&quot;);</span>
+        }
+<span class="fc" id="L119">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

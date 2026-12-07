@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OlapSaikuRefreshClient.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.olap</a> &gt; <span class="el_source">OlapSaikuRefreshClient.java</span></div><h1>OlapSaikuRefreshClient.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.olap;
+
+import chronos.dw.admin.application.port.out.OlapAccessTokenPort;
+import chronos.dw.admin.application.port.out.OlapCachePort;
+import chronos.dw.admin.configuration.OlapRefreshProperties;
+import chronos.dw.admin.domain.exception.OlapTokenUnavailableException;
+import chronos.dw.admin.domain.model.OlapRefreshResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+/**
+ * olap-service adapter: {@code GET /rest/saiku/{username}/discover/{connection}/refresh} with a Bearer token.
+ *
+ * &lt;p&gt;The endpoint catches its own exceptions and answers {@code 200 []} when the connection does not exist or the
+ * reload failed, so a 2xx with an empty JSON array is treated as a failure, like any non-2xx.
+ */
+@Component
+@ConditionalOnProperty(prefix = &quot;app.olap.refresh&quot;, name = &quot;enabled&quot;, havingValue = &quot;true&quot;)
+public class OlapSaikuRefreshClient implements OlapCachePort {
+
+<span class="fc" id="L28">    private static final Logger LOG = LoggerFactory.getLogger(OlapSaikuRefreshClient.class);</span>
+
+    static final String REFRESH_PATH = &quot;/rest/saiku/{username}/discover/{connection}/refresh&quot;;
+
+    private final RestClient restClient;
+    private final OlapAccessTokenPort tokens;
+    private final OlapRefreshProperties properties;
+
+    public OlapSaikuRefreshClient(
+            @Qualifier(&quot;olapRefreshRestClient&quot;) RestClient restClient,
+            OlapAccessTokenPort tokens,
+<span class="fc" id="L39">            OlapRefreshProperties properties) {</span>
+<span class="fc" id="L40">        this.restClient = restClient;</span>
+<span class="fc" id="L41">        this.tokens = tokens;</span>
+<span class="fc" id="L42">        this.properties = properties;</span>
+<span class="fc" id="L43">    }</span>
+
+    @Override
+    public OlapRefreshResult refresh(String connectionName) {
+        String token;
+        try {
+<span class="fc" id="L49">            token = tokens.token();</span>
+<span class="fc" id="L50">        } catch (OlapTokenUnavailableException exception) {</span>
+<span class="fc" id="L51">            return OlapRefreshResult.failure(null, exception.getMessage());</span>
+<span class="fc" id="L52">        }</span>
+        try {
+<span class="fc" id="L54">            return restClient</span>
+<span class="fc" id="L55">                    .get()</span>
+<span class="fc" id="L56">                    .uri(uri -&gt; uri.path(REFRESH_PATH).build(properties.username(), connectionName))</span>
+<span class="fc" id="L57">                    .header(HttpHeaders.AUTHORIZATION, &quot;Bearer &quot; + token)</span>
+<span class="fc" id="L58">                    .accept(MediaType.APPLICATION_JSON)</span>
+<span class="fc" id="L59">                    .exchange((request, response) -&gt; {</span>
+<span class="fc" id="L60">                        int status = response.getStatusCode().value();</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">                        if (status == 401) {</span>
+<span class="fc" id="L62">                            tokens.invalidate();</span>
+<span class="fc" id="L63">                            return OlapRefreshResult.failure(</span>
+<span class="fc" id="L64">                                    status,</span>
+                                    &quot;olap-service answered HTTP 401: check that the token URI uses the same host as&quot;
+                                            + &quot; olap-service's KEYCLOAK_ISSUER_URI (token iss) and the olap-service&quot;
+                                            + &quot; audience&quot;);
+                        }
+<span class="fc bfc" id="L69" title="All 2 branches covered.">                        if (!response.getStatusCode().is2xxSuccessful()) {</span>
+<span class="fc" id="L70">                            return OlapRefreshResult.failure(status, &quot;olap-service answered HTTP &quot; + status);</span>
+                        }
+<span class="fc" id="L72">                        String body =</span>
+<span class="fc" id="L73">                                new String(response.getBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">                        if (isEmptyList(body)) {</span>
+<span class="fc" id="L75">                            return OlapRefreshResult.failure(</span>
+<span class="fc" id="L76">                                    status,</span>
+                                    &quot;olap-service answered an empty connection list: connection '&quot; + connectionName
+                                            + &quot;' was not found or its reload failed&quot;);
+                        }
+<span class="fc" id="L80">                        return OlapRefreshResult.success(status);</span>
+                    });
+<span class="fc" id="L82">        } catch (RestClientException | java.io.UncheckedIOException exception) {</span>
+<span class="fc" id="L83">            LOG.debug(</span>
+<span class="fc" id="L84">                    &quot;olap-service refresh call failed: {}&quot;, exception.getClass().getSimpleName());</span>
+<span class="fc" id="L85">            return OlapRefreshResult.failure(</span>
+                    null,
+                    &quot;olap-service is not reachable or timed out (&quot;
+<span class="fc" id="L88">                            + exception.getClass().getSimpleName() + &quot;)&quot;);</span>
+        }
+    }
+
+    static boolean isEmptyList(String body) {
+<span class="pc bpc" id="L93" title="2 of 6 branches missed.">        return body == null || body.isBlank() || &quot;[]&quot;.equals(body.replaceAll(&quot;\\s&quot;, &quot;&quot;));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

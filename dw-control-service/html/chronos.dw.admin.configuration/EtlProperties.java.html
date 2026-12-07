@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EtlProperties.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.configuration</a> &gt; <span class="el_source">EtlProperties.java</span></div><h1>EtlProperties.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.configuration;
+
+import java.net.URI;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
+
+/**
+ * Load Manager settings ({@code app.etl.*}): Hop Server connection (LM-001 contract), the monitor that keeps
+ * etl_control.etl_launch in sync with Hop, the DSA operating window and the scheduler (LM-004).
+ */
+@ConfigurationProperties(prefix = &quot;app.etl&quot;)
+public record EtlProperties(
+        Hop hop, Monitoring monitoring, OperatingWindow operatingWindow, Scheduler scheduler, URI hopWebUrl) {
+
+    @ConstructorBinding
+<span class="fc" id="L23">    public EtlProperties {</span>
+<span class="fc bfc" id="L24" title="All 2 branches covered.">        hop = hop == null ? new Hop(null, null, null, null, null, null) : hop;</span>
+<span class="fc bfc" id="L25" title="All 2 branches covered.">        monitoring = monitoring == null ? new Monitoring(null, null, null, null, null, null) : monitoring;</span>
+<span class="fc bfc" id="L26" title="All 2 branches covered.">        operatingWindow = operatingWindow == null ? new OperatingWindow(null, null, null, null) : operatingWindow;</span>
+<span class="fc bfc" id="L27" title="All 2 branches covered.">        scheduler = scheduler == null ? new Scheduler(null, null, null, null, null) : scheduler;</span>
+<span class="fc" id="L28">    }</span>
+
+    /** Backwards-compatible constructor used before LM-004. */
+    public EtlProperties(Hop hop, Monitoring monitoring, URI hopWebUrl) {
+<span class="fc" id="L32">        this(hop, monitoring, null, null, hopWebUrl);</span>
+<span class="fc" id="L33">    }</span>
+
+    /**
+     * Hop Server API. Credentials are the HOP_SERVER_USER / HOP_SERVER_PASS shared with the hop-server container.
+     */
+    public record Hop(
+            URI baseUrl,
+            String username,
+            String password,
+            Duration connectTimeout,
+            Duration readTimeout,
+            String projectHome) {
+
+<span class="fc" id="L46">        public Hop {</span>
+<span class="fc bfc" id="L47" title="All 2 branches covered.">            baseUrl = baseUrl == null ? URI.create(&quot;http://hop-server:8080&quot;) : baseUrl;</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">            connectTimeout = connectTimeout == null ? Duration.ofSeconds(5) : connectTimeout;</span>
+<span class="fc bfc" id="L49" title="All 2 branches covered.">            readTimeout = readTimeout == null ? Duration.ofSeconds(30) : readTimeout;</span>
+<span class="pc bpc" id="L50" title="1 of 4 branches missed.">            projectHome = projectHome == null || projectHome.isBlank() ? &quot;/files/project&quot; : projectHome.trim();</span>
+<span class="fc" id="L51">        }</span>
+
+        public boolean hasCredentials() {
+<span class="pc bpc" id="L54" title="3 of 8 branches missed.">            return username != null &amp;&amp; !username.isBlank() &amp;&amp; password != null &amp;&amp; !password.isBlank();</span>
+        }
+    }
+
+    /**
+     * Active-launch synchronization.
+     *
+     * @param enabled run the periodic monitor in this instance
+     * @param intervalMs delay between two synchronization rounds
+     * @param batchSize maximum active launches checked per round
+     * @param notFoundGrace how long after submission a launch Hop no longer reports is still waited for
+     * @param queuedGrace how long a launch may stay QUEUED before it is considered lost
+     * @param logExcerptMaxChars size of the log tail stored with the launch
+     */
+    public record Monitoring(
+            Boolean enabled,
+            Long intervalMs,
+            Integer batchSize,
+            Duration notFoundGrace,
+            Duration queuedGrace,
+            Integer logExcerptMaxChars) {
+
+<span class="fc" id="L76">        public Monitoring {</span>
+<span class="pc bpc" id="L77" title="1 of 4 branches missed.">            enabled = enabled == null || enabled;</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            intervalMs = intervalMs == null ? 5_000L : intervalMs;</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">            batchSize = batchSize == null ? 20 : batchSize;</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">            notFoundGrace = notFoundGrace == null ? Duration.ofMinutes(2) : notFoundGrace;</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">            queuedGrace = queuedGrace == null ? Duration.ofMinutes(5) : queuedGrace;</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">            logExcerptMaxChars = logExcerptMaxChars == null ? 65_536 : logExcerptMaxChars;</span>
+<span class="pc bpc" id="L83" title="1 of 2 branches missed.">            if (intervalMs &lt; 1_000) {</span>
+<span class="nc" id="L84">                throw new IllegalArgumentException(&quot;app.etl.monitoring.interval-ms must be at least 1000&quot;);</span>
+            }
+<span class="pc bpc" id="L86" title="2 of 4 branches missed.">            if (batchSize &lt; 1 || batchSize &gt; 100) {</span>
+<span class="nc" id="L87">                throw new IllegalArgumentException(&quot;app.etl.monitoring.batch-size must be between 1 and 100&quot;);</span>
+            }
+<span class="pc bpc" id="L89" title="2 of 4 branches missed.">            if (logExcerptMaxChars &lt; 1_024 || logExcerptMaxChars &gt; 65_536) {</span>
+<span class="nc" id="L90">                throw new IllegalArgumentException(</span>
+                        &quot;app.etl.monitoring.log-excerpt-max-chars must be between 1024 and 65536&quot;);
+            }
+<span class="fc" id="L93">        }</span>
+    }
+
+    /**
+     * DSA operating hours. Scheduled DW updates must not run inside this window: schedules are rejected when one of
+     * their next occurrences falls in it, and a due fire inside it is recorded as skipped.
+     */
+    public record OperatingWindow(List&lt;DayOfWeek&gt; days, LocalTime start, LocalTime end, ZoneId zone) {
+
+<span class="fc" id="L102">        public OperatingWindow {</span>
+<span class="pc bpc" id="L103" title="1 of 4 branches missed.">            days = days == null || days.isEmpty()</span>
+<span class="fc" id="L104">                    ? List.copyOf(EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY))</span>
+<span class="fc" id="L105">                    : List.copyOf(days);</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">            start = start == null ? LocalTime.of(8, 0) : start;</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">            end = end == null ? LocalTime.of(18, 0) : end;</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">            zone = zone == null ? ZoneId.of(&quot;America/La_Paz&quot;) : zone;</span>
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">            if (!start.isBefore(end)) {</span>
+<span class="nc" id="L110">                throw new IllegalArgumentException(&quot;app.etl.operating-window.start must be before end&quot;);</span>
+            }
+<span class="fc" id="L112">        }</span>
+
+        public Set&lt;DayOfWeek&gt; daySet() {
+<span class="fc" id="L115">            return EnumSet.copyOf(days);</span>
+        }
+    }
+
+    /**
+     * Schedule firing.
+     *
+     * @param enabled fire due schedules from this instance (several instances are safe)
+     * @param intervalMs delay between two checks for due schedules
+     * @param leaseSeconds how long a claimed schedule is reserved for this instance
+     * @param minInterval minimum time between two consecutive occurrences of a schedule
+     * @param validationOccurrences how many next occurrences are checked against the operating window
+     */
+    public record Scheduler(
+            Boolean enabled,
+            Long intervalMs,
+            Integer leaseSeconds,
+            Duration minInterval,
+            Integer validationOccurrences) {
+
+<span class="fc" id="L135">        public Scheduler {</span>
+<span class="pc bpc" id="L136" title="1 of 4 branches missed.">            enabled = enabled == null || enabled;</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">            intervalMs = intervalMs == null ? 30_000L : intervalMs;</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">            leaseSeconds = leaseSeconds == null ? 300 : leaseSeconds;</span>
+<span class="fc bfc" id="L139" title="All 2 branches covered.">            minInterval = minInterval == null ? Duration.ofHours(1) : minInterval;</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">            validationOccurrences = validationOccurrences == null ? 20 : validationOccurrences;</span>
+<span class="pc bpc" id="L141" title="1 of 2 branches missed.">            if (intervalMs &lt; 5_000) {</span>
+<span class="nc" id="L142">                throw new IllegalArgumentException(&quot;app.etl.scheduler.interval-ms must be at least 5000&quot;);</span>
+            }
+<span class="pc bpc" id="L144" title="2 of 4 branches missed.">            if (leaseSeconds &lt; 30 || leaseSeconds &gt; 3600) {</span>
+<span class="nc" id="L145">                throw new IllegalArgumentException(&quot;app.etl.scheduler.lease-seconds must be between 30 and 3600&quot;);</span>
+            }
+<span class="pc bpc" id="L147" title="2 of 4 branches missed.">            if (validationOccurrences &lt; 1 || validationOccurrences &gt; 200) {</span>
+<span class="nc" id="L148">                throw new IllegalArgumentException(</span>
+                        &quot;app.etl.scheduler.validation-occurrences must be between 1 and 200&quot;);
+            }
+<span class="fc" id="L151">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

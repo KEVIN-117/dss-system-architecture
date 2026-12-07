@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SqlPagination.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.persistence</a> &gt; <span class="el_source">SqlPagination.java</span></div><h1>SqlPagination.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.persistence;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.support.PageableExecutionUtils;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+
+/**
+ * Reads one page of a JDBC listing: appends {@code ORDER BY ... LIMIT ? OFFSET ?} from the {@link Pageable} and builds
+ * the {@link Page}. The count query only runs when the content alone cannot tell the total (see
+ * {@link PageableExecutionUtils#getPage}).
+ */
+public final class SqlPagination {
+
+    private SqlPagination() {}
+
+    /**
+     * @param selectSql the SELECT with its WHERE and no ORDER BY
+     * @param orderBy the ORDER BY clause built by {@link SqlOrderBy} (without the keyword)
+     * @param parameters bound values of {@code selectSql}; the same ones feed {@code countSql}
+     * @param countSql the {@code SELECT count(*)} with the same WHERE
+     */
+    public static &lt;T&gt; Page&lt;T&gt; page(
+            JdbcTemplate jdbcTemplate,
+            String selectSql,
+            String orderBy,
+            List&lt;Object&gt; parameters,
+            RowMapper&lt;T&gt; rowMapper,
+            String countSql,
+            Pageable pageable) {
+<span class="fc" id="L34">        List&lt;Object&gt; pageParameters = new ArrayList&lt;&gt;(parameters);</span>
+<span class="fc" id="L35">        pageParameters.add(pageable.getPageSize());</span>
+<span class="fc" id="L36">        pageParameters.add(pageable.getOffset());</span>
+<span class="fc" id="L37">        List&lt;T&gt; content = jdbcTemplate.query(</span>
+<span class="fc" id="L38">                selectSql + &quot; ORDER BY &quot; + orderBy + &quot; LIMIT ? OFFSET ?&quot;, rowMapper, pageParameters.toArray());</span>
+<span class="fc" id="L39">        return PageableExecutionUtils.getPage(content, pageable, () -&gt; {</span>
+<span class="fc" id="L40">            Long total = jdbcTemplate.queryForObject(countSql, Long.class, parameters.toArray());</span>
+<span class="pc bpc" id="L41" title="1 of 2 branches missed.">            return total == null ? 0 : total;</span>
+        });
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

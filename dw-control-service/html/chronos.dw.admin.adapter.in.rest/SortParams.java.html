@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SortParams.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.in.rest</a> &gt; <span class="el_source">SortParams.java</span></div><h1>SortParams.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.in.rest;
+
+import chronos.dw.admin.domain.model.SortField;
+import chronos.dw.admin.domain.model.SortOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Parses the repeated {@code sort=field,asc|desc} parameter against an allowlist enum. Anything outside the
+ * allowlist (unknown field, bad direction, repeated field, too many criteria) raises
+ * {@link IllegalArgumentException}, which {@code ApiExceptionHandler} answers as 400 {@code BAD_REQUEST}. The result
+ * only holds enum constants, so request text never reaches a query.
+ */
+public final class SortParams {
+
+    public static final String PARAM = &quot;sort&quot;;
+    static final int MAX_ORDERS = 3;
+    private static final int MAX_LENGTH = 60;
+
+    private SortParams() {}
+
+    /** @param raw every value of the {@code sort} parameter as received (not split by Spring's converters) */
+    public static &lt;F extends Enum&lt;F&gt; &amp; SortField&gt; List&lt;SortOrder&lt;F&gt;&gt; parse(String[] raw, Class&lt;F&gt; allowlist) {
+<span class="fc bfc" id="L29" title="All 4 branches covered.">        if (raw == null || raw.length == 0) {</span>
+<span class="fc" id="L30">            return List.of();</span>
+        }
+<span class="fc bfc" id="L32" title="All 2 branches covered.">        if (raw.length &gt; MAX_ORDERS) {</span>
+<span class="fc" id="L33">            throw new IllegalArgumentException(&quot;Se admiten como máximo &quot; + MAX_ORDERS + &quot; criterios de orden.&quot;);</span>
+        }
+<span class="fc" id="L35">        List&lt;SortOrder&lt;F&gt;&gt; orders = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L36">        Set&lt;F&gt; seen = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L37" title="All 2 branches covered.">        for (String value : raw) {</span>
+<span class="pc bpc" id="L38" title="2 of 6 branches missed.">            if (value == null || value.isBlank() || value.length() &gt; MAX_LENGTH) {</span>
+<span class="fc" id="L39">                throw new IllegalArgumentException(</span>
+<span class="fc" id="L40">                        &quot;Orden no válido. Usa sort=campo,asc|desc. Campos permitidos: &quot; + allowed(allowlist) + &quot;.&quot;);</span>
+            }
+<span class="fc" id="L42">            String[] parts = value.split(&quot;,&quot;, -1);</span>
+<span class="fc bfc" id="L43" title="All 2 branches covered.">            if (parts.length &gt; 2) {</span>
+<span class="fc" id="L44">                throw new IllegalArgumentException(&quot;Orden no válido. Usa sort=campo,asc|desc.&quot;);</span>
+            }
+<span class="fc" id="L46">            String name = parts[0].trim();</span>
+<span class="fc" id="L47">            F field = Arrays.stream(allowlist.getEnumConstants())</span>
+<span class="fc" id="L48">                    .filter(candidate -&gt; candidate.publicName().equals(name))</span>
+<span class="fc" id="L49">                    .findFirst()</span>
+<span class="fc" id="L50">                    .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Campo de orden no permitido: «&quot; + name</span>
+<span class="fc" id="L51">                            + &quot;». Campos permitidos: &quot; + allowed(allowlist) + &quot;.&quot;));</span>
+<span class="fc" id="L52">            boolean ascending = true;</span>
+<span class="fc bfc" id="L53" title="All 2 branches covered.">            if (parts.length == 2) {</span>
+<span class="fc" id="L54">                String direction = parts[1].trim().toLowerCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">                if (direction.equals(&quot;desc&quot;)) {</span>
+<span class="fc" id="L56">                    ascending = false;</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">                } else if (!direction.equals(&quot;asc&quot;)) {</span>
+<span class="fc" id="L58">                    throw new IllegalArgumentException(&quot;Dirección de orden no válida: use asc o desc.&quot;);</span>
+                }
+            }
+<span class="fc bfc" id="L61" title="All 2 branches covered.">            if (!seen.add(field)) {</span>
+<span class="fc" id="L62">                throw new IllegalArgumentException(&quot;El campo de orden «&quot; + name + &quot;» está repetido.&quot;);</span>
+            }
+<span class="fc" id="L64">            orders.add(new SortOrder&lt;&gt;(field, ascending));</span>
+        }
+<span class="fc" id="L66">        return orders;</span>
+    }
+
+    private static &lt;F extends Enum&lt;F&gt; &amp; SortField&gt; String allowed(Class&lt;F&gt; allowlist) {
+<span class="fc" id="L70">        return Arrays.stream(allowlist.getEnumConstants())</span>
+<span class="fc" id="L71">                .map(SortField::publicName)</span>
+<span class="fc" id="L72">                .collect(Collectors.joining(&quot;, &quot;));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

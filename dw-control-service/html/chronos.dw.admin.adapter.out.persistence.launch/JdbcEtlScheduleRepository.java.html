@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JdbcEtlScheduleRepository.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.persistence.launch</a> &gt; <span class="el_source">JdbcEtlScheduleRepository.java</span></div><h1>JdbcEtlScheduleRepository.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.persistence.launch;
+
+import chronos.dw.admin.application.port.out.EtlSchedulePort;
+import chronos.dw.admin.domain.exception.EtlScheduleConflictException;
+import chronos.dw.admin.domain.exception.EtlScheduleNotFoundException;
+import chronos.dw.admin.domain.exception.InvalidEtlScheduleException;
+import chronos.dw.admin.domain.model.EtlSchedule;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Adapter for etl_control.etl_schedule. Reads with SELECT (dw_control_reader) and writes only through the audited
+ * functions of migration 0065 (dw_control_api).
+ */
+@Repository
+public class JdbcEtlScheduleRepository implements EtlSchedulePort {
+
+    private static final String COLUMNS =
+            &quot;&quot;&quot;
+            schedule_id, process_code, name, cron_expression, timezone, mode, enabled, next_fire_at,
+            last_fired_at, last_launch_id, claim_token, claimed_until, created_by, created_at, updated_by,
+            updated_at, deleted_at, row_version
+            &quot;&quot;&quot;;
+
+<span class="fc" id="L38">    private static final RowMapper&lt;EtlSchedule&gt; ROW_MAPPER = JdbcEtlScheduleRepository::map;</span>
+
+    private final JdbcTemplate jdbcTemplate;
+
+<span class="fc" id="L42">    public JdbcEtlScheduleRepository(JdbcTemplate jdbcTemplate) {</span>
+<span class="fc" id="L43">        this.jdbcTemplate = jdbcTemplate;</span>
+<span class="fc" id="L44">    }</span>
+
+    @Override
+    public EtlSchedule create(
+            String processCode,
+            String name,
+            String cronExpression,
+            String timezone,
+            Instant nextFireAt,
+            boolean enabled,
+            String actor) {
+<span class="nc" id="L55">        return single(</span>
+                null,
+<span class="nc" id="L57">                () -&gt; jdbcTemplate.query(</span>
+                        &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.create_etl_schedule(&quot;
+                                + &quot;?::varchar, ?::varchar, ?::varchar, ?::varchar, ?::timestamptz, ?::varchar, ?::boolean)&quot;,
+                        ROW_MAPPER,
+                        processCode,
+                        name,
+                        cronExpression,
+                        timezone,
+<span class="nc" id="L65">                        timestamp(nextFireAt),</span>
+                        actor,
+<span class="nc" id="L67">                        enabled));</span>
+    }
+
+    @Override
+    public EtlSchedule update(
+            long scheduleId,
+            int expectedRowVersion,
+            String name,
+            String cronExpression,
+            String timezone,
+            Instant nextFireAt,
+            String actor) {
+<span class="nc" id="L79">        return single(</span>
+<span class="nc" id="L80">                scheduleId,</span>
+<span class="nc" id="L81">                () -&gt; jdbcTemplate.query(</span>
+                        &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.update_etl_schedule(&quot;
+                                + &quot;?::bigint, ?::integer, ?::varchar, ?::varchar, ?::varchar, ?::timestamptz, ?::varchar)&quot;,
+                        ROW_MAPPER,
+<span class="nc" id="L85">                        scheduleId,</span>
+<span class="nc" id="L86">                        expectedRowVersion,</span>
+                        name,
+                        cronExpression,
+                        timezone,
+<span class="nc" id="L90">                        timestamp(nextFireAt),</span>
+                        actor));
+    }
+
+    @Override
+    public EtlSchedule setEnabled(
+            long scheduleId, int expectedRowVersion, boolean enabled, Instant nextFireAt, String actor) {
+<span class="nc" id="L97">        return single(</span>
+<span class="nc" id="L98">                scheduleId,</span>
+<span class="nc" id="L99">                () -&gt; jdbcTemplate.query(</span>
+                        &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.set_etl_schedule_enabled(&quot;
+                                + &quot;?::bigint, ?::integer, ?::boolean, ?::timestamptz, ?::varchar)&quot;,
+                        ROW_MAPPER,
+<span class="nc" id="L103">                        scheduleId,</span>
+<span class="nc" id="L104">                        expectedRowVersion,</span>
+<span class="nc" id="L105">                        enabled,</span>
+<span class="nc" id="L106">                        timestamp(nextFireAt),</span>
+                        actor));
+    }
+
+    @Override
+    public EtlSchedule delete(long scheduleId, int expectedRowVersion, String actor) {
+<span class="nc" id="L112">        return single(</span>
+<span class="nc" id="L113">                scheduleId,</span>
+<span class="nc" id="L114">                () -&gt; jdbcTemplate.query(</span>
+                        &quot;SELECT &quot; + COLUMNS
+                                + &quot; FROM etl_control.delete_etl_schedule(?::bigint, ?::integer, ?::varchar)&quot;,
+                        ROW_MAPPER,
+<span class="nc" id="L118">                        scheduleId,</span>
+<span class="nc" id="L119">                        expectedRowVersion,</span>
+                        actor));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional&lt;EtlSchedule&gt; findById(long scheduleId) {
+<span class="pc" id="L126">        return jdbcTemplate</span>
+<span class="nc" id="L127">                .query(</span>
+                        &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.etl_schedule&quot;
+                                + &quot; WHERE schedule_id = ? AND deleted_at IS NULL&quot;,
+                        ROW_MAPPER,
+<span class="fc" id="L131">                        scheduleId)</span>
+<span class="nc" id="L132">                .stream()</span>
+<span class="nc" id="L133">                .findFirst();</span>
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List&lt;EtlSchedule&gt; findAll() {
+<span class="nc" id="L139">        return jdbcTemplate.query(</span>
+                &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.etl_schedule&quot;
+                        + &quot; WHERE deleted_at IS NULL ORDER BY lower(name), schedule_id&quot;,
+                ROW_MAPPER);
+    }
+
+    @Override
+    public List&lt;EtlSchedule&gt; claimDue(int limit, int leaseSeconds) {
+<span class="nc" id="L147">        return jdbcTemplate.query(</span>
+                &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.claim_due_etl_schedules(?::integer, ?::integer)&quot;,
+                ROW_MAPPER,
+<span class="nc" id="L150">                limit,</span>
+<span class="nc" id="L151">                leaseSeconds);</span>
+    }
+
+    @Override
+    public EtlSchedule completeFire(long scheduleId, UUID claimToken, UUID launchId, Instant nextFireAt, String actor) {
+<span class="nc" id="L156">        return single(</span>
+<span class="nc" id="L157">                scheduleId,</span>
+<span class="nc" id="L158">                () -&gt; jdbcTemplate.query(</span>
+                        &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.complete_etl_schedule_fire(&quot;
+                                + &quot;?::bigint, ?::uuid, ?::uuid, ?::timestamptz, ?::varchar)&quot;,
+                        ROW_MAPPER,
+<span class="nc" id="L162">                        scheduleId,</span>
+                        claimToken,
+                        launchId,
+<span class="nc" id="L165">                        timestamp(nextFireAt),</span>
+                        actor));
+    }
+
+    private static EtlSchedule single(Long scheduleId, Supplier&lt;List&lt;EtlSchedule&gt;&gt; command) {
+        try {
+<span class="nc" id="L171">            return command.get().stream()</span>
+<span class="nc" id="L172">                    .findFirst()</span>
+<span class="nc" id="L173">                    .orElseThrow(() -&gt; new IllegalStateException(&quot;Schedule command returned no record&quot;));</span>
+<span class="nc" id="L174">        } catch (DataAccessException exception) {</span>
+<span class="nc" id="L175">            String sqlState = SqlStates.of(exception);</span>
+<span class="nc bnc" id="L176" title="All 4 branches missed.">            if (&quot;P0002&quot;.equals(sqlState) &amp;&amp; scheduleId != null) {</span>
+<span class="nc" id="L177">                throw new EtlScheduleNotFoundException(scheduleId);</span>
+            }
+<span class="nc bnc" id="L179" title="All 4 branches missed.">            if (&quot;22023&quot;.equals(sqlState) || &quot;P0002&quot;.equals(sqlState)) {</span>
+<span class="nc" id="L180">                throw new InvalidEtlScheduleException(SqlStates.message(exception));</span>
+            }
+<span class="nc bnc" id="L182" title="All 6 branches missed.">            if (&quot;23505&quot;.equals(sqlState) || &quot;40001&quot;.equals(sqlState) || &quot;55006&quot;.equals(sqlState)) {</span>
+<span class="nc" id="L183">                throw new EtlScheduleConflictException(SqlStates.message(exception), exception);</span>
+            }
+<span class="nc" id="L185">            throw exception;</span>
+        }
+    }
+
+    private static EtlSchedule map(ResultSet resultSet, int rowNumber) throws SQLException {
+<span class="nc" id="L190">        return new EtlSchedule(</span>
+<span class="nc" id="L191">                resultSet.getLong(&quot;schedule_id&quot;),</span>
+<span class="nc" id="L192">                resultSet.getString(&quot;process_code&quot;),</span>
+<span class="nc" id="L193">                resultSet.getString(&quot;name&quot;),</span>
+<span class="nc" id="L194">                resultSet.getString(&quot;cron_expression&quot;),</span>
+<span class="nc" id="L195">                resultSet.getString(&quot;timezone&quot;),</span>
+<span class="nc" id="L196">                resultSet.getString(&quot;mode&quot;),</span>
+<span class="nc" id="L197">                resultSet.getBoolean(&quot;enabled&quot;),</span>
+<span class="nc" id="L198">                instant(resultSet, &quot;next_fire_at&quot;),</span>
+<span class="nc" id="L199">                instant(resultSet, &quot;last_fired_at&quot;),</span>
+<span class="nc" id="L200">                resultSet.getObject(&quot;last_launch_id&quot;, UUID.class),</span>
+<span class="nc" id="L201">                resultSet.getObject(&quot;claim_token&quot;, UUID.class),</span>
+<span class="nc" id="L202">                instant(resultSet, &quot;claimed_until&quot;),</span>
+<span class="nc" id="L203">                resultSet.getString(&quot;created_by&quot;),</span>
+<span class="nc" id="L204">                instant(resultSet, &quot;created_at&quot;),</span>
+<span class="nc" id="L205">                resultSet.getString(&quot;updated_by&quot;),</span>
+<span class="nc" id="L206">                instant(resultSet, &quot;updated_at&quot;),</span>
+<span class="nc" id="L207">                instant(resultSet, &quot;deleted_at&quot;),</span>
+<span class="nc" id="L208">                resultSet.getInt(&quot;row_version&quot;));</span>
+    }
+
+    private static Instant instant(ResultSet resultSet, String column) throws SQLException {
+<span class="nc" id="L212">        Timestamp timestamp = resultSet.getTimestamp(column);</span>
+<span class="nc bnc" id="L213" title="All 2 branches missed.">        return timestamp == null ? null : timestamp.toInstant();</span>
+    }
+
+    private static OffsetDateTime timestamp(Instant instant) {
+<span class="nc bnc" id="L217" title="All 2 branches missed.">        return instant == null ? null : OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AcademicClosureController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.in.rest.closure</a> &gt; <span class="el_source">AcademicClosureController.java</span></div><h1>AcademicClosureController.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.in.rest.closure;
+
+import chronos.dw.admin.adapter.in.rest.PageableParams;
+import chronos.dw.admin.adapter.in.rest.SortParams;
+import chronos.dw.admin.application.port.in.CloseAcademicPeriodUseCase;
+import chronos.dw.admin.application.port.in.CreateAcademicClosureUseCase;
+import chronos.dw.admin.application.port.in.GetAcademicClosureUseCase;
+import chronos.dw.admin.application.port.in.ListAcademicClosureEventsUseCase;
+import chronos.dw.admin.application.port.in.ListAcademicClosuresUseCase;
+import chronos.dw.admin.application.port.in.ReopenAcademicPeriodUseCase;
+import chronos.dw.admin.domain.model.AcademicClosureEventSortField;
+import chronos.dw.admin.domain.model.AcademicClosureSearchCriteria;
+import chronos.dw.admin.domain.model.AcademicClosureSortField;
+import chronos.dw.admin.domain.model.ClosureStatus;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Positive;
+import java.net.URI;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping(&quot;/api/v1/academic-closures&quot;)
+@Validated
+public class AcademicClosureController {
+
+    private final ListAcademicClosuresUseCase listAcademicClosures;
+    private final GetAcademicClosureUseCase getAcademicClosure;
+    private final ListAcademicClosureEventsUseCase listAcademicClosureEvents;
+    private final CreateAcademicClosureUseCase createAcademicClosure;
+    private final CloseAcademicPeriodUseCase closeAcademicPeriod;
+    private final ReopenAcademicPeriodUseCase reopenAcademicPeriod;
+
+    public AcademicClosureController(
+            ListAcademicClosuresUseCase listAcademicClosures,
+            GetAcademicClosureUseCase getAcademicClosure,
+            ListAcademicClosureEventsUseCase listAcademicClosureEvents,
+            CreateAcademicClosureUseCase createAcademicClosure,
+            CloseAcademicPeriodUseCase closeAcademicPeriod,
+<span class="fc" id="L59">            ReopenAcademicPeriodUseCase reopenAcademicPeriod) {</span>
+<span class="fc" id="L60">        this.listAcademicClosures = listAcademicClosures;</span>
+<span class="fc" id="L61">        this.getAcademicClosure = getAcademicClosure;</span>
+<span class="fc" id="L62">        this.listAcademicClosureEvents = listAcademicClosureEvents;</span>
+<span class="fc" id="L63">        this.createAcademicClosure = createAcademicClosure;</span>
+<span class="fc" id="L64">        this.closeAcademicPeriod = closeAcademicPeriod;</span>
+<span class="fc" id="L65">        this.reopenAcademicPeriod = reopenAcademicPeriod;</span>
+<span class="fc" id="L66">    }</span>
+
+    @Operation(
+            summary = &quot;Lista los cierres académicos&quot;,
+            description = &quot;Listado paginado. Orden por defecto: periodo más reciente primero (gestion, periodo y &quot;
+                    + &quot;closureId desc). Parámetro repetible sort=campo,asc|desc (máximo 3, sin repetir campo); &quot;
+                    + &quot;campos permitidos: gestion, periodo, status, effectiveAt, updatedAt. Ordenar por gestion &quot;
+                    + &quot;mantiene periodo como criterio secundario en el mismo sentido; effectiveAt nulo va al &quot;
+                    + &quot;final en ambos sentidos y closureId desempata siempre. Un campo, dirección o formato no &quot;
+                    + &quot;permitido responde 400 BAD_REQUEST.&quot;)
+    @Parameter(
+            name = &quot;sort&quot;,
+            in = ParameterIn.QUERY,
+            array = @ArraySchema(schema = @Schema(type = &quot;string&quot;)),
+            description = &quot;Criterios de orden campo,asc|desc; repetible (máximo 3).&quot;)
+    @Parameter(
+            name = &quot;page&quot;,
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = &quot;integer&quot;, minimum = &quot;0&quot;, defaultValue = &quot;0&quot;),
+            description = &quot;Página, base 0.&quot;)
+    @Parameter(
+            name = &quot;size&quot;,
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = &quot;integer&quot;, minimum = &quot;1&quot;, maximum = &quot;500&quot;, defaultValue = &quot;20&quot;),
+            description = &quot;Tamaño de página, de 1 a app.pagination.max-page-size (500 por defecto).&quot;)
+    @GetMapping
+    public AcademicClosurePageResponse list(
+            @RequestParam(required = false) @Min(2000) Integer gestion,
+            @RequestParam(required = false) @Min(1) Integer periodo,
+            @RequestParam(required = false) ClosureStatus status,
+            @PageableDefault(size = 20) @Parameter(hidden = true) Pageable pageable,
+            HttpServletRequest request) {
+<span class="fc" id="L98">        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AcademicClosureSortField.class);</span>
+<span class="fc" id="L99">        var criteria = new AcademicClosureSearchCriteria(gestion, periodo, status, sort);</span>
+<span class="fc" id="L100">        return AcademicClosurePageResponse.from(listAcademicClosures.list(criteria, PageableParams.unsorted(pageable)));</span>
+    }
+
+    @GetMapping(&quot;/{closureId}&quot;)
+    public AcademicClosureResponse get(@PathVariable @Positive long closureId) {
+<span class="nc" id="L105">        return getAcademicClosure</span>
+<span class="nc" id="L106">                .findById(closureId)</span>
+<span class="nc" id="L107">                .map(AcademicClosureResponse::from)</span>
+<span class="nc" id="L108">                .orElseThrow(() -&gt; closureNotFound(closureId));</span>
+    }
+
+    @Operation(
+            summary = &quot;Lista los eventos de un cierre académico&quot;,
+            description = &quot;Auditoría paginada de las transiciones del cierre. Orden por defecto: más reciente &quot;
+                    + &quot;primero (occurredAt desc). Parámetro repetible sort=campo,asc|desc (máximo 3, sin repetir &quot;
+                    + &quot;campo); campos permitidos: occurredAt, fromStatus, toStatus, actorSubject. fromStatus nulo &quot;
+                    + &quot;(primer evento) va al final en ambos sentidos y eventId desempata siempre. Un campo, &quot;
+                    + &quot;dirección o formato no permitido responde 400 BAD_REQUEST.&quot;)
+    @Parameter(
+            name = &quot;sort&quot;,
+            in = ParameterIn.QUERY,
+            array = @ArraySchema(schema = @Schema(type = &quot;string&quot;)),
+            description = &quot;Criterios de orden campo,asc|desc; repetible (máximo 3).&quot;)
+    @Parameter(
+            name = &quot;page&quot;,
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = &quot;integer&quot;, minimum = &quot;0&quot;, defaultValue = &quot;0&quot;),
+            description = &quot;Página, base 0.&quot;)
+    @Parameter(
+            name = &quot;size&quot;,
+            in = ParameterIn.QUERY,
+            schema = @Schema(type = &quot;integer&quot;, minimum = &quot;1&quot;, maximum = &quot;500&quot;, defaultValue = &quot;20&quot;),
+            description = &quot;Tamaño de página, de 1 a app.pagination.max-page-size (500 por defecto).&quot;)
+    @GetMapping(&quot;/{closureId}/events&quot;)
+    public AcademicClosureEventPageResponse events(
+            @PathVariable @Positive long closureId,
+            @PageableDefault(size = 20) @Parameter(hidden = true) Pageable pageable,
+            HttpServletRequest request) {
+<span class="fc" id="L138">        var sort = SortParams.parse(request.getParameterValues(SortParams.PARAM), AcademicClosureEventSortField.class);</span>
+<span class="pc bpc" id="L139" title="1 of 2 branches missed.">        if (getAcademicClosure.findById(closureId).isEmpty()) {</span>
+<span class="nc" id="L140">            throw closureNotFound(closureId);</span>
+        }
+<span class="fc" id="L142">        return AcademicClosureEventPageResponse.from(</span>
+<span class="fc" id="L143">                listAcademicClosureEvents.list(closureId, sort, PageableParams.unsorted(pageable)));</span>
+    }
+
+    @PostMapping
+    public ResponseEntity&lt;AcademicClosureResponse&gt; create(
+            @Valid @RequestBody CreateAcademicClosureRequest request, @AuthenticationPrincipal Jwt jwt) {
+<span class="nc" id="L149">        var closure =</span>
+<span class="nc" id="L150">                createAcademicClosure.create(request.gestion(), request.periodo(), jwt.getSubject(), request.reason());</span>
+<span class="nc" id="L151">        URI location = URI.create(&quot;/api/v1/academic-closures/&quot; + closure.id());</span>
+<span class="nc" id="L152">        return ResponseEntity.created(location).body(AcademicClosureResponse.from(closure));</span>
+    }
+
+    @PostMapping(&quot;/{closureId}/close&quot;)
+    public AcademicClosureResponse close(
+            @PathVariable @Positive long closureId,
+            @Valid @RequestBody CloseAcademicPeriodRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+<span class="nc" id="L160">        return AcademicClosureResponse.from(</span>
+<span class="nc" id="L161">                closeAcademicPeriod.close(closureId, request.effectiveAt(), jwt.getSubject(), request.reason()));</span>
+    }
+
+    @PostMapping(&quot;/{closureId}/reopen&quot;)
+    public AcademicClosureResponse reopen(
+            @PathVariable @Positive long closureId,
+            @Valid @RequestBody ReopenAcademicPeriodRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+<span class="nc" id="L169">        return AcademicClosureResponse.from(reopenAcademicPeriod.reopen(closureId, jwt.getSubject(), request.reason()));</span>
+    }
+
+    private static ResponseStatusException closureNotFound(long closureId) {
+<span class="nc" id="L173">        return new ResponseStatusException(HttpStatus.NOT_FOUND, &quot;Academic closure not found: &quot; + closureId);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

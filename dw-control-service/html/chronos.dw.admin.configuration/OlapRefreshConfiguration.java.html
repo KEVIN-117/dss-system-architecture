@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OlapRefreshConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.configuration</a> &gt; <span class="el_source">OlapRefreshConfiguration.java</span></div><h1>OlapRefreshConfiguration.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.configuration;
+
+import java.net.http.HttpClient;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+
+/**
+ * Wiring of the OLAP cache refresh (LM-008). The HTTP clients exist only when {@code app.olap.refresh.enabled=true},
+ * so a disabled instance does not need the olap-service URL or the Keycloak secret.
+ */
+@Configuration
+@ConditionalOnProperty(prefix = &quot;app.olap.refresh&quot;, name = &quot;enabled&quot;, havingValue = &quot;true&quot;)
+<span class="nc" id="L16">public class OlapRefreshConfiguration {</span>
+
+    @Bean
+    RestClient olapRefreshRestClient(RestClient.Builder builder, OlapRefreshProperties properties) {
+<span class="nc" id="L20">        return client(builder, properties).baseUrl(properties.baseUrl()).build();</span>
+    }
+
+    @Bean
+    RestClient olapTokenRestClient(RestClient.Builder builder, OlapRefreshProperties properties) {
+<span class="nc" id="L25">        return client(builder, properties).build();</span>
+    }
+
+    private static RestClient.Builder client(RestClient.Builder builder, OlapRefreshProperties properties) {
+<span class="nc" id="L29">        HttpClient httpClient = HttpClient.newBuilder()</span>
+<span class="nc" id="L30">                .connectTimeout(properties.connectTimeout())</span>
+<span class="nc" id="L31">                .followRedirects(HttpClient.Redirect.NEVER)</span>
+<span class="nc" id="L32">                .build();</span>
+<span class="nc" id="L33">        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);</span>
+<span class="nc" id="L34">        requestFactory.setReadTimeout(properties.readTimeout());</span>
+<span class="nc" id="L35">        return builder.clone().requestFactory(requestFactory);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

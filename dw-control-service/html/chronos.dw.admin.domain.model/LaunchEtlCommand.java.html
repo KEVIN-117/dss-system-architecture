@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LaunchEtlCommand.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.domain.model</a> &gt; <span class="el_source">LaunchEtlCommand.java</span></div><h1>LaunchEtlCommand.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.domain.model;
+
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Request to run a catalog process.
+ *
+ * &lt;ul&gt;
+ *   &lt;li&gt;{@code VERTICAL_LOAD} + {@code CIERRE_ACADEMICO}: {@code closureId} of a CERRADO closure.
+ *   &lt;li&gt;{@code VERTICAL_LOAD} + {@code REPROCESO}: {@code retryOfRunId} of a previous execution; gestion and periodo
+ *       come from it.
+ *   &lt;li&gt;{@code PUBLISH_STAGED}: {@code runId} of an execution whose staging is sealed.
+ *   &lt;li&gt;{@code CATALOG_SYNC}: no parameters.
+ * &lt;/ul&gt;
+ *
+ * @param scheduleId set only by the scheduler (LM-004)
+ */
+public record LaunchEtlCommand(
+        String processCode,
+        String actor,
+        EtlExecutionKind executionKind,
+        Long closureId,
+        UUID retryOfRunId,
+        UUID runId,
+        Long scheduleId) {
+
+<span class="fc" id="L28">    public LaunchEtlCommand {</span>
+<span class="fc" id="L29">        Objects.requireNonNull(processCode, &quot;processCode is required&quot;);</span>
+<span class="pc bpc" id="L30" title="3 of 6 branches missed.">        if (actor == null || actor.isBlank() || actor.length() &gt; 255) {</span>
+<span class="nc" id="L31">            throw new IllegalArgumentException(&quot;actor is required (max 255 characters)&quot;);</span>
+        }
+<span class="fc" id="L33">    }</span>
+
+    public static LaunchEtlCommand catalogSync(String actor) {
+<span class="fc" id="L36">        return new LaunchEtlCommand(EtlProcess.CATALOG_SYNC, actor, null, null, null, null, null);</span>
+    }
+
+    public static LaunchEtlCommand closureLoad(long closureId, String actor) {
+<span class="fc" id="L40">        return new LaunchEtlCommand(</span>
+<span class="fc" id="L41">                EtlProcess.VERTICAL_LOAD, actor, EtlExecutionKind.CIERRE_ACADEMICO, closureId, null, null, null);</span>
+    }
+
+    public static LaunchEtlCommand reprocess(UUID retryOfRunId, String actor) {
+<span class="fc" id="L45">        return new LaunchEtlCommand(</span>
+                EtlProcess.VERTICAL_LOAD, actor, EtlExecutionKind.REPROCESO, null, retryOfRunId, null, null);
+    }
+
+    public static LaunchEtlCommand publishStaged(UUID runId, String actor) {
+<span class="fc" id="L50">        return new LaunchEtlCommand(EtlProcess.PUBLISH_STAGED, actor, null, null, null, runId, null);</span>
+    }
+
+    public LaunchEtlCommand scheduledBy(long schedule) {
+<span class="fc" id="L54">        return new LaunchEtlCommand(processCode, actor, executionKind, closureId, retryOfRunId, runId, schedule);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SqlOrderBy.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.persistence</a> &gt; <span class="el_source">SqlOrderBy.java</span></div><h1>SqlOrderBy.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.persistence;
+
+import chronos.dw.admin.domain.model.SortField;
+import chronos.dw.admin.domain.model.SortOrder;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * Builds the {@code ORDER BY} of a listing from validated {@link SortOrder}s. Column names come only from the
+ * allowlist enum through {@code columns}; no request text is ever concatenated into the SQL.
+ */
+public final class SqlOrderBy {
+
+    private SqlOrderBy() {}
+
+    /**
+     * @param sort validated criteria; empty returns {@code defaultOrder} unchanged
+     * @param columns SQL column(s) of each allowlisted field, most significant first (a field may expand to several)
+     * @param nullableColumns columns that may be NULL: they get {@code NULLS LAST} in both directions
+     * @param defaultOrder the exact clause used when no sort is requested (without the ORDER BY keyword)
+     * @param tieBreaker unique id column appended last, in the direction of the first criterion
+     */
+    public static &lt;F extends Enum&lt;F&gt; &amp; SortField&gt; String build(
+            List&lt;SortOrder&lt;F&gt;&gt; sort,
+            Function&lt;F, List&lt;String&gt;&gt; columns,
+            Set&lt;String&gt; nullableColumns,
+            String defaultOrder,
+            String tieBreaker) {
+<span class="pc bpc" id="L32" title="1 of 4 branches missed.">        if (sort == null || sort.isEmpty()) {</span>
+<span class="fc" id="L33">            return defaultOrder;</span>
+        }
+<span class="fc" id="L35">        List&lt;String&gt; terms = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L36">        Set&lt;String&gt; used = new LinkedHashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L37" title="All 2 branches covered.">        for (SortOrder&lt;F&gt; order : sort) {</span>
+<span class="fc bfc" id="L38" title="All 2 branches covered.">            String direction = order.ascending() ? &quot;ASC&quot; : &quot;DESC&quot;;</span>
+<span class="fc bfc" id="L39" title="All 2 branches covered.">            for (String column : columns.apply(order.field())) {</span>
+<span class="fc bfc" id="L40" title="All 2 branches covered.">                if (used.add(column)) {</span>
+<span class="fc bfc" id="L41" title="All 2 branches covered.">                    terms.add(column + &quot; &quot; + direction + (nullableColumns.contains(column) ? &quot; NULLS LAST&quot; : &quot;&quot;));</span>
+                }
+<span class="fc" id="L43">            }</span>
+<span class="fc" id="L44">        }</span>
+<span class="pc bpc" id="L45" title="1 of 2 branches missed.">        if (used.add(tieBreaker)) {</span>
+<span class="fc bfc" id="L46" title="All 2 branches covered.">            terms.add(tieBreaker + &quot; &quot; + (sort.get(0).ascending() ? &quot;ASC&quot; : &quot;DESC&quot;));</span>
+        }
+<span class="fc" id="L48">        return String.join(&quot;, &quot;, terms);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JdbcEtlProcessCatalogRepository.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.persistence.launch</a> &gt; <span class="el_source">JdbcEtlProcessCatalogRepository.java</span></div><h1>JdbcEtlProcessCatalogRepository.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.persistence.launch;
+
+import chronos.dw.admin.application.port.out.EtlProcessCatalogPort;
+import chronos.dw.admin.domain.model.EtlProcess;
+import java.sql.Array;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Read-only adapter for etl_control.etl_process (migration 0062). */
+@Repository
+public class JdbcEtlProcessCatalogRepository implements EtlProcessCatalogPort {
+
+    private static final String SELECT_COLUMNS =
+            &quot;&quot;&quot;
+            SELECT process_code, display_name, description, workflow_file, parameter_names,
+                   schedule_mode, enabled
+            FROM etl_control.etl_process
+            &quot;&quot;&quot;;
+
+<span class="fc" id="L29">    private static final RowMapper&lt;EtlProcess&gt; ROW_MAPPER = JdbcEtlProcessCatalogRepository::map;</span>
+
+    private final JdbcTemplate jdbcTemplate;
+
+<span class="fc" id="L33">    public JdbcEtlProcessCatalogRepository(JdbcTemplate jdbcTemplate) {</span>
+<span class="fc" id="L34">        this.jdbcTemplate = jdbcTemplate;</span>
+<span class="fc" id="L35">    }</span>
+
+    @Override
+    @Transactional(readOnly = true)
+    public List&lt;EtlProcess&gt; findAll() {
+<span class="nc" id="L40">        return jdbcTemplate.query(SELECT_COLUMNS + &quot; ORDER BY process_code&quot;, ROW_MAPPER);</span>
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional&lt;EtlProcess&gt; findByCode(String processCode) {
+<span class="nc" id="L46">        return jdbcTemplate.query(SELECT_COLUMNS + &quot; WHERE process_code = ?&quot;, ROW_MAPPER, processCode).stream()</span>
+<span class="nc" id="L47">                .findFirst();</span>
+    }
+
+    private static EtlProcess map(ResultSet resultSet, int rowNumber) throws SQLException {
+<span class="nc" id="L51">        return new EtlProcess(</span>
+<span class="nc" id="L52">                resultSet.getString(&quot;process_code&quot;),</span>
+<span class="nc" id="L53">                resultSet.getString(&quot;display_name&quot;),</span>
+<span class="nc" id="L54">                resultSet.getString(&quot;description&quot;),</span>
+<span class="nc" id="L55">                resultSet.getString(&quot;workflow_file&quot;),</span>
+<span class="nc" id="L56">                parameterNames(resultSet.getArray(&quot;parameter_names&quot;)),</span>
+<span class="nc" id="L57">                resultSet.getString(&quot;schedule_mode&quot;),</span>
+<span class="nc" id="L58">                resultSet.getBoolean(&quot;enabled&quot;));</span>
+    }
+
+    private static Set&lt;String&gt; parameterNames(Array array) throws SQLException {
+<span class="nc bnc" id="L62" title="All 2 branches missed.">        if (array == null) {</span>
+<span class="nc" id="L63">            return Set.of();</span>
+        }
+        try {
+<span class="nc" id="L66">            Object[] values = (Object[]) array.getArray();</span>
+<span class="nc" id="L67">            return new LinkedHashSet&lt;&gt;(</span>
+<span class="nc" id="L68">                    Arrays.stream(values).map(String::valueOf).toList());</span>
+        } finally {
+<span class="nc" id="L70">            array.free();</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

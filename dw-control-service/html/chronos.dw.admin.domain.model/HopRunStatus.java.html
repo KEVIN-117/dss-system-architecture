@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HopRunStatus.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.domain.model</a> &gt; <span class="el_source">HopRunStatus.java</span></div><h1>HopRunStatus.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.domain.model;
+
+import java.util.Objects;
+
+/**
+ * Technical state of a workflow execution as reported by Hop Server. The business result of a DW load stays in
+ * etl_control.etl_execution.
+ *
+ * @param state normalized state
+ * @param description raw Hop status description, for example {@code Finished (with errors)}
+ * @param errorDescription Hop error description, if any
+ * @param log decoded Hop log text; may be empty
+ */
+public record HopRunStatus(State state, String description, String errorDescription, String log) {
+
+<span class="fc" id="L16">    public enum State {</span>
+        /** Registered or starting; not running yet. */
+<span class="fc" id="L18">        WAITING,</span>
+<span class="fc" id="L19">        RUNNING,</span>
+<span class="fc" id="L20">        SUCCEEDED,</span>
+<span class="fc" id="L21">        FAILED,</span>
+<span class="fc" id="L22">        STOPPED,</span>
+        /** Hop Server no longer knows the execution (purged or server restarted). */
+<span class="fc" id="L24">        NOT_FOUND</span>
+    }
+
+<span class="fc" id="L27">    public HopRunStatus {</span>
+<span class="fc" id="L28">        Objects.requireNonNull(state, &quot;state is required&quot;);</span>
+<span class="pc bpc" id="L29" title="1 of 2 branches missed.">        log = log == null ? &quot;&quot; : log;</span>
+<span class="fc" id="L30">    }</span>
+
+    public static HopRunStatus notFound() {
+<span class="fc" id="L33">        return new HopRunStatus(State.NOT_FOUND, null, null, &quot;&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

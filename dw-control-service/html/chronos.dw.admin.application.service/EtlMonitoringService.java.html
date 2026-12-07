@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EtlMonitoringService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.application.service</a> &gt; <span class="el_source">EtlMonitoringService.java</span></div><h1>EtlMonitoringService.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.application.service;
+
+import chronos.dw.admin.application.port.in.SyncActiveEtlLaunchesUseCase;
+import chronos.dw.admin.application.port.out.EtlLaunchPort;
+import chronos.dw.admin.application.port.out.HopExecutionPort;
+import chronos.dw.admin.configuration.EtlProperties;
+import chronos.dw.admin.domain.exception.EtlLaunchConflictException;
+import chronos.dw.admin.domain.exception.HopRequestRejectedException;
+import chronos.dw.admin.domain.exception.HopUnavailableException;
+import chronos.dw.admin.domain.model.EtlLaunch;
+import chronos.dw.admin.domain.model.EtlLaunchStatus;
+import chronos.dw.admin.domain.model.HopRunStatus;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * Keeps etl_control.etl_launch in sync with Hop Server so the portal never queries Hop directly. Safe with several
+ * instances: transitions are validated by the database and a concurrent update is simply skipped.
+ */
+@Service
+public class EtlMonitoringService implements SyncActiveEtlLaunchesUseCase {
+
+<span class="fc" id="L27">    private static final Logger LOG = LoggerFactory.getLogger(EtlMonitoringService.class);</span>
+
+    private final EtlLaunchPort launches;
+    private final HopExecutionPort hop;
+    private final EtlProperties.Monitoring settings;
+    private final Clock clock;
+
+<span class="fc" id="L34">    public EtlMonitoringService(EtlLaunchPort launches, HopExecutionPort hop, EtlProperties properties, Clock clock) {</span>
+<span class="fc" id="L35">        this.launches = launches;</span>
+<span class="fc" id="L36">        this.hop = hop;</span>
+<span class="fc" id="L37">        this.settings = properties.monitoring();</span>
+<span class="fc" id="L38">        this.clock = clock;</span>
+<span class="fc" id="L39">    }</span>
+
+    @Override
+    public int syncActiveLaunches() {
+<span class="fc" id="L43">        List&lt;EtlLaunch&gt; active = launches.findActive(settings.batchSize());</span>
+<span class="fc" id="L44">        int changed = 0;</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">        for (EtlLaunch launch : active) {</span>
+            try {
+<span class="fc bfc" id="L47" title="All 2 branches covered.">                if (sync(launch)) {</span>
+<span class="fc" id="L48">                    changed++;</span>
+                }
+<span class="fc" id="L50">            } catch (HopUnavailableException exception) {</span>
+<span class="fc" id="L51">                LOG.warn(&quot;Hop Server unavailable while monitoring launches: {}&quot;, exception.getMessage());</span>
+<span class="fc" id="L52">                break;</span>
+<span class="nc" id="L53">            } catch (EtlLaunchConflictException exception) {</span>
+<span class="nc" id="L54">                LOG.debug(&quot;Launch {} changed concurrently: {}&quot;, launch.id(), exception.getMessage());</span>
+<span class="nc" id="L55">            } catch (RuntimeException exception) {</span>
+<span class="nc" id="L56">                LOG.error(&quot;Could not synchronize launch {}&quot;, launch.id(), exception);</span>
+<span class="pc" id="L57">            }</span>
+<span class="fc" id="L58">        }</span>
+<span class="fc" id="L59">        return changed;</span>
+    }
+
+    private boolean sync(EtlLaunch launch) {
+<span class="fc" id="L63">        Instant now = clock.instant();</span>
+<span class="fc bfc" id="L64" title="All 2 branches covered.">        if (launch.hopExecutionId() == null) {</span>
+<span class="fc" id="L65">            return expireQueued(launch, now);</span>
+        }
+
+<span class="fc" id="L68">        HopRunStatus status = hop.status(launch.hopExecutionId());</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">        if (launch.stopRequested()</span>
+<span class="pc bpc" id="L70" title="1 of 4 branches missed.">                &amp;&amp; (status.state() == HopRunStatus.State.WAITING || status.state() == HopRunStatus.State.RUNNING)) {</span>
+<span class="fc" id="L71">            requestStop(launch);</span>
+        }
+
+<span class="fc" id="L74">        String logExcerpt = EtlLogExcerpts.tail(status.log(), settings.logExcerptMaxChars());</span>
+<span class="pc bpc" id="L75" title="1 of 6 branches missed.">        return switch (status.state()) {</span>
+<span class="nc" id="L76">            case WAITING -&gt; false;</span>
+            case RUNNING -&gt; {
+<span class="fc bfc" id="L78" title="All 2 branches covered.">                if (launch.status() == EtlLaunchStatus.SUBMITTED) {</span>
+<span class="fc" id="L79">                    launches.transition(</span>
+<span class="fc" id="L80">                            launch.id(),</span>
+                            EtlLaunchStatus.RUNNING,
+                            LaunchEtlService.SYSTEM_ACTOR,
+                            null,
+                            null,
+                            logExcerpt);
+<span class="fc" id="L86">                    yield true;</span>
+                }
+<span class="fc" id="L88">                launches.transition(</span>
+<span class="fc" id="L89">                        launch.id(), launch.status(), LaunchEtlService.SYSTEM_ACTOR, null, null, logExcerpt);</span>
+<span class="fc" id="L90">                yield false;</span>
+            }
+<span class="fc" id="L92">            case SUCCEEDED -&gt; finish(launch, EtlLaunchStatus.SUCCEEDED, &quot;Workflow finalizado sin errores&quot;, logExcerpt);</span>
+<span class="fc" id="L93">            case FAILED -&gt; finish(</span>
+                    launch,
+                    EtlLaunchStatus.FAILED,
+<span class="fc" id="L96">                    EtlLogExcerpts.failureSummary(</span>
+<span class="fc" id="L97">                            status.errorDescription(), status.log(), &quot;El workflow terminó con errores en Hop Server&quot;),</span>
+                    logExcerpt);
+<span class="fc" id="L99">            case STOPPED -&gt; finish(</span>
+                    launch,
+                    EtlLaunchStatus.STOPPED,
+<span class="pc bpc" id="L102" title="1 of 2 branches missed.">                    launch.stopRequested()</span>
+<span class="fc" id="L103">                            ? &quot;Detenido a pedido de &quot; + launch.stopRequestedBy()</span>
+<span class="pc" id="L104">                            : &quot;Detenido en Hop Server&quot;,</span>
+                    logExcerpt);
+<span class="fc" id="L106">            case NOT_FOUND -&gt; lost(launch, now);</span>
+        };
+    }
+
+    private boolean finish(EtlLaunch launch, EtlLaunchStatus target, String summary, String logExcerpt) {
+<span class="fc" id="L111">        launches.transition(launch.id(), target, LaunchEtlService.SYSTEM_ACTOR, null, summary, logExcerpt);</span>
+<span class="fc" id="L112">        hop.remove(launch.hopExecutionId());</span>
+<span class="fc" id="L113">        return true;</span>
+    }
+
+    private boolean lost(EtlLaunch launch, Instant now) {
+<span class="pc bpc" id="L117" title="1 of 2 branches missed.">        Instant since = launch.submittedAt() == null ? launch.requestedAt() : launch.submittedAt();</span>
+<span class="fc bfc" id="L118" title="All 2 branches covered.">        if (since.plus(settings.notFoundGrace()).isAfter(now)) {</span>
+<span class="fc" id="L119">            return false;</span>
+        }
+<span class="fc" id="L121">        launches.transition(</span>
+<span class="fc" id="L122">                launch.id(),</span>
+                EtlLaunchStatus.FAILED,
+                LaunchEtlService.SYSTEM_ACTOR,
+                null,
+                &quot;Hop Server ya no reporta la ejecución (posible reinicio del servidor)&quot;,
+                null);
+<span class="fc" id="L128">        return true;</span>
+    }
+
+    private boolean expireQueued(EtlLaunch launch, Instant now) {
+<span class="pc bpc" id="L132" title="1 of 2 branches missed.">        if (launch.requestedAt().plus(settings.queuedGrace()).isAfter(now)) {</span>
+<span class="nc" id="L133">            return false;</span>
+        }
+<span class="fc" id="L135">        launches.transition(</span>
+<span class="fc" id="L136">                launch.id(),</span>
+                EtlLaunchStatus.SUBMIT_FAILED,
+                LaunchEtlService.SYSTEM_ACTOR,
+                null,
+                &quot;La solicitud no llegó a Hop Server&quot;,
+                null);
+<span class="fc" id="L142">        return true;</span>
+    }
+
+    private void requestStop(EtlLaunch launch) {
+        try {
+<span class="fc" id="L147">            hop.stop(launch.hopExecutionId());</span>
+<span class="nc" id="L148">        } catch (HopRequestRejectedException exception) {</span>
+<span class="nc" id="L149">            LOG.debug(&quot;Hop Server did not apply the stop of launch {}: {}&quot;, launch.id(), exception.getMessage());</span>
+<span class="fc" id="L150">        }</span>
+<span class="fc" id="L151">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

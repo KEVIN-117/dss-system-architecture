@@ -1,0 +1,322 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ApiExceptionHandler.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.in.rest.error</a> &gt; <span class="el_source">ApiExceptionHandler.java</span></div><h1>ApiExceptionHandler.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.in.rest.error;
+
+import chronos.dw.admin.adapter.in.rest.InvalidPageRequestException;
+import chronos.dw.admin.domain.exception.AcademicClosureNotFoundException;
+import chronos.dw.admin.domain.exception.EtlExecutionNotFoundException;
+import chronos.dw.admin.domain.exception.EtlLaunchConflictException;
+import chronos.dw.admin.domain.exception.EtlLaunchNotFoundException;
+import chronos.dw.admin.domain.exception.EtlProcessNotFoundException;
+import chronos.dw.admin.domain.exception.EtlScheduleConflictException;
+import chronos.dw.admin.domain.exception.EtlScheduleNotFoundException;
+import chronos.dw.admin.domain.exception.HopRequestRejectedException;
+import chronos.dw.admin.domain.exception.HopUnavailableException;
+import chronos.dw.admin.domain.exception.InvalidClosureTransitionException;
+import chronos.dw.admin.domain.exception.InvalidEtlLaunchRequestException;
+import chronos.dw.admin.domain.exception.InvalidEtlScheduleException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
+import java.sql.SQLException;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.validation.BindException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestControllerAdvice(basePackages = &quot;chronos.dw.admin.adapter.in.rest&quot;)
+<span class="fc" id="L37">public class ApiExceptionHandler {</span>
+
+    @ExceptionHandler({
+        BindException.class,
+        ConstraintViolationException.class,
+        HandlerMethodValidationException.class,
+        HttpMessageNotReadableException.class,
+        IllegalArgumentException.class,
+        MethodArgumentTypeMismatchException.class,
+        MissingServletRequestParameterException.class
+    })
+    public ResponseEntity&lt;ApiProblemResponse&gt; badRequest(Exception exception, HttpServletRequest request) {
+<span class="fc" id="L49">        return response(</span>
+                HttpStatus.BAD_REQUEST,
+                &quot;Solicitud inválida&quot;,
+                &quot;Revisa los parámetros y el contenido de la solicitud.&quot;,
+                &quot;BAD_REQUEST&quot;,
+                request);
+    }
+
+    /** Messages are authored by StrictPageableHandlerMethodArgumentResolver: they only name `page` or `size` and its range. */
+    @ExceptionHandler(InvalidPageRequestException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; invalidPageRequest(
+            InvalidPageRequestException exception, HttpServletRequest request) {
+<span class="fc" id="L61">        return response(HttpStatus.BAD_REQUEST, &quot;Solicitud inválida&quot;, exception.getMessage(), &quot;BAD_REQUEST&quot;, request);</span>
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; forbidden(AccessDeniedException exception, HttpServletRequest request) {
+<span class="nc" id="L66">        return response(</span>
+                HttpStatus.FORBIDDEN,
+                &quot;Acceso denegado&quot;,
+                &quot;No tienes permiso para realizar esta operación.&quot;,
+                &quot;FORBIDDEN&quot;,
+                request);
+    }
+
+    @ExceptionHandler(AcademicClosureNotFoundException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; closureNotFound(
+            AcademicClosureNotFoundException exception, HttpServletRequest request) {
+<span class="nc" id="L77">        return response(</span>
+                HttpStatus.NOT_FOUND,
+                &quot;No encontrado&quot;,
+                &quot;No se encontró el cierre académico solicitado.&quot;,
+                &quot;NOT_FOUND&quot;,
+                request);
+    }
+
+    @ExceptionHandler(EtlExecutionNotFoundException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; executionNotFound(
+            EtlExecutionNotFoundException exception, HttpServletRequest request) {
+<span class="nc" id="L88">        return response(</span>
+                HttpStatus.NOT_FOUND,
+                &quot;No encontrado&quot;,
+                &quot;No se encontró la ejecución ETL solicitada.&quot;,
+                &quot;NOT_FOUND&quot;,
+                request);
+    }
+
+    @ExceptionHandler(InvalidClosureTransitionException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; invalidClosureTransition(
+            InvalidClosureTransitionException exception, HttpServletRequest request) {
+<span class="nc" id="L99">        return response(</span>
+                HttpStatus.CONFLICT,
+                &quot;Conflicto&quot;,
+                &quot;La transición no es válida para el estado actual del cierre.&quot;,
+                &quot;CONFLICT&quot;,
+                request);
+    }
+
+    @ExceptionHandler(EtlProcessNotFoundException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; processNotFound(
+            EtlProcessNotFoundException exception, HttpServletRequest request) {
+<span class="nc" id="L110">        return response(</span>
+                HttpStatus.NOT_FOUND,
+                &quot;No encontrado&quot;,
+                &quot;No se encontró el proceso ETL solicitado.&quot;,
+                &quot;NOT_FOUND&quot;,
+                request);
+    }
+
+    @ExceptionHandler(EtlLaunchNotFoundException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; launchNotFound(
+            EtlLaunchNotFoundException exception, HttpServletRequest request) {
+<span class="nc" id="L121">        return response(</span>
+                HttpStatus.NOT_FOUND,
+                &quot;No encontrado&quot;,
+                &quot;No se encontró el lanzamiento ETL solicitado.&quot;,
+                &quot;NOT_FOUND&quot;,
+                request);
+    }
+
+    @ExceptionHandler(EtlLaunchConflictException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; launchConflict(
+            EtlLaunchConflictException exception, HttpServletRequest request) {
+<span class="fc" id="L132">        return response(</span>
+                HttpStatus.CONFLICT,
+                &quot;Conflicto&quot;,
+                &quot;Ya hay una ejecución activa de este proceso o su estado no permite la operación.&quot;,
+                &quot;CONFLICT&quot;,
+                request);
+    }
+
+    /** Messages are authored by LaunchEtlService and describe the missing or invalid launch input. */
+    @ExceptionHandler(InvalidEtlLaunchRequestException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; invalidLaunch(
+            InvalidEtlLaunchRequestException exception, HttpServletRequest request) {
+<span class="nc" id="L144">        return response(HttpStatus.BAD_REQUEST, &quot;Solicitud inválida&quot;, exception.getMessage(), &quot;BAD_REQUEST&quot;, request);</span>
+    }
+
+    /** Messages are authored by ScheduleService/OperatingWindowPolicy (cron, zone, frequency, DSA window). */
+    @ExceptionHandler(InvalidEtlScheduleException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; invalidSchedule(
+            InvalidEtlScheduleException exception, HttpServletRequest request) {
+<span class="fc" id="L151">        return response(HttpStatus.BAD_REQUEST, &quot;Solicitud inválida&quot;, exception.getMessage(), &quot;BAD_REQUEST&quot;, request);</span>
+    }
+
+    @ExceptionHandler(EtlScheduleNotFoundException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; scheduleNotFound(
+            EtlScheduleNotFoundException exception, HttpServletRequest request) {
+<span class="nc" id="L157">        return response(</span>
+                HttpStatus.NOT_FOUND,
+                &quot;No encontrado&quot;,
+                &quot;No se encontró la programación solicitada.&quot;,
+                &quot;NOT_FOUND&quot;,
+                request);
+    }
+
+    @ExceptionHandler(EtlScheduleConflictException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; scheduleConflict(
+            EtlScheduleConflictException exception, HttpServletRequest request) {
+<span class="nc" id="L168">        return response(</span>
+                HttpStatus.CONFLICT,
+                &quot;Conflicto&quot;,
+                &quot;La programación cambió, está disparándose o su nombre ya existe. Vuelve a cargarla.&quot;,
+                &quot;CONFLICT&quot;,
+                request);
+    }
+
+    @ExceptionHandler(HopUnavailableException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; hopUnavailable(
+            HopUnavailableException exception, HttpServletRequest request) {
+<span class="fc" id="L179">        return response(</span>
+                HttpStatus.SERVICE_UNAVAILABLE,
+                &quot;Servicio no disponible&quot;,
+                &quot;Hop Server no está disponible temporalmente.&quot;,
+                &quot;HOP_UNAVAILABLE&quot;,
+                request);
+    }
+
+    @ExceptionHandler(HopRequestRejectedException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; hopRejected(
+            HopRequestRejectedException exception, HttpServletRequest request) {
+<span class="nc" id="L190">        return response(</span>
+                HttpStatus.BAD_GATEWAY,
+                &quot;Error de Hop Server&quot;,
+                &quot;Hop Server rechazó la solicitud.&quot;,
+                &quot;HOP_REJECTED&quot;,
+                request);
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; statusException(
+            ResponseStatusException exception, HttpServletRequest request) {
+<span class="nc" id="L201">        HttpStatusCode status = exception.getStatusCode();</span>
+<span class="nc bnc" id="L202" title="All 2 branches missed.">        if (status.value() == HttpStatus.UNAUTHORIZED.value()) {</span>
+<span class="nc" id="L203">            return response(</span>
+                    status, &quot;No autenticado&quot;, &quot;Se requiere un token de acceso válido.&quot;, &quot;UNAUTHENTICATED&quot;, request);
+        }
+<span class="nc bnc" id="L206" title="All 2 branches missed.">        if (status.value() == HttpStatus.FORBIDDEN.value()) {</span>
+<span class="nc" id="L207">            return response(</span>
+                    status, &quot;Acceso denegado&quot;, &quot;No tienes permiso para realizar esta operación.&quot;, &quot;FORBIDDEN&quot;, request);
+        }
+<span class="nc bnc" id="L210" title="All 2 branches missed.">        if (status.value() == HttpStatus.NOT_FOUND.value()) {</span>
+<span class="nc" id="L211">            return response(status, &quot;No encontrado&quot;, &quot;No se encontró el recurso solicitado.&quot;, &quot;NOT_FOUND&quot;, request);</span>
+        }
+<span class="nc bnc" id="L213" title="All 2 branches missed.">        if (status.value() == HttpStatus.CONFLICT.value()) {</span>
+<span class="nc" id="L214">            return response(</span>
+                    status,
+                    &quot;Conflicto&quot;,
+                    &quot;La operación no puede completarse con el estado actual del recurso.&quot;,
+                    &quot;CONFLICT&quot;,
+                    request);
+        }
+<span class="nc bnc" id="L221" title="All 2 branches missed.">        if (status.value() == HttpStatus.BAD_REQUEST.value()) {</span>
+<span class="nc" id="L222">            return response(</span>
+                    status,
+                    &quot;Solicitud inválida&quot;,
+                    &quot;Revisa los parámetros y el contenido de la solicitud.&quot;,
+                    &quot;BAD_REQUEST&quot;,
+                    request);
+        }
+<span class="nc bnc" id="L229" title="All 2 branches missed.">        if (status.value() == HttpStatus.SERVICE_UNAVAILABLE.value()) {</span>
+<span class="nc" id="L230">            return response(</span>
+                    status,
+                    &quot;Servicio no disponible&quot;,
+                    &quot;La dependencia requerida no está disponible temporalmente.&quot;,
+                    &quot;DEPENDENCY_UNAVAILABLE&quot;,
+                    request);
+        }
+<span class="nc" id="L237">        return internalError(request);</span>
+    }
+
+    @ExceptionHandler({DataAccessResourceFailureException.class, TransientDataAccessException.class})
+    public ResponseEntity&lt;ApiProblemResponse&gt; databaseUnavailable(Exception exception, HttpServletRequest request) {
+<span class="nc" id="L242">        return response(</span>
+                HttpStatus.SERVICE_UNAVAILABLE,
+                &quot;Servicio no disponible&quot;,
+                &quot;La base de datos no está disponible temporalmente.&quot;,
+                &quot;DEPENDENCY_UNAVAILABLE&quot;,
+                request);
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; databaseFailure(
+            DataAccessException exception, HttpServletRequest request) {
+<span class="fc" id="L253">        String sqlState = sqlState(exception);</span>
+<span class="pc bpc" id="L254" title="2 of 4 branches missed.">        if (&quot;P0002&quot;.equals(sqlState) || &quot;23503&quot;.equals(sqlState)) {</span>
+<span class="nc" id="L255">            return response(</span>
+                    HttpStatus.NOT_FOUND,
+                    &quot;No encontrado&quot;,
+                    &quot;No se encontró el cierre académico solicitado.&quot;,
+                    &quot;NOT_FOUND&quot;,
+                    request);
+        }
+<span class="pc bpc" id="L262" title="1 of 2 branches missed.">        if (&quot;23505&quot;.equals(sqlState)) {</span>
+<span class="nc" id="L263">            return response(</span>
+                    HttpStatus.CONFLICT,
+                    &quot;Conflicto&quot;,
+                    &quot;Ya existe un cierre para esa gestión y periodo.&quot;,
+                    &quot;CONFLICT&quot;,
+                    request);
+        }
+<span class="pc bpc" id="L270" title="1 of 2 branches missed.">        if (&quot;23514&quot;.equals(sqlState)) {</span>
+<span class="nc" id="L271">            return response(</span>
+                    HttpStatus.CONFLICT,
+                    &quot;Conflicto&quot;,
+                    &quot;La operación no es compatible con el estado actual del cierre.&quot;,
+                    &quot;CONFLICT&quot;,
+                    request);
+        }
+<span class="pc bpc" id="L278" title="2 of 4 branches missed.">        if (&quot;22023&quot;.equals(sqlState) || &quot;22001&quot;.equals(sqlState)) {</span>
+<span class="nc" id="L279">            return response(</span>
+                    HttpStatus.BAD_REQUEST,
+                    &quot;Solicitud inválida&quot;,
+                    &quot;Revisa los parámetros y el contenido de la solicitud.&quot;,
+                    &quot;BAD_REQUEST&quot;,
+                    request);
+        }
+<span class="fc" id="L286">        return internalError(request);</span>
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity&lt;ApiProblemResponse&gt; unexpected(Exception exception, HttpServletRequest request) {
+<span class="nc" id="L291">        return internalError(request);</span>
+    }
+
+    private static ResponseEntity&lt;ApiProblemResponse&gt; internalError(HttpServletRequest request) {
+<span class="fc" id="L295">        return response(</span>
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                &quot;Error interno&quot;,
+                &quot;Ocurrió un error al procesar la solicitud.&quot;,
+                &quot;INTERNAL_ERROR&quot;,
+                request);
+    }
+
+    private static String sqlState(Throwable exception) {
+<span class="fc" id="L304">        Throwable current = exception;</span>
+<span class="pc bpc" id="L305" title="1 of 2 branches missed.">        while (current != null) {</span>
+<span class="fc bfc" id="L306" title="All 2 branches covered.">            if (current instanceof SQLException sqlException) {</span>
+<span class="fc" id="L307">                return sqlException.getSQLState();</span>
+            }
+<span class="fc" id="L309">            current = current.getCause();</span>
+        }
+<span class="nc" id="L311">        return null;</span>
+    }
+
+    private static ResponseEntity&lt;ApiProblemResponse&gt; response(
+            HttpStatusCode status, String title, String detail, String code, HttpServletRequest request) {
+<span class="fc" id="L316">        return ResponseEntity.status(status)</span>
+<span class="fc" id="L317">                .contentType(MediaType.APPLICATION_PROBLEM_JSON)</span>
+<span class="fc" id="L318">                .header(&quot;Cache-Control&quot;, &quot;no-store&quot;)</span>
+<span class="fc" id="L319">                .body(ApiProblemResponse.forRequest(status.value(), title, detail, code, request));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

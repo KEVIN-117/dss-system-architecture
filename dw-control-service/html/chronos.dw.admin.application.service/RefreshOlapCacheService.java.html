@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RefreshOlapCacheService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.application.service</a> &gt; <span class="el_source">RefreshOlapCacheService.java</span></div><h1>RefreshOlapCacheService.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.application.service;
+
+import chronos.dw.admin.application.port.in.RefreshOlapCacheUseCase;
+import chronos.dw.admin.application.port.out.OlapCachePort;
+import chronos.dw.admin.application.port.out.OlapCacheRefreshStatePort;
+import chronos.dw.admin.configuration.OlapRefreshProperties;
+import chronos.dw.admin.domain.model.OlapCacheRefreshClaim;
+import chronos.dw.admin.domain.model.OlapRefreshResult;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Service;
+
+/**
+ * Refreshes the olap-service connection once per new DW publication (LM-008). The publication watermark is
+ * {@code max(ended_at)} of the successful executions; several publications between two rounds produce one refresh.
+ * The watermark advances only when olap-service answers 2xx with a connection, so failures retry next round.
+ */
+@Service
+@ConditionalOnProperty(prefix = &quot;app.olap.refresh&quot;, name = &quot;enabled&quot;, havingValue = &quot;true&quot;)
+public class RefreshOlapCacheService implements RefreshOlapCacheUseCase {
+
+<span class="fc" id="L26">    private static final Logger LOG = LoggerFactory.getLogger(RefreshOlapCacheService.class);</span>
+
+    private final OlapCacheRefreshStatePort state;
+    private final OlapCachePort olap;
+    private final OlapRefreshProperties properties;
+
+    public RefreshOlapCacheService(
+<span class="fc" id="L33">            OlapCacheRefreshStatePort state, OlapCachePort olap, OlapRefreshProperties properties) {</span>
+<span class="fc" id="L34">        this.state = state;</span>
+<span class="fc" id="L35">        this.olap = olap;</span>
+<span class="fc" id="L36">        this.properties = properties;</span>
+<span class="fc" id="L37">    }</span>
+
+    @Override
+    public Outcome refreshIfPublished() {
+<span class="fc" id="L41">        String connection = properties.connection();</span>
+<span class="fc" id="L42">        Optional&lt;OlapCacheRefreshClaim&gt; claimed = state.claim(connection, properties.leaseSeconds());</span>
+<span class="fc bfc" id="L43" title="All 2 branches covered.">        if (claimed.isEmpty()) {</span>
+<span class="fc" id="L44">            return Outcome.NOTHING_TO_REFRESH;</span>
+        }
+<span class="fc" id="L46">        OlapCacheRefreshClaim claim = claimed.get();</span>
+<span class="fc" id="L47">        Instant started = Instant.now();</span>
+
+        OlapRefreshResult result;
+        try {
+<span class="fc" id="L51">            result = olap.refresh(connection);</span>
+<span class="fc" id="L52">        } catch (RuntimeException exception) {</span>
+<span class="fc" id="L53">            result = OlapRefreshResult.failure(null, describe(exception));</span>
+<span class="fc" id="L54">        }</span>
+<span class="fc" id="L55">        Duration elapsed = Duration.between(started, Instant.now());</span>
+
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        String error = result.succeeded() ? null : sanitize(result.error());</span>
+<span class="fc" id="L58">        boolean recorded = state.complete(</span>
+<span class="fc" id="L59">                connection, claim.claimToken(), claim.watermark(), result.succeeded(), result.httpStatus(), error);</span>
+
+<span class="fc" id="L61">        LOG.info(</span>
+                &quot;OLAP cache refresh connection={} watermark={} outcome={} httpStatus={} durationMs={}&quot;,
+                connection,
+<span class="fc" id="L64">                claim.watermark(),</span>
+<span class="fc bfc" id="L65" title="All 2 branches covered.">                result.succeeded() ? &quot;SUCCESS&quot; : &quot;FAILURE&quot;,</span>
+<span class="fc" id="L66">                result.httpStatus(),</span>
+<span class="fc" id="L67">                elapsed.toMillis());</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">        if (!recorded) {</span>
+<span class="fc" id="L69">            LOG.warn(</span>
+                    &quot;OLAP cache refresh of connection {} (watermark {}) lost its lease before completion; &quot;
+                            + &quot;another instance will redo it&quot;,
+                    connection,
+<span class="fc" id="L73">                    claim.watermark());</span>
+<span class="fc" id="L74">            return Outcome.LEASE_LOST;</span>
+        }
+<span class="fc bfc" id="L76" title="All 2 branches covered.">        return result.succeeded() ? Outcome.REFRESHED : Outcome.FAILED;</span>
+    }
+
+    private static String describe(RuntimeException exception) {
+<span class="fc" id="L80">        String message = exception.getMessage();</span>
+<span class="pc bpc" id="L81" title="1 of 2 branches missed.">        return exception.getClass().getSimpleName() + (message == null ? &quot;&quot; : &quot;: &quot; + message);</span>
+    }
+
+    private static String sanitize(String error) {
+<span class="pc bpc" id="L85" title="2 of 4 branches missed.">        if (error == null || error.isBlank()) {</span>
+<span class="nc" id="L86">            return &quot;OLAP refresh failed&quot;;</span>
+        }
+<span class="fc" id="L88">        return EtlLogExcerpts.limit(EtlLogExcerpts.sanitize(error).trim());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

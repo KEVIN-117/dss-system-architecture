@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DwControlJwtAuthenticationConverter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.configuration</a> &gt; <span class="el_source">DwControlJwtAuthenticationConverter.java</span></div><h1>DwControlJwtAuthenticationConverter.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.configuration;
+
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.core.convert.converter.Converter;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.util.StringUtils;
+
+/**
+ * Maps DW permissions from the token into authorities (IAM-011).
+ *
+ * &lt;p&gt;Permissions come from the catalog client ({@code resource_access.dss-permissions.roles}): {@link #CLOSURE_READ},
+ * {@link #CLOSURE_MANAGE}, {@link #ETL_MONITOR_READ}, {@link #ETL_EXECUTE} and {@link #ETL_SCHEDULE_MANAGE}. They are managed from the admin portal, so granting DW access
+ * does not need the Keycloak console.
+ *
+ * &lt;p&gt;Any other role is ignored, including the old {@code DW_*} roles of the {@code dw-control-service} client, which
+ * were retired in IAM-019.
+ */
+public class DwControlJwtAuthenticationConverter implements Converter&lt;Jwt, AbstractAuthenticationToken&gt; {
+
+    public static final String CLOSURE_READ = &quot;dw:closure:read&quot;;
+    public static final String CLOSURE_MANAGE = &quot;dw:closure:manage&quot;;
+    public static final String ETL_MONITOR_READ = &quot;dw:etl-monitor:read&quot;;
+    /** LM-005: launch and stop Load Manager executions. */
+    public static final String ETL_EXECUTE = &quot;dw:etl:execute&quot;;
+    /** LM-005: create, edit, pause and delete Load Manager schedules. */
+    public static final String ETL_SCHEDULE_MANAGE = &quot;dw:etl-schedule:manage&quot;;
+
+<span class="fc" id="L37">    static final Set&lt;String&gt; DW_PERMISSIONS =</span>
+<span class="fc" id="L38">            Set.of(CLOSURE_READ, CLOSURE_MANAGE, ETL_MONITOR_READ, ETL_EXECUTE, ETL_SCHEDULE_MANAGE);</span>
+
+<span class="fc" id="L40">    private final JwtGrantedAuthoritiesConverter scopeConverter = new JwtGrantedAuthoritiesConverter();</span>
+    private final String permissionsClientId;
+
+    /**
+     * @param permissionsClientId catalog client holding the permissions ({@code dss-permissions})
+     */
+<span class="fc" id="L46">    public DwControlJwtAuthenticationConverter(String permissionsClientId) {</span>
+<span class="fc bfc" id="L47" title="All 2 branches covered.">        if (!StringUtils.hasText(permissionsClientId)) {</span>
+<span class="fc" id="L48">            throw new IllegalArgumentException(&quot;Keycloak permissions client id is required&quot;);</span>
+        }
+<span class="fc" id="L50">        this.permissionsClientId = permissionsClientId.trim();</span>
+<span class="fc" id="L51">    }</span>
+
+    @Override
+    public AbstractAuthenticationToken convert(Jwt jwt) {
+<span class="pc bpc" id="L55" title="1 of 4 branches missed.">        if (!StringUtils.hasText(jwt.getSubject()) || jwt.getSubject().length() &gt; 255) {</span>
+<span class="fc" id="L56">            throw new BadJwtException(&quot;Access token has an invalid subject claim&quot;);</span>
+        }
+
+<span class="fc" id="L59">        Set&lt;GrantedAuthority&gt; authorities = new LinkedHashSet&lt;&gt;();</span>
+<span class="fc" id="L60">        Collection&lt;GrantedAuthority&gt; scopes = scopeConverter.convert(jwt);</span>
+<span class="pc bpc" id="L61" title="1 of 2 branches missed.">        if (scopes != null) {</span>
+<span class="fc" id="L62">            authorities.addAll(scopes);</span>
+        }
+<span class="fc bfc" id="L64" title="All 2 branches covered.">        for (String role : clientRoles(jwt.getClaim(&quot;resource_access&quot;), permissionsClientId)) {</span>
+<span class="fc bfc" id="L65" title="All 2 branches covered.">            if (DW_PERMISSIONS.contains(role)) {</span>
+<span class="fc" id="L66">                authorities.add(new SimpleGrantedAuthority(role));</span>
+            }
+<span class="fc" id="L68">        }</span>
+
+<span class="fc" id="L70">        return new JwtAuthenticationToken(jwt, authorities, jwt.getSubject());</span>
+    }
+
+    private static Set&lt;String&gt; clientRoles(Object resourceAccessClaim, String clientId) {
+<span class="pc bpc" id="L74" title="1 of 2 branches missed.">        if (!(resourceAccessClaim instanceof Map&lt;?, ?&gt; resourceAccess)) {</span>
+<span class="nc" id="L75">            return Set.of();</span>
+        }
+<span class="fc" id="L77">        Object clientAccessClaim = resourceAccess.get(clientId);</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        if (!(clientAccessClaim instanceof Map&lt;?, ?&gt; clientAccess)) {</span>
+<span class="fc" id="L79">            return Set.of();</span>
+        }
+<span class="fc" id="L81">        Object rolesClaim = clientAccess.get(&quot;roles&quot;);</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">        if (!(rolesClaim instanceof Collection&lt;?&gt; roles)) {</span>
+<span class="fc" id="L83">            return Set.of();</span>
+        }
+<span class="fc" id="L85">        Set&lt;String&gt; names = new LinkedHashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L86" title="All 2 branches covered.">        for (Object role : roles) {</span>
+<span class="pc bpc" id="L87" title="1 of 2 branches missed.">            if (role instanceof String name) {</span>
+<span class="fc" id="L88">                names.add(name);</span>
+            }
+<span class="fc" id="L90">        }</span>
+<span class="fc" id="L91">        return names;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

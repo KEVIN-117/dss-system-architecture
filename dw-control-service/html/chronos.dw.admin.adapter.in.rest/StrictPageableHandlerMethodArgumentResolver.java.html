@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StrictPageableHandlerMethodArgumentResolver.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.in.rest</a> &gt; <span class="el_source">StrictPageableHandlerMethodArgumentResolver.java</span></div><h1>StrictPageableHandlerMethodArgumentResolver.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.in.rest;
+
+import java.util.regex.Pattern;
+import org.springframework.core.MethodParameter;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
+
+/**
+ * {@link PageableHandlerMethodArgumentResolver} that rejects what the standard one silently corrects. A non-integer
+ * {@code page} or {@code size}, {@code page &lt; 0} and {@code size} outside {@code [1, maxPageSize]} raise
+ * {@link InvalidPageRequestException}, which {@code ApiExceptionHandler} answers as 400 {@code BAD_REQUEST} with the
+ * valid range in the detail. An absent
+ * or empty value keeps the {@code @PageableDefault} of the endpoint.
+ *
+ * &lt;p&gt;Only paging is validated here. The {@code sort} of the {@link Pageable} is not trusted: endpoints read it with
+ * {@link SortParams}, which checks the allowlist.
+ */
+public class StrictPageableHandlerMethodArgumentResolver extends PageableHandlerMethodArgumentResolver {
+
+<span class="fc" id="L20">    private static final Pattern INTEGER_TEXT = Pattern.compile(&quot;[+-]?\\d+&quot;);</span>
+
+    private final int maxPageSize;
+
+<span class="fc" id="L24">    public StrictPageableHandlerMethodArgumentResolver(int maxPageSize) {</span>
+<span class="fc" id="L25">        this.maxPageSize = maxPageSize;</span>
+<span class="fc" id="L26">        setMaxPageSize(maxPageSize);</span>
+<span class="fc" id="L27">    }</span>
+
+    @Override
+    protected Pageable getPageable(MethodParameter methodParameter, String pageString, String pageSizeString) {
+<span class="fc" id="L31">        String page = normalize(pageString);</span>
+<span class="fc" id="L32">        String size = normalize(pageSizeString);</span>
+<span class="fc" id="L33">        requirePage(page);</span>
+<span class="fc" id="L34">        requireSize(size);</span>
+<span class="fc" id="L35">        return super.getPageable(methodParameter, page, size);</span>
+    }
+
+    private static String normalize(String raw) {
+<span class="pc bpc" id="L39" title="1 of 4 branches missed.">        return raw == null || raw.isBlank() ? null : raw.trim();</span>
+    }
+
+    private void requirePage(String raw) {
+<span class="fc bfc" id="L43" title="All 2 branches covered.">        if (raw == null) {</span>
+<span class="fc" id="L44">            return;</span>
+        }
+<span class="fc" id="L46">        Integer value = parse(raw, &quot;page&quot;);</span>
+<span class="fc bfc" id="L47" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L48">            throw new InvalidPageRequestException(&quot;El parámetro page está fuera de rango.&quot;);</span>
+        }
+<span class="fc bfc" id="L50" title="All 2 branches covered.">        if (value &lt; 0) {</span>
+<span class="fc" id="L51">            throw new InvalidPageRequestException(&quot;El parámetro page debe ser mayor o igual que 0.&quot;);</span>
+        }
+<span class="fc" id="L53">    }</span>
+
+    private void requireSize(String raw) {
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        if (raw == null) {</span>
+<span class="fc" id="L57">            return;</span>
+        }
+<span class="fc" id="L59">        Integer value = parse(raw, &quot;size&quot;);</span>
+<span class="fc bfc" id="L60" title="All 6 branches covered.">        if (value == null || value &lt; 1 || value &gt; maxPageSize) {</span>
+<span class="fc" id="L61">            throw new InvalidPageRequestException(&quot;El parámetro size debe estar entre 1 y &quot; + maxPageSize + &quot;.&quot;);</span>
+        }
+<span class="fc" id="L63">    }</span>
+
+    /** The integer, or {@code null} when the text is an integer too big for an {@code int}. */
+    private static Integer parse(String raw, String name) {
+        try {
+<span class="fc" id="L68">            return Integer.parseInt(raw);</span>
+<span class="fc" id="L69">        } catch (NumberFormatException exception) {</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">            if (INTEGER_TEXT.matcher(raw).matches()) {</span>
+<span class="fc" id="L71">                return null;</span>
+            }
+<span class="fc" id="L73">            throw new InvalidPageRequestException(&quot;El parámetro &quot; + name + &quot; debe ser un número entero.&quot;, exception);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

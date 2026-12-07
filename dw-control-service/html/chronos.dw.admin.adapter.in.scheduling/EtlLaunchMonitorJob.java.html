@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EtlLaunchMonitorJob.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.in.scheduling</a> &gt; <span class="el_source">EtlLaunchMonitorJob.java</span></div><h1>EtlLaunchMonitorJob.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.in.scheduling;
+
+import chronos.dw.admin.application.port.in.SyncActiveEtlLaunchesUseCase;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/** Periodic synchronization of active Load Manager launches with Hop Server. */
+@Component
+@ConditionalOnProperty(prefix = &quot;app.etl.monitoring&quot;, name = &quot;enabled&quot;, havingValue = &quot;true&quot;, matchIfMissing = true)
+public class EtlLaunchMonitorJob {
+
+<span class="fc" id="L15">    private static final Logger LOG = LoggerFactory.getLogger(EtlLaunchMonitorJob.class);</span>
+
+    private final SyncActiveEtlLaunchesUseCase monitoring;
+
+<span class="fc" id="L19">    public EtlLaunchMonitorJob(SyncActiveEtlLaunchesUseCase monitoring) {</span>
+<span class="fc" id="L20">        this.monitoring = monitoring;</span>
+<span class="fc" id="L21">    }</span>
+
+    @Scheduled(
+            initialDelayString = &quot;${app.etl.monitoring.interval-ms:5000}&quot;,
+            fixedDelayString = &quot;${app.etl.monitoring.interval-ms:5000}&quot;)
+    public void syncActiveLaunches() {
+        try {
+<span class="nc" id="L28">            int changed = monitoring.syncActiveLaunches();</span>
+<span class="nc bnc" id="L29" title="All 2 branches missed.">            if (changed &gt; 0) {</span>
+<span class="nc" id="L30">                LOG.info(&quot;Load Manager monitor updated {} launch(es)&quot;, changed);</span>
+            }
+<span class="nc" id="L32">        } catch (RuntimeException exception) {</span>
+<span class="nc" id="L33">            LOG.warn(&quot;Load Manager monitor round failed: {}&quot;, exception.getMessage());</span>
+<span class="nc" id="L34">        }</span>
+<span class="nc" id="L35">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

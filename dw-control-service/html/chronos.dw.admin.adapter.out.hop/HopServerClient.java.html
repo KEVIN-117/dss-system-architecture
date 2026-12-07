@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HopServerClient.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.hop</a> &gt; <span class="el_source">HopServerClient.java</span></div><h1>HopServerClient.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.hop;
+
+import chronos.dw.admin.application.port.out.HopExecutionPort;
+import chronos.dw.admin.configuration.EtlProperties;
+import chronos.dw.admin.domain.exception.HopRequestRejectedException;
+import chronos.dw.admin.domain.exception.HopUnavailableException;
+import chronos.dw.admin.domain.model.HopRunStatus;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+/**
+ * Hop Server adapter (LM-001 contract, docs/dw/hop-server-contract.md). Executions are registered as the Load
+ * Manager launcher and started asynchronously; {@code /hop/execWorkflow} is not used because it blocks until the
+ * workflow ends and returns no id.
+ */
+@Component
+public class HopServerClient implements HopExecutionPort {
+
+<span class="fc" id="L29">    private static final Logger LOG = LoggerFactory.getLogger(HopServerClient.class);</span>
+
+    private final RestClient restClient;
+    private final String projectHome;
+
+<span class="fc" id="L34">    public HopServerClient(@Qualifier(&quot;hopServerRestClient&quot;) RestClient restClient, EtlProperties properties) {</span>
+<span class="fc" id="L35">        this.restClient = restClient;</span>
+<span class="fc" id="L36">        this.projectHome = properties.hop().projectHome();</span>
+<span class="fc" id="L37">    }</span>
+
+    @Override
+    public String serverStatus() {
+<span class="fc" id="L41">        String body = call(&quot;status&quot;, () -&gt; restClient</span>
+<span class="fc" id="L42">                .get()</span>
+<span class="fc" id="L43">                .uri(uri -&gt; uri.path(&quot;/hop/status/&quot;).queryParam(&quot;json&quot;, &quot;Y&quot;).build())</span>
+<span class="fc" id="L44">                .accept(MediaType.APPLICATION_JSON)</span>
+<span class="fc" id="L45">                .retrieve()</span>
+<span class="fc" id="L46">                .onStatus(HttpStatusCode::isError, (request, response) -&gt; {</span>
+<span class="fc" id="L47">                    throw unavailable(&quot;status&quot;, response.getStatusCode());</span>
+                })
+<span class="fc" id="L49">                .body(String.class));</span>
+<span class="fc" id="L50">        return HopResponses.serverStatus(body);</span>
+    }
+
+    @Override
+    public UUID submit(String workflowFile, Map&lt;String, String&gt; parameters) {
+<span class="fc" id="L55">        String request = HopLauncherWorkflow.build(projectHome, workflowFile, parameters);</span>
+<span class="fc" id="L56">        String registered = call(&quot;registerWorkflow&quot;, () -&gt; restClient</span>
+<span class="fc" id="L57">                .post()</span>
+<span class="fc" id="L58">                .uri(uri -&gt; uri.path(&quot;/hop/registerWorkflow/&quot;)</span>
+<span class="fc" id="L59">                        .queryParam(&quot;xml&quot;, &quot;Y&quot;)</span>
+<span class="fc" id="L60">                        .build())</span>
+<span class="fc" id="L61">                .contentType(MediaType.TEXT_XML)</span>
+<span class="fc" id="L62">                .body(request)</span>
+<span class="fc" id="L63">                .retrieve()</span>
+<span class="fc" id="L64">                .onStatus(HttpStatusCode::isError, (req, response) -&gt; {</span>
+<span class="nc" id="L65">                    throw unavailable(&quot;registerWorkflow&quot;, response.getStatusCode());</span>
+                })
+<span class="fc" id="L67">                .body(String.class));</span>
+<span class="fc" id="L68">        UUID executionId = HopResponses.webResultId(registered, &quot;registerWorkflow&quot;);</span>
+<span class="pc bpc" id="L69" title="1 of 2 branches missed.">        if (executionId == null) {</span>
+<span class="nc" id="L70">            throw new HopUnavailableException(&quot;Hop Server registered the workflow without an execution id&quot;);</span>
+        }
+
+        try {
+<span class="fc" id="L74">            HopResponses.webResultId(workflowCommand(&quot;startWorkflow&quot;, executionId), &quot;startWorkflow&quot;);</span>
+<span class="fc" id="L75">        } catch (RuntimeException exception) {</span>
+<span class="fc" id="L76">            remove(executionId);</span>
+<span class="fc" id="L77">            throw exception;</span>
+<span class="fc" id="L78">        }</span>
+<span class="fc" id="L79">        return executionId;</span>
+    }
+
+    @Override
+    public HopRunStatus status(UUID hopExecutionId) {
+<span class="fc" id="L84">        Objects.requireNonNull(hopExecutionId, &quot;hopExecutionId is required&quot;);</span>
+<span class="fc" id="L85">        return HopResponses.workflowStatus(workflowCommand(&quot;workflowStatus&quot;, hopExecutionId));</span>
+    }
+
+    @Override
+    public void stop(UUID hopExecutionId) {
+<span class="fc" id="L90">        Objects.requireNonNull(hopExecutionId, &quot;hopExecutionId is required&quot;);</span>
+<span class="fc" id="L91">        String body = workflowCommand(&quot;stopWorkflow&quot;, hopExecutionId);</span>
+<span class="pc bpc" id="L92" title="2 of 4 branches missed.">        if (body != null &amp;&amp; body.contains(&quot;could not be found&quot;)) {</span>
+<span class="nc" id="L93">            throw new HopRequestRejectedException(&quot;Hop Server no longer knows execution &quot; + hopExecutionId);</span>
+        }
+<span class="fc" id="L95">        HopResponses.webResultId(body, &quot;stopWorkflow&quot;);</span>
+<span class="fc" id="L96">    }</span>
+
+    @Override
+    public void remove(UUID hopExecutionId) {
+<span class="pc bpc" id="L100" title="1 of 2 branches missed.">        if (hopExecutionId == null) {</span>
+<span class="nc" id="L101">            return;</span>
+        }
+        try {
+<span class="fc" id="L104">            workflowCommand(&quot;removeWorkflow&quot;, hopExecutionId);</span>
+<span class="nc" id="L105">        } catch (RuntimeException exception) {</span>
+<span class="nc" id="L106">            LOG.debug(&quot;Could not remove Hop execution {} from the server: {}&quot;, hopExecutionId, exception.getMessage());</span>
+<span class="fc" id="L107">        }</span>
+<span class="fc" id="L108">    }</span>
+
+    private String workflowCommand(String operation, UUID executionId) {
+<span class="fc" id="L111">        return call(operation, () -&gt; restClient</span>
+<span class="fc" id="L112">                .get()</span>
+<span class="fc" id="L113">                .uri(uri -&gt; uri.path(&quot;/hop/&quot; + operation + &quot;/&quot;)</span>
+<span class="fc" id="L114">                        .queryParam(&quot;name&quot;, HopLauncherWorkflow.NAME)</span>
+<span class="fc" id="L115">                        .queryParam(&quot;id&quot;, executionId.toString())</span>
+<span class="fc" id="L116">                        .queryParam(&quot;xml&quot;, &quot;Y&quot;)</span>
+<span class="fc" id="L117">                        .build())</span>
+<span class="fc" id="L118">                .retrieve()</span>
+<span class="fc" id="L119">                .onStatus(HttpStatusCode::isError, (request, response) -&gt; {</span>
+<span class="nc" id="L120">                    throw unavailable(operation, response.getStatusCode());</span>
+                })
+<span class="fc" id="L122">                .body(String.class));</span>
+    }
+
+    private static String call(String operation, Supplier&lt;String&gt; request) {
+        try {
+<span class="fc" id="L127">            return request.get();</span>
+<span class="fc" id="L128">        } catch (HopUnavailableException | HopRequestRejectedException exception) {</span>
+<span class="fc" id="L129">            throw exception;</span>
+<span class="fc" id="L130">        } catch (RestClientException exception) {</span>
+<span class="fc" id="L131">            throw new HopUnavailableException(&quot;Hop Server is not reachable (&quot; + operation + &quot;)&quot;, exception);</span>
+        }
+    }
+
+    private static HopUnavailableException unavailable(String operation, HttpStatusCode status) {
+<span class="pc bpc" id="L136" title="3 of 4 branches missed.">        if (status.value() == 401 || status.value() == 403) {</span>
+<span class="fc" id="L137">            return new HopUnavailableException(&quot;Hop Server rejected the credentials (&quot; + operation + &quot;)&quot;);</span>
+        }
+<span class="nc" id="L139">        return new HopUnavailableException(&quot;Hop Server answered HTTP &quot; + status.value() + &quot; (&quot; + operation + &quot;)&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

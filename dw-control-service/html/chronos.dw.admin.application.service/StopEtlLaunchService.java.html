@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StopEtlLaunchService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.application.service</a> &gt; <span class="el_source">StopEtlLaunchService.java</span></div><h1>StopEtlLaunchService.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.application.service;
+
+import chronos.dw.admin.application.port.in.StopEtlLaunchUseCase;
+import chronos.dw.admin.application.port.out.EtlLaunchPort;
+import chronos.dw.admin.application.port.out.HopExecutionPort;
+import chronos.dw.admin.domain.exception.EtlLaunchConflictException;
+import chronos.dw.admin.domain.exception.EtlLaunchNotFoundException;
+import chronos.dw.admin.domain.exception.HopRequestRejectedException;
+import chronos.dw.admin.domain.model.EtlLaunch;
+import chronos.dw.admin.domain.model.EtlLaunchStatus;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * Records the stop request (audited) and asks Hop Server to stop the execution. The launch becomes STOPPED when the
+ * monitor observes it; a queued launch that never reached Hop is stopped immediately.
+ */
+@Service
+public class StopEtlLaunchService implements StopEtlLaunchUseCase {
+
+<span class="fc" id="L23">    private static final Logger LOG = LoggerFactory.getLogger(StopEtlLaunchService.class);</span>
+
+    private final EtlLaunchPort launches;
+    private final HopExecutionPort hop;
+
+<span class="fc" id="L28">    public StopEtlLaunchService(EtlLaunchPort launches, HopExecutionPort hop) {</span>
+<span class="fc" id="L29">        this.launches = launches;</span>
+<span class="fc" id="L30">        this.hop = hop;</span>
+<span class="fc" id="L31">    }</span>
+
+    @Override
+    public EtlLaunch stop(UUID launchId, String actor) {
+<span class="fc" id="L35">        EtlLaunch current = launches.findById(launchId).orElseThrow(() -&gt; new EtlLaunchNotFoundException(launchId));</span>
+<span class="fc bfc" id="L36" title="All 2 branches covered.">        if (current.status().isTerminal()) {</span>
+<span class="fc" id="L37">            throw new EtlLaunchConflictException(&quot;El lanzamiento ya terminó (&quot; + current.status() + &quot;)&quot;);</span>
+        }
+
+<span class="fc" id="L40">        EtlLaunch requested = launches.requestStop(launchId, actor);</span>
+<span class="fc bfc" id="L41" title="All 2 branches covered.">        if (requested.hopExecutionId() == null) {</span>
+<span class="fc" id="L42">            return launches.transition(</span>
+                    launchId, EtlLaunchStatus.STOPPED, actor, null, &quot;Detenido antes de enviarse a Hop Server&quot;, null);
+        }
+
+        try {
+<span class="fc" id="L47">            hop.stop(requested.hopExecutionId());</span>
+<span class="nc" id="L48">        } catch (HopRequestRejectedException exception) {</span>
+            // Hop no longer knows the execution; the monitor resolves the final state.
+<span class="nc" id="L50">            LOG.info(&quot;Stop of launch {} not applied by Hop Server: {}&quot;, launchId, exception.getMessage());</span>
+<span class="fc" id="L51">        }</span>
+<span class="fc" id="L52">        return requested;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

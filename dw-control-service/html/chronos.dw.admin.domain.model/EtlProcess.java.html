@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EtlProcess.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.domain.model</a> &gt; <span class="el_source">EtlProcess.java</span></div><h1>EtlProcess.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.domain.model;
+
+import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** A row of etl_control.etl_process: a project workflow the Load Manager may launch. */
+public record EtlProcess(
+        String code,
+        String displayName,
+        String description,
+        String workflowFile,
+        Set&lt;String&gt; parameterNames,
+        String scheduleMode,
+        boolean enabled) {
+
+    public static final String VERTICAL_LOAD = &quot;VERTICAL_LOAD&quot;;
+    public static final String CATALOG_SYNC = &quot;CATALOG_SYNC&quot;;
+    public static final String PUBLISH_STAGED = &quot;PUBLISH_STAGED&quot;;
+
+<span class="fc" id="L21">    private static final Pattern WORKFLOW_FILE = Pattern.compile(&quot;^workflows/[a-z0-9_]+\\.hwf$&quot;);</span>
+
+<span class="fc" id="L23">    public EtlProcess {</span>
+<span class="fc" id="L24">        Objects.requireNonNull(code, &quot;code is required&quot;);</span>
+<span class="fc" id="L25">        Objects.requireNonNull(displayName, &quot;displayName is required&quot;);</span>
+<span class="pc bpc" id="L26" title="2 of 4 branches missed.">        if (workflowFile == null || !WORKFLOW_FILE.matcher(workflowFile).matches()) {</span>
+<span class="nc" id="L27">            throw new IllegalArgumentException(&quot;Invalid workflow file for process &quot; + code);</span>
+        }
+<span class="pc bpc" id="L29" title="1 of 2 branches missed.">        parameterNames = parameterNames == null ? Set.of() : Set.copyOf(parameterNames);</span>
+<span class="fc" id="L30">    }</span>
+
+    public boolean schedulable() {
+<span class="fc bfc" id="L33" title="All 2 branches covered.">        return scheduleMode != null;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

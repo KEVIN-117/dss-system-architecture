@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EtlLogExcerpts.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.application.service</a> &gt; <span class="el_source">EtlLogExcerpts.java</span></div><h1>EtlLogExcerpts.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.application.service;
+
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * Sanitizes Hop logs before they are stored with a launch or shown in the portal: strips control characters, masks
+ * credentials and keeps only the tail.
+ */
+public final class EtlLogExcerpts {
+
+    static final int MAX_SUMMARY_LENGTH = 2000;
+
+<span class="fc" id="L14">    private static final Pattern CONTROL = Pattern.compile(&quot;[\\p{Cntrl}&amp;&amp;[^\\n\\t]]&quot;);</span>
+<span class="fc" id="L15">    private static final Pattern SECRET_ASSIGNMENT = Pattern.compile(</span>
+            &quot;(?i)\\b(password|passwd|pwd|secret|token|api[_-]?key)(\\s*[=:]\\s*)(\&quot;[^\&quot;]*\&quot;|'[^']*'|\\S+)&quot;);
+<span class="fc" id="L17">    private static final Pattern URL_CREDENTIALS =</span>
+<span class="fc" id="L18">            Pattern.compile(&quot;(?i)(\\b[a-z][a-z0-9+.-]*://)[^/\\s:@]+:[^/\\s@]+@&quot;);</span>
+
+    private EtlLogExcerpts() {}
+
+    public static String sanitize(String log) {
+<span class="pc bpc" id="L23" title="1 of 4 branches missed.">        if (log == null || log.isEmpty()) {</span>
+<span class="fc" id="L24">            return &quot;&quot;;</span>
+        }
+<span class="fc" id="L26">        String normalized = log.replace(&quot;\r\n&quot;, &quot;\n&quot;).replace('\r', '\n');</span>
+<span class="fc" id="L27">        String withoutControl = CONTROL.matcher(normalized).replaceAll(&quot;&quot;);</span>
+<span class="fc" id="L28">        String withoutSecrets = SECRET_ASSIGNMENT.matcher(withoutControl).replaceAll(&quot;$1$2***&quot;);</span>
+<span class="fc" id="L29">        return URL_CREDENTIALS.matcher(withoutSecrets).replaceAll(&quot;$1***@&quot;);</span>
+    }
+
+    /** Sanitized tail of the log, cut at a line boundary, at most {@code maxChars} characters. */
+    public static String tail(String log, int maxChars) {
+<span class="fc" id="L34">        String sanitized = sanitize(log);</span>
+<span class="fc bfc" id="L35" title="All 2 branches covered.">        if (sanitized.length() &lt;= maxChars) {</span>
+<span class="fc bfc" id="L36" title="All 2 branches covered.">            return sanitized.isBlank() ? null : sanitized;</span>
+        }
+<span class="fc" id="L38">        String tail = sanitized.substring(sanitized.length() - maxChars);</span>
+<span class="fc" id="L39">        int firstLineBreak = tail.indexOf('\n');</span>
+<span class="pc bpc" id="L40" title="2 of 4 branches missed.">        return firstLineBreak &gt;= 0 &amp;&amp; firstLineBreak &lt; tail.length() - 1 ? tail.substring(firstLineBreak + 1) : tail;</span>
+    }
+
+    /** Last {@code ERROR} line of the log, sanitized, or {@code fallback} when there is none. */
+    public static String failureSummary(String errorDescription, String log, String fallback) {
+<span class="pc bpc" id="L45" title="1 of 4 branches missed.">        if (errorDescription != null &amp;&amp; !errorDescription.isBlank()) {</span>
+<span class="fc" id="L46">            return limit(sanitize(errorDescription).trim());</span>
+        }
+<span class="fc" id="L48">        List&lt;String&gt; errorLines = sanitize(log)</span>
+<span class="fc" id="L49">                .lines()</span>
+<span class="pc bpc" id="L50" title="1 of 4 branches missed.">                .filter(line -&gt; line.contains(&quot;ERROR&quot;) &amp;&amp; !line.strip().endsWith(&quot;ERROR:&quot;))</span>
+<span class="fc" id="L51">                .toList();</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">        if (errorLines.isEmpty()) {</span>
+<span class="fc" id="L53">            return fallback;</span>
+        }
+<span class="fc" id="L55">        return limit(summarizeErrorLine(errorLines.get(errorLines.size() - 1)));</span>
+    }
+
+    /** Hop lines look like {@code &lt;date&gt; - &lt;component&gt; - ERROR: &lt;message&gt;}; keeps {@code &lt;component&gt;: &lt;message&gt;}. */
+    private static String summarizeErrorLine(String line) {
+<span class="fc" id="L60">        int errorIndex = line.indexOf(&quot;ERROR&quot;);</span>
+<span class="fc" id="L61">        String message = line.substring(errorIndex + &quot;ERROR&quot;.length())</span>
+<span class="fc" id="L62">                .replaceFirst(&quot;^\\s*:?\\s*&quot;, &quot;&quot;)</span>
+<span class="fc" id="L63">                .trim();</span>
+<span class="fc" id="L64">        String prefix = line.substring(0, errorIndex).trim();</span>
+<span class="pc bpc" id="L65" title="1 of 2 branches missed.">        if (prefix.endsWith(&quot;-&quot;)) {</span>
+<span class="fc" id="L66">            prefix = prefix.substring(0, prefix.length() - 1).trim();</span>
+        }
+<span class="fc" id="L68">        int componentStart = prefix.lastIndexOf(&quot; - &quot;);</span>
+        String component =
+<span class="fc bfc" id="L70" title="All 2 branches covered.">                componentStart &gt;= 0 ? prefix.substring(componentStart + 3).trim() : &quot;&quot;;</span>
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">        if (message.isEmpty()) {</span>
+<span class="nc" id="L72">            return line.trim();</span>
+        }
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        return component.isEmpty() ? message : component + &quot;: &quot; + message;</span>
+    }
+
+    static String limit(String value) {
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        return value.length() &gt; MAX_SUMMARY_LENGTH ? value.substring(0, MAX_SUMMARY_LENGTH - 1) + &quot;…&quot; : value;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

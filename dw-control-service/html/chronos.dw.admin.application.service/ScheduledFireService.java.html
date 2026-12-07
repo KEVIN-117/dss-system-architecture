@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ScheduledFireService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.application.service</a> &gt; <span class="el_source">ScheduledFireService.java</span></div><h1>ScheduledFireService.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.application.service;
+
+import chronos.dw.admin.application.port.in.FireDueEtlSchedulesUseCase;
+import chronos.dw.admin.application.port.in.LaunchEtlProcessUseCase;
+import chronos.dw.admin.application.port.out.EtlLaunchPort;
+import chronos.dw.admin.application.port.out.EtlSchedulePort;
+import chronos.dw.admin.application.port.out.FindPendingClosurePort;
+import chronos.dw.admin.configuration.EtlProperties;
+import chronos.dw.admin.domain.exception.AcademicClosureNotFoundException;
+import chronos.dw.admin.domain.exception.EtlExecutionNotFoundException;
+import chronos.dw.admin.domain.exception.EtlLaunchConflictException;
+import chronos.dw.admin.domain.exception.EtlProcessNotFoundException;
+import chronos.dw.admin.domain.exception.EtlScheduleConflictException;
+import chronos.dw.admin.domain.exception.InvalidEtlLaunchRequestException;
+import chronos.dw.admin.domain.exception.InvalidEtlScheduleException;
+import chronos.dw.admin.domain.model.AcademicPeriodClosure;
+import chronos.dw.admin.domain.model.EtlLaunch;
+import chronos.dw.admin.domain.model.EtlSchedule;
+import chronos.dw.admin.domain.model.LaunchEtlCommand;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/**
+ * Fires due schedules. Every fire ends with exactly one launch, either a real one or a SKIPPED one with its reason,
+ * so each scheduled DW update keeps its date and result. Missed occurrences (service down) are not replayed: the
+ * next fire is computed from now.
+ */
+@Service
+public class ScheduledFireService implements FireDueEtlSchedulesUseCase {
+
+    static final int CLAIM_BATCH = 10;
+
+<span class="fc" id="L41">    private static final Logger LOG = LoggerFactory.getLogger(ScheduledFireService.class);</span>
+
+    private final EtlSchedulePort schedules;
+    private final EtlLaunchPort launches;
+    private final LaunchEtlProcessUseCase launcher;
+    private final FindPendingClosurePort pendingClosures;
+    private final OperatingWindowPolicy policy;
+    private final int leaseSeconds;
+    private final Clock clock;
+    private final Supplier&lt;UUID&gt; idGenerator;
+
+    @Autowired
+    public ScheduledFireService(
+            EtlSchedulePort schedules,
+            EtlLaunchPort launches,
+            LaunchEtlProcessUseCase launcher,
+            FindPendingClosurePort pendingClosures,
+            OperatingWindowPolicy policy,
+            EtlProperties properties,
+            Clock clock) {
+<span class="fc" id="L61">        this(schedules, launches, launcher, pendingClosures, policy, properties, clock, UUID::randomUUID);</span>
+<span class="fc" id="L62">    }</span>
+
+    ScheduledFireService(
+            EtlSchedulePort schedules,
+            EtlLaunchPort launches,
+            LaunchEtlProcessUseCase launcher,
+            FindPendingClosurePort pendingClosures,
+            OperatingWindowPolicy policy,
+            EtlProperties properties,
+            Clock clock,
+<span class="fc" id="L72">            Supplier&lt;UUID&gt; idGenerator) {</span>
+<span class="fc" id="L73">        this.schedules = schedules;</span>
+<span class="fc" id="L74">        this.launches = launches;</span>
+<span class="fc" id="L75">        this.launcher = launcher;</span>
+<span class="fc" id="L76">        this.pendingClosures = pendingClosures;</span>
+<span class="fc" id="L77">        this.policy = policy;</span>
+<span class="fc" id="L78">        this.leaseSeconds = properties.scheduler().leaseSeconds();</span>
+<span class="fc" id="L79">        this.clock = clock;</span>
+<span class="fc" id="L80">        this.idGenerator = idGenerator;</span>
+<span class="fc" id="L81">    }</span>
+
+    @Override
+    public int fireDueSchedules() {
+<span class="fc" id="L85">        List&lt;EtlSchedule&gt; claimed = schedules.claimDue(CLAIM_BATCH, leaseSeconds);</span>
+<span class="fc" id="L86">        int fired = 0;</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        for (EtlSchedule schedule : claimed) {</span>
+            try {
+<span class="fc" id="L89">                fire(schedule);</span>
+<span class="fc" id="L90">                fired++;</span>
+<span class="nc" id="L91">            } catch (EtlScheduleConflictException exception) {</span>
+<span class="nc" id="L92">                LOG.warn(&quot;Schedule {} fire was not completed: {}&quot;, schedule.id(), exception.getMessage());</span>
+<span class="nc" id="L93">            } catch (RuntimeException exception) {</span>
+                // The claim expires after the lease and another round retries the schedule.
+<span class="nc" id="L95">                LOG.error(&quot;Could not fire schedule {}&quot;, schedule.id(), exception);</span>
+<span class="pc" id="L96">            }</span>
+<span class="fc" id="L97">        }</span>
+<span class="fc" id="L98">        return fired;</span>
+    }
+
+    private void fire(EtlSchedule schedule) {
+<span class="fc" id="L102">        String actor = &quot;scheduler:&quot; + schedule.name();</span>
+<span class="fc" id="L103">        Instant now = clock.instant();</span>
+<span class="fc" id="L104">        EtlLaunch launch = run(schedule, actor, now);</span>
+<span class="pc bpc" id="L105" title="1 of 2 branches missed.">        Instant nextFireAt = schedule.enabled() ? nextFire(schedule, now) : null;</span>
+<span class="fc" id="L106">        schedules.completeFire(schedule.id(), schedule.claimToken(), launch.id(), nextFireAt, actor);</span>
+<span class="fc" id="L107">        LOG.info(&quot;Schedule {} fired: launch {} {} (next {})&quot;, schedule.id(), launch.id(), launch.status(), nextFireAt);</span>
+<span class="fc" id="L108">    }</span>
+
+    private EtlLaunch run(EtlSchedule schedule, String actor, Instant now) {
+<span class="fc bfc" id="L111" title="All 2 branches covered.">        if (policy.isWithin(now)) {</span>
+<span class="fc" id="L112">            return skip(</span>
+                    schedule,
+                    actor,
+<span class="fc" id="L115">                    &quot;El disparo cae dentro del horario operativo de la DSA (&quot; + policy.describe() + &quot;); no se ejecutó&quot;);</span>
+        }
+        try {
+<span class="pc bpc" id="L118" title="1 of 3 branches missed.">            return switch (schedule.mode()) {</span>
+                case EtlSchedule.MODE_AUTO_PENDING_CLOSURES -&gt; {
+<span class="fc" id="L120">                    Optional&lt;AcademicPeriodClosure&gt; closure = pendingClosures.findOldestClosedPendingProcessing();</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">                    if (closure.isEmpty()) {</span>
+<span class="fc" id="L122">                        yield skip(schedule, actor, &quot;No hay cierres académicos CERRADO pendientes de procesar&quot;);</span>
+                    }
+<span class="fc" id="L124">                    yield launcher.launch(</span>
+<span class="fc" id="L125">                            LaunchEtlCommand.closureLoad(closure.get().id(), actor)</span>
+<span class="fc" id="L126">                                    .scheduledBy(schedule.id()));</span>
+                }
+<span class="fc" id="L128">                case EtlSchedule.MODE_NO_PARAMETERS -&gt; launcher.launch(</span>
+<span class="fc" id="L129">                        new LaunchEtlCommand(schedule.processCode(), actor, null, null, null, null, null)</span>
+<span class="fc" id="L130">                                .scheduledBy(schedule.id()));</span>
+<span class="nc" id="L131">                default -&gt; skip(schedule, actor, &quot;Modo de programación no soportado: &quot; + schedule.mode());</span>
+            };
+<span class="fc" id="L133">        } catch (EtlLaunchConflictException exception) {</span>
+<span class="fc" id="L134">            return skip(schedule, actor, &quot;Ya hay una ejecución activa del proceso &quot; + schedule.processCode());</span>
+<span class="nc" id="L135">        } catch (InvalidEtlLaunchRequestException</span>
+                | EtlProcessNotFoundException
+                | AcademicClosureNotFoundException
+                | EtlExecutionNotFoundException exception) {
+<span class="nc" id="L139">            return skip(schedule, actor, EtlLogExcerpts.limit(exception.getMessage()));</span>
+        }
+    }
+
+    private EtlLaunch skip(EtlSchedule schedule, String actor, String reason) {
+<span class="fc" id="L144">        return launches.recordSkipped(idGenerator.get(), schedule.id(), actor, reason);</span>
+    }
+
+    private Instant nextFire(EtlSchedule schedule, Instant now) {
+        try {
+<span class="fc" id="L149">            return policy.nextFire(</span>
+<span class="fc" id="L150">                    policy.parseCron(schedule.cronExpression()), policy.parseZone(schedule.timezone()), now);</span>
+<span class="nc" id="L151">        } catch (InvalidEtlScheduleException exception) {</span>
+<span class="nc" id="L152">            LOG.error(&quot;Schedule {} has an invalid cron expression: {}&quot;, schedule.id(), exception.getMessage());</span>
+<span class="nc" id="L153">            return null;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

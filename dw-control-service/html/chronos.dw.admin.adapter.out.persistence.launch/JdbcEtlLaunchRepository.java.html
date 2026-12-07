@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JdbcEtlLaunchRepository.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.persistence.launch</a> &gt; <span class="el_source">JdbcEtlLaunchRepository.java</span></div><h1>JdbcEtlLaunchRepository.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.persistence.launch;
+
+import chronos.dw.admin.adapter.out.persistence.SqlOrderBy;
+import chronos.dw.admin.adapter.out.persistence.SqlPagination;
+import chronos.dw.admin.application.port.out.EtlLaunchPort;
+import chronos.dw.admin.application.port.out.QueryEtlLaunchesPort;
+import chronos.dw.admin.domain.exception.EtlLaunchConflictException;
+import chronos.dw.admin.domain.model.EtlLaunch;
+import chronos.dw.admin.domain.model.EtlLaunchSearchCriteria;
+import chronos.dw.admin.domain.model.EtlLaunchSortField;
+import chronos.dw.admin.domain.model.EtlLaunchStatus;
+import chronos.dw.admin.domain.model.EtlLaunchTrigger;
+import chronos.dw.admin.domain.model.SortOrder;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Adapter for etl_control.etl_launch. Reads with SELECT (dw_control_reader) and writes only through the audited
+ * functions of migration 0065 (dw_control_api). Records {@code etl.launch.total} and {@code etl.launch.duration} when
+ * a launch reaches a final status.
+ */
+@Repository
+public class JdbcEtlLaunchRepository implements EtlLaunchPort, QueryEtlLaunchesPort {
+
+    static final String COLUMNS =
+            &quot;&quot;&quot;
+            launch_id, process_code, trigger_kind, schedule_id, closure_id, run_id, parameters::text AS parameters,
+            status, hop_execution_id, requested_by, requested_at, submitted_at, started_at, finished_at,
+            stop_requested_by, stop_requested_at, result_summary, log_excerpt, row_version
+            &quot;&quot;&quot;;
+
+<span class="fc" id="L56">    private static final TypeReference&lt;Map&lt;String, String&gt;&gt; PARAMETERS_TYPE = new TypeReference&lt;&gt;() {};</span>
+
+    private final JdbcTemplate jdbcTemplate;
+    private final JsonMapper jsonMapper;
+<span class="fc" id="L60">    private final RowMapper&lt;EtlLaunch&gt; rowMapper = this::map;</span>
+    private final MeterRegistry meterRegistry;
+
+    @Autowired
+<span class="fc" id="L64">    public JdbcEtlLaunchRepository(JdbcTemplate jdbcTemplate, JsonMapper jsonMapper, MeterRegistry meterRegistry) {</span>
+<span class="fc" id="L65">        this.jdbcTemplate = jdbcTemplate;</span>
+<span class="fc" id="L66">        this.jsonMapper = jsonMapper;</span>
+<span class="fc" id="L67">        this.meterRegistry = meterRegistry;</span>
+<span class="fc" id="L68">    }</span>
+
+    /** Without a meter registry (tests, tools). */
+    public JdbcEtlLaunchRepository(JdbcTemplate jdbcTemplate, JsonMapper jsonMapper) {
+<span class="nc" id="L72">        this(jdbcTemplate, jsonMapper, new SimpleMeterRegistry());</span>
+<span class="nc" id="L73">    }</span>
+
+    @Override
+    public EtlLaunch request(
+            UUID launchId,
+            String processCode,
+            String requestedBy,
+            Map&lt;String, String&gt; parameters,
+            Long closureId,
+            UUID runId,
+            Long scheduleId) {
+<span class="nc bnc" id="L84" title="All 2 branches missed.">        String parametersJson = jsonMapper.writeValueAsString(parameters == null ? Map.of() : parameters);</span>
+<span class="nc" id="L85">        return single(() -&gt; jdbcTemplate.query(</span>
+                &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.request_etl_launch(&quot;
+                        + &quot;?::uuid, ?::varchar, ?::varchar, ?::jsonb, ?::bigint, ?::uuid, ?::bigint)&quot;,
+                rowMapper,
+                launchId,
+                processCode,
+                requestedBy,
+                parametersJson,
+                closureId,
+                runId,
+                scheduleId));
+    }
+
+    @Override
+    public EtlLaunch transition(
+            UUID launchId,
+            EtlLaunchStatus target,
+            String actor,
+            UUID hopExecutionId,
+            String resultSummary,
+            String logExcerpt) {
+<span class="nc" id="L106">        EtlLaunch updated = single(() -&gt; jdbcTemplate.query(</span>
+                &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.transition_etl_launch(&quot;
+                        + &quot;?::uuid, ?::varchar, ?::varchar, ?::uuid, ?::text, ?::text)&quot;,
+                rowMapper,
+                launchId,
+<span class="nc" id="L111">                target.name(),</span>
+                actor,
+                hopExecutionId,
+                resultSummary,
+                logExcerpt));
+<span class="nc bnc" id="L116" title="All 2 branches missed.">        if (updated.status().isTerminal()) {</span>
+<span class="nc" id="L117">            recordFinished(updated);</span>
+        }
+<span class="nc" id="L119">        return updated;</span>
+    }
+
+    @Override
+    public EtlLaunch requestStop(UUID launchId, String actor) {
+<span class="nc" id="L124">        return single(() -&gt; jdbcTemplate.query(</span>
+                &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.request_etl_launch_stop(?::uuid, ?::varchar)&quot;,
+                rowMapper,
+                launchId,
+                actor));
+    }
+
+    @Override
+    public EtlLaunch recordSkipped(UUID launchId, long scheduleId, String actor, String reason) {
+<span class="nc" id="L133">        EtlLaunch skipped = single(() -&gt; jdbcTemplate.query(</span>
+                &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.record_skipped_etl_launch(&quot;
+                        + &quot;?::uuid, ?::bigint, ?::varchar, ?::text)&quot;,
+                rowMapper,
+                launchId,
+<span class="nc" id="L138">                scheduleId,</span>
+                actor,
+                reason));
+<span class="nc" id="L141">        recordFinished(skipped);</span>
+<span class="nc" id="L142">        return skipped;</span>
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page&lt;EtlLaunch&gt; find(EtlLaunchSearchCriteria criteria, Pageable pageable) {
+<span class="fc" id="L148">        List&lt;Object&gt; parameters = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L149">        String where = whereClause(criteria, parameters);</span>
+<span class="pc" id="L150">        return SqlPagination.page(</span>
+                jdbcTemplate,
+                &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.etl_launch&quot; + where,
+<span class="fc" id="L153">                orderBy(criteria.sort()),</span>
+                parameters,
+                rowMapper,
+                &quot;SELECT count(*) FROM etl_control.etl_launch&quot; + where,
+                pageable);
+    }
+
+    /** WHERE of the history (list and count share it); values are only ever bound as parameters. */
+    static String whereClause(EtlLaunchSearchCriteria criteria, List&lt;Object&gt; parameters) {
+<span class="fc" id="L162">        StringBuilder where = new StringBuilder(&quot; WHERE TRUE&quot;);</span>
+<span class="fc bfc" id="L163" title="All 2 branches covered.">        if (criteria.processCode() != null) {</span>
+<span class="fc" id="L164">            where.append(&quot; AND process_code = ?&quot;);</span>
+<span class="fc" id="L165">            parameters.add(criteria.processCode());</span>
+        }
+<span class="fc bfc" id="L167" title="All 2 branches covered.">        if (criteria.status() != null) {</span>
+<span class="fc" id="L168">            where.append(&quot; AND status = ?&quot;);</span>
+<span class="fc" id="L169">            parameters.add(criteria.status().name());</span>
+        }
+<span class="pc bpc" id="L171" title="1 of 2 branches missed.">        if (criteria.trigger() != null) {</span>
+<span class="nc" id="L172">            where.append(&quot; AND trigger_kind = ?&quot;);</span>
+<span class="nc" id="L173">            parameters.add(criteria.trigger().name());</span>
+        }
+<span class="pc bpc" id="L175" title="1 of 2 branches missed.">        if (criteria.scheduleId() != null) {</span>
+<span class="nc" id="L176">            where.append(&quot; AND schedule_id = ?&quot;);</span>
+<span class="nc" id="L177">            parameters.add(criteria.scheduleId());</span>
+        }
+<span class="fc bfc" id="L179" title="All 2 branches covered.">        if (criteria.requestedFrom() != null) {</span>
+<span class="fc" id="L180">            where.append(&quot; AND requested_at &gt;= ?&quot;);</span>
+<span class="fc" id="L181">            parameters.add(Timestamp.from(criteria.requestedFrom()));</span>
+        }
+<span class="fc bfc" id="L183" title="All 2 branches covered.">        if (criteria.requestedTo() != null) {</span>
+<span class="fc" id="L184">            where.append(&quot; AND requested_at &lt; ?&quot;);</span>
+<span class="fc" id="L185">            parameters.add(Timestamp.from(criteria.requestedTo()));</span>
+        }
+<span class="fc" id="L187">        return where.toString();</span>
+    }
+
+    private static final String DEFAULT_ORDER = &quot;requested_at DESC, launch_id DESC&quot;;
+<span class="fc" id="L191">    private static final Set&lt;String&gt; NULLABLE_ORDER_COLUMNS = Set.of(&quot;started_at&quot;, &quot;finished_at&quot;);</span>
+
+    /**
+     * ORDER BY of the history, assembled only from the allowlist. Default (no sort): newest request first. Nullable
+     * timestamps sort NULLS LAST in both directions; {@code launch_id} is always the final tie-breaker. Only for the
+     * public history: the worker queue ({@link #findActive}) keeps its own fixed claim order.
+     */
+    static String orderBy(List&lt;SortOrder&lt;EtlLaunchSortField&gt;&gt; sort) {
+<span class="fc" id="L199">        return SqlOrderBy.build(</span>
+                sort,
+<span class="fc" id="L201">                field -&gt; List.of(</span>
+<span class="fc bfc" id="L202" title="All 6 branches covered.">                        switch (field) {</span>
+<span class="fc" id="L203">                            case REQUESTED_AT -&gt; &quot;requested_at&quot;;</span>
+<span class="fc" id="L204">                            case STARTED_AT -&gt; &quot;started_at&quot;;</span>
+<span class="fc" id="L205">                            case FINISHED_AT -&gt; &quot;finished_at&quot;;</span>
+<span class="fc" id="L206">                            case STATUS -&gt; &quot;status&quot;;</span>
+<span class="fc" id="L207">                            case PROCESS_CODE -&gt; &quot;process_code&quot;;</span>
+<span class="fc" id="L208">                            case TRIGGER -&gt; &quot;trigger_kind&quot;;</span>
+                        }),
+                NULLABLE_ORDER_COLUMNS,
+                DEFAULT_ORDER,
+                &quot;launch_id&quot;);
+    }
+
+    private void recordFinished(EtlLaunch launch) {
+<span class="nc" id="L216">        meterRegistry</span>
+<span class="nc" id="L217">                .counter(</span>
+                        &quot;etl.launch.total&quot;,
+                        &quot;process&quot;,
+<span class="nc" id="L220">                        launch.processCode(),</span>
+                        &quot;trigger&quot;,
+<span class="nc" id="L222">                        launch.trigger().name(),</span>
+                        &quot;result&quot;,
+<span class="nc" id="L224">                        launch.status().name())</span>
+<span class="nc" id="L225">                .increment();</span>
+<span class="nc bnc" id="L226" title="All 4 branches missed.">        if (launch.finishedAt() != null &amp;&amp; launch.status() != EtlLaunchStatus.SKIPPED) {</span>
+<span class="nc" id="L227">            Timer.builder(&quot;etl.launch.duration&quot;)</span>
+<span class="nc" id="L228">                    .description(&quot;Time from request to final status of a Load Manager launch&quot;)</span>
+<span class="nc" id="L229">                    .tags(</span>
+                            &quot;process&quot;,
+<span class="nc" id="L231">                            launch.processCode(),</span>
+                            &quot;result&quot;,
+<span class="nc" id="L233">                            launch.status().name())</span>
+<span class="nc" id="L234">                    .register(meterRegistry)</span>
+<span class="nc" id="L235">                    .record(Duration.between(launch.requestedAt(), launch.finishedAt()));</span>
+        }
+<span class="nc" id="L237">    }</span>
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional&lt;EtlLaunch&gt; findById(UUID launchId) {
+<span class="pc" id="L242">        return jdbcTemplate</span>
+<span class="nc" id="L243">                .query(&quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.etl_launch WHERE launch_id = ?&quot;, rowMapper, launchId)</span>
+<span class="nc" id="L244">                .stream()</span>
+<span class="nc" id="L245">                .findFirst();</span>
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List&lt;EtlLaunch&gt; findActive(int limit) {
+<span class="pc" id="L251">        return jdbcTemplate.query(</span>
+                &quot;SELECT &quot; + COLUMNS + &quot; FROM etl_control.etl_launch&quot;
+                        + &quot; WHERE status IN ('QUEUED', 'SUBMITTED', 'RUNNING')&quot;
+                        + &quot; ORDER BY requested_at, launch_id LIMIT ?&quot;,
+                rowMapper,
+<span class="fc" id="L256">                limit);</span>
+    }
+
+    private static EtlLaunch single(Supplier&lt;List&lt;EtlLaunch&gt;&gt; command) {
+        try {
+<span class="nc" id="L261">            return command.get().stream()</span>
+<span class="nc" id="L262">                    .findFirst()</span>
+<span class="nc" id="L263">                    .orElseThrow(() -&gt; new IllegalStateException(&quot;Load Manager command returned no record&quot;));</span>
+<span class="nc" id="L264">        } catch (DataAccessException exception) {</span>
+<span class="nc" id="L265">            String sqlState = SqlStates.of(exception);</span>
+<span class="nc bnc" id="L266" title="All 4 branches missed.">            if (&quot;23505&quot;.equals(sqlState) || &quot;23514&quot;.equals(sqlState)) {</span>
+<span class="nc" id="L267">                throw new EtlLaunchConflictException(SqlStates.message(exception), exception);</span>
+            }
+<span class="nc" id="L269">            throw exception;</span>
+        }
+    }
+
+    private EtlLaunch map(ResultSet resultSet, int rowNumber) throws SQLException {
+<span class="nc" id="L274">        return new EtlLaunch(</span>
+<span class="nc" id="L275">                resultSet.getObject(&quot;launch_id&quot;, UUID.class),</span>
+<span class="nc" id="L276">                resultSet.getString(&quot;process_code&quot;),</span>
+<span class="nc" id="L277">                EtlLaunchTrigger.valueOf(resultSet.getString(&quot;trigger_kind&quot;)),</span>
+<span class="nc" id="L278">                nullableLong(resultSet, &quot;schedule_id&quot;),</span>
+<span class="nc" id="L279">                nullableLong(resultSet, &quot;closure_id&quot;),</span>
+<span class="nc" id="L280">                resultSet.getObject(&quot;run_id&quot;, UUID.class),</span>
+<span class="nc" id="L281">                parameters(resultSet.getString(&quot;parameters&quot;)),</span>
+<span class="nc" id="L282">                EtlLaunchStatus.valueOf(resultSet.getString(&quot;status&quot;)),</span>
+<span class="nc" id="L283">                resultSet.getObject(&quot;hop_execution_id&quot;, UUID.class),</span>
+<span class="nc" id="L284">                resultSet.getString(&quot;requested_by&quot;),</span>
+<span class="nc" id="L285">                instant(resultSet, &quot;requested_at&quot;),</span>
+<span class="nc" id="L286">                instant(resultSet, &quot;submitted_at&quot;),</span>
+<span class="nc" id="L287">                instant(resultSet, &quot;started_at&quot;),</span>
+<span class="nc" id="L288">                instant(resultSet, &quot;finished_at&quot;),</span>
+<span class="nc" id="L289">                resultSet.getString(&quot;stop_requested_by&quot;),</span>
+<span class="nc" id="L290">                instant(resultSet, &quot;stop_requested_at&quot;),</span>
+<span class="nc" id="L291">                resultSet.getString(&quot;result_summary&quot;),</span>
+<span class="nc" id="L292">                resultSet.getString(&quot;log_excerpt&quot;),</span>
+<span class="nc" id="L293">                resultSet.getInt(&quot;row_version&quot;));</span>
+    }
+
+    private Map&lt;String, String&gt; parameters(String json) {
+<span class="nc bnc" id="L297" title="All 4 branches missed.">        if (json == null || json.isBlank()) {</span>
+<span class="nc" id="L298">            return Map.of();</span>
+        }
+<span class="nc" id="L300">        return new TreeMap&lt;&gt;(jsonMapper.readValue(json, PARAMETERS_TYPE));</span>
+    }
+
+    private static Long nullableLong(ResultSet resultSet, String column) throws SQLException {
+<span class="nc" id="L304">        long value = resultSet.getLong(column);</span>
+<span class="nc bnc" id="L305" title="All 2 branches missed.">        return resultSet.wasNull() ? null : value;</span>
+    }
+
+    private static Instant instant(ResultSet resultSet, String column) throws SQLException {
+<span class="nc" id="L309">        Timestamp timestamp = resultSet.getTimestamp(column);</span>
+<span class="nc bnc" id="L310" title="All 2 branches missed.">        return timestamp == null ? null : timestamp.toInstant();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

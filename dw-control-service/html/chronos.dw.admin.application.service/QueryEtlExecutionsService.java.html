@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>QueryEtlExecutionsService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.application.service</a> &gt; <span class="el_source">QueryEtlExecutionsService.java</span></div><h1>QueryEtlExecutionsService.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.application.service;
+
+import chronos.dw.admin.application.port.in.GetEtlExecutionUseCase;
+import chronos.dw.admin.application.port.in.ListEtlExecutionsUseCase;
+import chronos.dw.admin.application.port.out.QueryEtlExecutionsPort;
+import chronos.dw.admin.domain.exception.EtlExecutionNotFoundException;
+import chronos.dw.admin.domain.model.EtlExecutionDetail;
+import chronos.dw.admin.domain.model.EtlExecutionError;
+import chronos.dw.admin.domain.model.EtlExecutionMetric;
+import chronos.dw.admin.domain.model.EtlExecutionSearchCriteria;
+import chronos.dw.admin.domain.model.EtlExecutionStep;
+import chronos.dw.admin.domain.model.EtlExecutionSummary;
+import chronos.dw.admin.domain.model.SanitizedEtlExecutionError;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class QueryEtlExecutionsService implements ListEtlExecutionsUseCase, GetEtlExecutionUseCase {
+
+<span class="fc" id="L25">    private static final Pattern SAFE_IDENTIFIER = Pattern.compile(&quot;[A-Za-z][A-Za-z0-9_.-]{0,99}&quot;);</span>
+<span class="fc" id="L26">    private static final Pattern SAFE_ERROR_CODE = Pattern.compile(&quot;[A-Z][A-Z0-9_.-]{0,99}&quot;);</span>
+
+    private final QueryEtlExecutionsPort queryExecutions;
+
+<span class="fc" id="L30">    public QueryEtlExecutionsService(QueryEtlExecutionsPort queryExecutions) {</span>
+<span class="fc" id="L31">        this.queryExecutions = queryExecutions;</span>
+<span class="fc" id="L32">    }</span>
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page&lt;EtlExecutionSummary&gt; list(EtlExecutionSearchCriteria criteria, Pageable pageable) {
+<span class="fc" id="L37">        return queryExecutions.find(criteria, pageable);</span>
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public EtlExecutionDetail get(UUID runId) {
+<span class="fc" id="L43">        EtlExecutionSummary execution =</span>
+<span class="pc" id="L44">                queryExecutions.findSummary(runId).orElseThrow(() -&gt; new EtlExecutionNotFoundException(runId));</span>
+
+<span class="fc" id="L46">        List&lt;EtlExecutionStep&gt; steps = queryExecutions.findSteps(runId).stream()</span>
+<span class="fc" id="L47">                .map(QueryEtlExecutionsService::sanitizeStep)</span>
+<span class="fc" id="L48">                .toList();</span>
+<span class="fc" id="L49">        List&lt;EtlExecutionMetric&gt; metrics = queryExecutions.findMetrics(runId).stream()</span>
+<span class="fc" id="L50">                .map(QueryEtlExecutionsService::sanitizeMetric)</span>
+<span class="fc" id="L51">                .toList();</span>
+<span class="fc" id="L52">        List&lt;SanitizedEtlExecutionError&gt; errors = queryExecutions.findSanitizedErrorMetadata(runId).stream()</span>
+<span class="fc" id="L53">                .map(QueryEtlExecutionsService::sanitizeError)</span>
+<span class="fc" id="L54">                .toList();</span>
+
+<span class="fc" id="L56">        return new EtlExecutionDetail(execution, steps, metrics, errors);</span>
+    }
+
+    private static EtlExecutionStep sanitizeStep(EtlExecutionStep step) {
+<span class="nc" id="L60">        return new EtlExecutionStep(</span>
+<span class="nc" id="L61">                safeIdentifier(step.stepCode(), &quot;STEP&quot;),</span>
+<span class="nc" id="L62">                step.phase(),</span>
+<span class="nc" id="L63">                step.status(),</span>
+<span class="nc" id="L64">                step.stepOrder(),</span>
+<span class="nc" id="L65">                step.startedAt(),</span>
+<span class="nc" id="L66">                step.endedAt());</span>
+    }
+
+    private static EtlExecutionMetric sanitizeMetric(EtlExecutionMetric metric) {
+<span class="fc" id="L70">        return new EtlExecutionMetric(</span>
+<span class="fc" id="L71">                safeIdentifier(metric.name(), &quot;ETL_METRIC&quot;),</span>
+<span class="fc" id="L72">                metric.value(),</span>
+<span class="fc" id="L73">                safeIdentifier(metric.unit(), &quot;UNIDAD&quot;),</span>
+<span class="fc" id="L74">                metric.measuredAt(),</span>
+<span class="fc" id="L75">                optionalIdentifier(metric.source()),</span>
+<span class="fc" id="L76">                optionalIdentifier(metric.stepCode()));</span>
+    }
+
+    private static SanitizedEtlExecutionError sanitizeError(EtlExecutionError error) {
+        String safeCode =
+<span class="nc bnc" id="L81" title="All 4 branches missed.">                error.code() != null &amp;&amp; SAFE_ERROR_CODE.matcher(error.code()).matches() ? error.code() : &quot;ETL_ERROR&quot;;</span>
+<span class="nc bnc" id="L82" title="All 2 branches missed.">        String safeStepCode = error.stepCode() == null ? null : safeIdentifier(error.stepCode(), &quot;STEP&quot;);</span>
+<span class="nc" id="L83">        return new SanitizedEtlExecutionError(</span>
+<span class="nc" id="L84">                error.severity(), safeCode, safeMessage(error.severity()), safeStepCode, error.occurredAt());</span>
+    }
+
+    /** Devuelve el identificador si es seguro; si falta o no lo es, lo omite en lugar de inventarlo. */
+    private static String optionalIdentifier(String value) {
+<span class="fc bfc" id="L89" title="All 4 branches covered.">        return value != null &amp;&amp; SAFE_IDENTIFIER.matcher(value).matches() ? value : null;</span>
+    }
+
+    private static String safeIdentifier(String value, String fallback) {
+<span class="pc bpc" id="L93" title="2 of 4 branches missed.">        return value != null &amp;&amp; SAFE_IDENTIFIER.matcher(value).matches() ? value : fallback;</span>
+    }
+
+    private static String safeMessage(String severity) {
+<span class="nc bnc" id="L97" title="All 3 branches missed.">        return switch (severity) {</span>
+<span class="nc" id="L98">            case &quot;INFO&quot; -&gt; &quot;La ejecución registró un evento informativo.&quot;;</span>
+<span class="nc" id="L99">            case &quot;WARN&quot; -&gt; &quot;La ejecución registró una advertencia. Revisa los registros técnicos.&quot;;</span>
+<span class="nc" id="L100">            default -&gt; &quot;La ejecución encontró un error. Revisa los registros técnicos con el equipo de operación.&quot;;</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

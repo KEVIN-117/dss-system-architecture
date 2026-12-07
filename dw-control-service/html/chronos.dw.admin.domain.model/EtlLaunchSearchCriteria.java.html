@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EtlLaunchSearchCriteria.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.domain.model</a> &gt; <span class="el_source">EtlLaunchSearchCriteria.java</span></div><h1>EtlLaunchSearchCriteria.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.domain.model;
+
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * Optional filters of the launch history; {@code null} means &quot;any&quot;. An empty {@code sort} keeps the default order
+ * (newest request first). {@code requestedFrom} is inclusive and {@code requestedTo} exclusive, both over the request
+ * instant.
+ */
+public record EtlLaunchSearchCriteria(
+        String processCode,
+        EtlLaunchStatus status,
+        EtlLaunchTrigger trigger,
+        Long scheduleId,
+        Instant requestedFrom,
+        Instant requestedTo,
+        List&lt;SortOrder&lt;EtlLaunchSortField&gt;&gt; sort) {
+
+<span class="fc" id="L20">    public EtlLaunchSearchCriteria {</span>
+<span class="fc bfc" id="L21" title="All 2 branches covered.">        sort = sort == null ? List.of() : List.copyOf(sort);</span>
+<span class="fc" id="L22">    }</span>
+
+    public EtlLaunchSearchCriteria(
+            String processCode, EtlLaunchStatus status, EtlLaunchTrigger trigger, Long scheduleId) {
+<span class="fc" id="L26">        this(processCode, status, trigger, scheduleId, null, null, List.of());</span>
+<span class="fc" id="L27">    }</span>
+
+    public EtlLaunchSearchCriteria(
+            String processCode,
+            EtlLaunchStatus status,
+            EtlLaunchTrigger trigger,
+            Long scheduleId,
+            List&lt;SortOrder&lt;EtlLaunchSortField&gt;&gt; sort) {
+<span class="nc" id="L35">        this(processCode, status, trigger, scheduleId, null, null, sort);</span>
+<span class="nc" id="L36">    }</span>
+
+    public static EtlLaunchSearchCriteria none() {
+<span class="fc" id="L39">        return new EtlLaunchSearchCriteria(null, null, null, null);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

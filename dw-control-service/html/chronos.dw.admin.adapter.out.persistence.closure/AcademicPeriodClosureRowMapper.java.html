@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AcademicPeriodClosureRowMapper.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.persistence.closure</a> &gt; <span class="el_source">AcademicPeriodClosureRowMapper.java</span></div><h1>AcademicPeriodClosureRowMapper.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.persistence.closure;
+
+import chronos.dw.admin.domain.model.AcademicPeriodClosure;
+import chronos.dw.admin.domain.model.ClosureStatus;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.UUID;
+import org.springframework.jdbc.core.RowMapper;
+
+/** Maps the existing DW control schema row into the domain model. */
+<span class="fc" id="L12">public class AcademicPeriodClosureRowMapper implements RowMapper&lt;AcademicPeriodClosure&gt; {</span>
+
+    @Override
+    public AcademicPeriodClosure mapRow(ResultSet resultSet, int rowNumber) throws SQLException {
+<span class="nc" id="L16">        return new AcademicPeriodClosure(</span>
+<span class="nc" id="L17">                resultSet.getLong(&quot;closure_id&quot;),</span>
+<span class="nc" id="L18">                resultSet.getInt(&quot;gestion&quot;),</span>
+<span class="nc" id="L19">                resultSet.getInt(&quot;periodo&quot;),</span>
+<span class="nc" id="L20">                ClosureStatus.valueOf(resultSet.getString(&quot;status&quot;)),</span>
+<span class="nc" id="L21">                instant(resultSet, &quot;effective_at&quot;),</span>
+<span class="nc" id="L22">                resultSet.getString(&quot;authorized_by_subject&quot;),</span>
+<span class="nc" id="L23">                resultSet.getString(&quot;created_by_subject&quot;),</span>
+<span class="nc" id="L24">                resultSet.getString(&quot;closure_reason&quot;),</span>
+<span class="nc" id="L25">                resultSet.getInt(&quot;version&quot;),</span>
+<span class="nc" id="L26">                uuid(resultSet.getObject(&quot;processed_run_id&quot;)),</span>
+<span class="nc" id="L27">                instant(resultSet, &quot;processed_at&quot;),</span>
+<span class="nc" id="L28">                instant(resultSet, &quot;created_at&quot;),</span>
+<span class="nc" id="L29">                instant(resultSet, &quot;updated_at&quot;));</span>
+    }
+
+    private static java.time.Instant instant(ResultSet resultSet, String column) throws SQLException {
+<span class="nc" id="L33">        Timestamp value = resultSet.getTimestamp(column);</span>
+<span class="nc bnc" id="L34" title="All 2 branches missed.">        return value == null ? null : value.toInstant();</span>
+    }
+
+    private static UUID uuid(Object value) {
+<span class="nc bnc" id="L38" title="All 4 branches missed.">        if (value == null || value instanceof UUID) {</span>
+<span class="nc" id="L39">            return (UUID) value;</span>
+        }
+<span class="nc" id="L41">        return UUID.fromString(value.toString());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

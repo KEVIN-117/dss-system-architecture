@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ManageAcademicClosuresService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.application.service</a> &gt; <span class="el_source">ManageAcademicClosuresService.java</span></div><h1>ManageAcademicClosuresService.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.application.service;
+
+import chronos.dw.admin.application.port.in.CloseAcademicPeriodUseCase;
+import chronos.dw.admin.application.port.in.CreateAcademicClosureUseCase;
+import chronos.dw.admin.application.port.in.ReopenAcademicPeriodUseCase;
+import chronos.dw.admin.application.port.in.ValidateClosureTransitionUseCase;
+import chronos.dw.admin.application.port.out.ManageAcademicClosuresPort;
+import chronos.dw.admin.application.port.out.QueryAcademicClosurePort;
+import chronos.dw.admin.domain.exception.AcademicClosureNotFoundException;
+import chronos.dw.admin.domain.model.AcademicPeriodClosure;
+import chronos.dw.admin.domain.model.ClosureStatus;
+import java.time.Instant;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class ManageAcademicClosuresService
+        implements CreateAcademicClosureUseCase, CloseAcademicPeriodUseCase, ReopenAcademicPeriodUseCase {
+
+    private final ManageAcademicClosuresPort manageClosures;
+    private final QueryAcademicClosurePort queryClosures;
+    private final ValidateClosureTransitionUseCase transitionPolicy;
+
+    public ManageAcademicClosuresService(
+            ManageAcademicClosuresPort manageClosures,
+            QueryAcademicClosurePort queryClosures,
+<span class="fc" id="L27">            ValidateClosureTransitionUseCase transitionPolicy) {</span>
+<span class="fc" id="L28">        this.manageClosures = manageClosures;</span>
+<span class="fc" id="L29">        this.queryClosures = queryClosures;</span>
+<span class="fc" id="L30">        this.transitionPolicy = transitionPolicy;</span>
+<span class="fc" id="L31">    }</span>
+
+    @Override
+    @Transactional
+    public AcademicPeriodClosure create(int gestion, int periodo, String actorSubject, String reason) {
+<span class="nc" id="L36">        return manageClosures.create(gestion, periodo, actorSubject, reason);</span>
+    }
+
+    @Override
+    @Transactional
+    public AcademicPeriodClosure close(long closureId, Instant effectiveAt, String actorSubject, String reason) {
+<span class="nc" id="L42">        AcademicPeriodClosure current = getCurrent(closureId);</span>
+<span class="nc" id="L43">        transitionPolicy.validate(current.status(), ClosureStatus.CERRADO);</span>
+<span class="nc" id="L44">        return manageClosures.transition(closureId, ClosureStatus.CERRADO, actorSubject, reason, effectiveAt);</span>
+    }
+
+    @Override
+    @Transactional
+    public AcademicPeriodClosure reopen(long closureId, String actorSubject, String reason) {
+<span class="nc" id="L50">        AcademicPeriodClosure current = getCurrent(closureId);</span>
+<span class="nc" id="L51">        transitionPolicy.validate(current.status(), ClosureStatus.REABIERTO);</span>
+<span class="nc" id="L52">        return manageClosures.transition(closureId, ClosureStatus.REABIERTO, actorSubject, reason, null);</span>
+    }
+
+    private AcademicPeriodClosure getCurrent(long closureId) {
+<span class="nc" id="L56">        return queryClosures.findById(closureId).orElseThrow(() -&gt; new AcademicClosureNotFoundException(closureId));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

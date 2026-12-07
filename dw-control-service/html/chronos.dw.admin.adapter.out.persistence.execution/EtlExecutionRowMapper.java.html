@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EtlExecutionRowMapper.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.persistence.execution</a> &gt; <span class="el_source">EtlExecutionRowMapper.java</span></div><h1>EtlExecutionRowMapper.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.persistence.execution;
+
+import chronos.dw.admin.domain.model.EtlExecutionKind;
+import chronos.dw.admin.domain.model.EtlExecutionStatus;
+import chronos.dw.admin.domain.model.EtlExecutionSummary;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.UUID;
+import org.springframework.jdbc.core.RowMapper;
+
+<span class="fc" id="L12">public class EtlExecutionRowMapper implements RowMapper&lt;EtlExecutionSummary&gt; {</span>
+
+    @Override
+    public EtlExecutionSummary mapRow(ResultSet resultSet, int rowNumber) throws SQLException {
+<span class="nc" id="L16">        return new EtlExecutionSummary(</span>
+<span class="nc" id="L17">                uuid(resultSet.getObject(&quot;run_id&quot;)),</span>
+<span class="nc" id="L18">                EtlExecutionKind.valueOf(resultSet.getString(&quot;execution_kind&quot;)),</span>
+<span class="nc" id="L19">                EtlExecutionStatus.valueOf(resultSet.getString(&quot;status&quot;)),</span>
+<span class="nc" id="L20">                nullableLong(resultSet, &quot;closure_id&quot;),</span>
+<span class="nc" id="L21">                nullableInteger(resultSet, &quot;requested_gestion&quot;),</span>
+<span class="nc" id="L22">                nullableInteger(resultSet, &quot;requested_periodo&quot;),</span>
+<span class="nc" id="L23">                resultSet.getString(&quot;requested_by&quot;),</span>
+<span class="nc" id="L24">                instant(resultSet, &quot;requested_at&quot;),</span>
+<span class="nc" id="L25">                instant(resultSet, &quot;started_at&quot;),</span>
+<span class="nc" id="L26">                instant(resultSet, &quot;ended_at&quot;));</span>
+    }
+
+    private static UUID uuid(Object value) {
+<span class="nc bnc" id="L30" title="All 4 branches missed.">        if (value == null || value instanceof UUID) {</span>
+<span class="nc" id="L31">            return (UUID) value;</span>
+        }
+<span class="nc" id="L33">        return UUID.fromString(value.toString());</span>
+    }
+
+    private static Long nullableLong(ResultSet resultSet, String column) throws SQLException {
+<span class="nc" id="L37">        long value = resultSet.getLong(column);</span>
+<span class="nc bnc" id="L38" title="All 2 branches missed.">        return resultSet.wasNull() ? null : value;</span>
+    }
+
+    private static Integer nullableInteger(ResultSet resultSet, String column) throws SQLException {
+<span class="nc" id="L42">        int value = resultSet.getInt(column);</span>
+<span class="nc bnc" id="L43" title="All 2 branches missed.">        return resultSet.wasNull() ? null : value;</span>
+    }
+
+    private static java.time.Instant instant(ResultSet resultSet, String column) throws SQLException {
+<span class="nc" id="L47">        Timestamp value = resultSet.getTimestamp(column);</span>
+<span class="nc bnc" id="L48" title="All 2 branches missed.">        return value == null ? null : value.toInstant();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

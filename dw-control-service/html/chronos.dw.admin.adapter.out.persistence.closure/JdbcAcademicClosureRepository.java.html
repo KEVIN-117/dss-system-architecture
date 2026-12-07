@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JdbcAcademicClosureRepository.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.persistence.closure</a> &gt; <span class="el_source">JdbcAcademicClosureRepository.java</span></div><h1>JdbcAcademicClosureRepository.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.persistence.closure;
+
+import chronos.dw.admin.adapter.out.persistence.SqlOrderBy;
+import chronos.dw.admin.adapter.out.persistence.SqlPagination;
+import chronos.dw.admin.application.port.out.FindPendingClosurePort;
+import chronos.dw.admin.application.port.out.LoadAcademicClosuresPort;
+import chronos.dw.admin.application.port.out.ManageAcademicClosuresPort;
+import chronos.dw.admin.application.port.out.QueryAcademicClosurePort;
+import chronos.dw.admin.domain.model.AcademicClosureEventSortField;
+import chronos.dw.admin.domain.model.AcademicClosureSearchCriteria;
+import chronos.dw.admin.domain.model.AcademicClosureSortField;
+import chronos.dw.admin.domain.model.AcademicPeriodClosure;
+import chronos.dw.admin.domain.model.AcademicPeriodClosureEvent;
+import chronos.dw.admin.domain.model.ClosureStatus;
+import chronos.dw.admin.domain.model.SortOrder;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Read-only PostgreSQL adapter for the academic closure calendar. */
+@Repository
+public class JdbcAcademicClosureRepository
+        implements LoadAcademicClosuresPort,
+                QueryAcademicClosurePort,
+                ManageAcademicClosuresPort,
+                FindPendingClosurePort {
+
+    private static final String SELECT_COLUMNS =
+            &quot;&quot;&quot;
+            SELECT closure_id, gestion, periodo, status, effective_at, authorized_by_subject,
+                   created_by_subject, closure_reason, version, processed_run_id, processed_at,
+                   created_at, updated_at
+            FROM etl_control.academic_period_closure
+            &quot;&quot;&quot;;
+
+    private final JdbcTemplate jdbcTemplate;
+<span class="fc" id="L46">    private final AcademicPeriodClosureRowMapper rowMapper = new AcademicPeriodClosureRowMapper();</span>
+<span class="fc" id="L47">    private final AcademicPeriodClosureEventRowMapper eventRowMapper = new AcademicPeriodClosureEventRowMapper();</span>
+
+<span class="fc" id="L49">    public JdbcAcademicClosureRepository(JdbcTemplate jdbcTemplate) {</span>
+<span class="fc" id="L50">        this.jdbcTemplate = jdbcTemplate;</span>
+<span class="fc" id="L51">    }</span>
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page&lt;AcademicPeriodClosure&gt; load(AcademicClosureSearchCriteria criteria, Pageable pageable) {
+<span class="fc" id="L56">        List&lt;Object&gt; parameters = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L57">        String whereClause = whereClause(criteria, parameters);</span>
+<span class="pc" id="L58">        return SqlPagination.page(</span>
+                jdbcTemplate,
+                SELECT_COLUMNS + whereClause,
+<span class="fc" id="L61">                closureOrderBy(criteria.sort()),</span>
+                parameters,
+                rowMapper,
+                &quot;SELECT count(*) FROM etl_control.academic_period_closure&quot; + whereClause,
+                pageable);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional&lt;AcademicPeriodClosure&gt; findOldestClosedPendingProcessing() {
+<span class="nc" id="L71">        return jdbcTemplate</span>
+<span class="nc" id="L72">                .query(</span>
+                        SELECT_COLUMNS + &quot; WHERE status = 'CERRADO' ORDER BY gestion, periodo, closure_id LIMIT 1&quot;,
+                        rowMapper)
+<span class="nc" id="L75">                .stream()</span>
+<span class="nc" id="L76">                .findFirst();</span>
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional&lt;AcademicPeriodClosure&gt; findById(long closureId) {
+<span class="nc" id="L82">        return jdbcTemplate.query(SELECT_COLUMNS + &quot; WHERE closure_id = ?&quot;, rowMapper, closureId).stream()</span>
+<span class="nc" id="L83">                .findFirst();</span>
+    }
+
+    @Override
+    public AcademicPeriodClosure create(int gestion, int periodo, String actorSubject, String reason) {
+<span class="nc" id="L88">        return jdbcTemplate</span>
+<span class="nc" id="L89">                .query(</span>
+                        &quot;SELECT * FROM etl_control.create_academic_period_closure(&quot;
+                                + &quot;?::smallint, ?::smallint, ?::varchar, ?::text)&quot;,
+                        rowMapper,
+<span class="nc" id="L93">                        gestion,</span>
+<span class="nc" id="L94">                        periodo,</span>
+                        actorSubject,
+                        reason)
+<span class="nc" id="L97">                .stream()</span>
+<span class="nc" id="L98">                .findFirst()</span>
+<span class="nc" id="L99">                .orElseThrow(() -&gt; new IllegalStateException(&quot;Closure creation returned no record&quot;));</span>
+    }
+
+    @Override
+    public AcademicPeriodClosure transition(
+            long closureId, ClosureStatus target, String actorSubject, String reason, Instant effectiveAt) {
+        OffsetDateTime effectiveAtValue =
+<span class="nc bnc" id="L106" title="All 2 branches missed.">                effectiveAt == null ? null : OffsetDateTime.ofInstant(effectiveAt, ZoneOffset.UTC);</span>
+<span class="nc" id="L107">        return jdbcTemplate</span>
+<span class="nc" id="L108">                .query(</span>
+                        &quot;SELECT * FROM etl_control.request_academic_period_closure_transition(&quot;
+                                + &quot;?::bigint, ?::varchar, ?::varchar, ?::text, ?::timestamptz)&quot;,
+                        rowMapper,
+<span class="nc" id="L112">                        closureId,</span>
+<span class="nc" id="L113">                        target.name(),</span>
+                        actorSubject,
+                        reason,
+                        effectiveAtValue)
+<span class="nc" id="L117">                .stream()</span>
+<span class="nc" id="L118">                .findFirst()</span>
+<span class="nc" id="L119">                .orElseThrow(() -&gt; new IllegalStateException(&quot;Closure transition returned no record&quot;));</span>
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page&lt;AcademicPeriodClosureEvent&gt; loadEvents(
+            long closureId, List&lt;SortOrder&lt;AcademicClosureEventSortField&gt;&gt; sort, Pageable pageable) {
+<span class="nc" id="L126">        return SqlPagination.page(</span>
+                jdbcTemplate,
+                &quot;SELECT event_id, closure_id, from_status, to_status, actor_subject, reason, run_id, occurred_at&quot;
+                        + &quot; FROM etl_control.academic_period_closure_event WHERE closure_id = ?&quot;,
+<span class="nc" id="L130">                eventOrderBy(sort),</span>
+<span class="nc" id="L131">                List.of(closureId),</span>
+                eventRowMapper,
+                &quot;SELECT count(*) FROM etl_control.academic_period_closure_event WHERE closure_id = ?&quot;,
+                pageable);
+    }
+
+    private static final String DEFAULT_CLOSURE_ORDER = &quot;gestion DESC, periodo DESC, closure_id DESC&quot;;
+<span class="fc" id="L138">    private static final Set&lt;String&gt; NULLABLE_CLOSURE_COLUMNS = Set.of(&quot;effective_at&quot;);</span>
+    private static final String DEFAULT_EVENT_ORDER = &quot;occurred_at DESC, event_id DESC&quot;;
+<span class="fc" id="L140">    private static final Set&lt;String&gt; NULLABLE_EVENT_COLUMNS = Set.of(&quot;from_status&quot;);</span>
+
+    /**
+     * ORDER BY of the closure calendar, assembled only from the allowlist. Default (no sort): newest period first.
+     * Sorting by {@code gestion} keeps {@code periodo} as its secondary criterion in the same direction (a period is
+     * the pair gestion/periodo); {@code effective_at} sorts NULLS LAST; {@code closure_id} is the final tie-breaker.
+     */
+    static String closureOrderBy(List&lt;SortOrder&lt;AcademicClosureSortField&gt;&gt; sort) {
+<span class="fc" id="L148">        return SqlOrderBy.build(</span>
+                sort,
+<span class="fc bfc" id="L150" title="All 5 branches covered.">                field -&gt; switch (field) {</span>
+<span class="fc" id="L151">                    case GESTION -&gt; List.of(&quot;gestion&quot;, &quot;periodo&quot;);</span>
+<span class="fc" id="L152">                    case PERIODO -&gt; List.of(&quot;periodo&quot;);</span>
+<span class="fc" id="L153">                    case STATUS -&gt; List.of(&quot;status&quot;);</span>
+<span class="fc" id="L154">                    case EFFECTIVE_AT -&gt; List.of(&quot;effective_at&quot;);</span>
+<span class="fc" id="L155">                    case UPDATED_AT -&gt; List.of(&quot;updated_at&quot;);</span>
+                },
+                NULLABLE_CLOSURE_COLUMNS,
+                DEFAULT_CLOSURE_ORDER,
+                &quot;closure_id&quot;);
+    }
+
+    /**
+     * ORDER BY of the events of one closure, assembled only from the allowlist. Default: newest event first;
+     * {@code from_status} (null for the first event) sorts NULLS LAST; {@code event_id} is the final tie-breaker.
+     */
+    static String eventOrderBy(List&lt;SortOrder&lt;AcademicClosureEventSortField&gt;&gt; sort) {
+<span class="fc" id="L167">        return SqlOrderBy.build(</span>
+                sort,
+<span class="fc" id="L169">                field -&gt; List.of(</span>
+<span class="fc bfc" id="L170" title="All 4 branches covered.">                        switch (field) {</span>
+<span class="fc" id="L171">                            case OCCURRED_AT -&gt; &quot;occurred_at&quot;;</span>
+<span class="fc" id="L172">                            case FROM_STATUS -&gt; &quot;from_status&quot;;</span>
+<span class="fc" id="L173">                            case TO_STATUS -&gt; &quot;to_status&quot;;</span>
+<span class="fc" id="L174">                            case ACTOR_SUBJECT -&gt; &quot;actor_subject&quot;;</span>
+                        }),
+                NULLABLE_EVENT_COLUMNS,
+                DEFAULT_EVENT_ORDER,
+                &quot;event_id&quot;);
+    }
+
+    private static String whereClause(AcademicClosureSearchCriteria criteria, List&lt;Object&gt; parameters) {
+<span class="fc" id="L182">        StringBuilder where = new StringBuilder(&quot; WHERE TRUE&quot;);</span>
+<span class="pc bpc" id="L183" title="1 of 2 branches missed.">        if (criteria.gestion() != null) {</span>
+<span class="nc" id="L184">            where.append(&quot; AND gestion = ?&quot;);</span>
+<span class="nc" id="L185">            parameters.add(criteria.gestion());</span>
+        }
+<span class="pc bpc" id="L187" title="1 of 2 branches missed.">        if (criteria.periodo() != null) {</span>
+<span class="nc" id="L188">            where.append(&quot; AND periodo = ?&quot;);</span>
+<span class="nc" id="L189">            parameters.add(criteria.periodo());</span>
+        }
+<span class="pc bpc" id="L191" title="1 of 2 branches missed.">        if (criteria.status() != null) {</span>
+<span class="nc" id="L192">            where.append(&quot; AND status = ?&quot;);</span>
+<span class="nc" id="L193">            parameters.add(criteria.status().name());</span>
+        }
+<span class="fc" id="L195">        return where.toString();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

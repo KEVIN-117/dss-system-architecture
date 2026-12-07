@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LaunchEtlService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.application.service</a> &gt; <span class="el_source">LaunchEtlService.java</span></div><h1>LaunchEtlService.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.application.service;
+
+import chronos.dw.admin.application.port.in.LaunchEtlProcessUseCase;
+import chronos.dw.admin.application.port.out.EtlLaunchPort;
+import chronos.dw.admin.application.port.out.EtlProcessCatalogPort;
+import chronos.dw.admin.application.port.out.HopExecutionPort;
+import chronos.dw.admin.application.port.out.QueryAcademicClosurePort;
+import chronos.dw.admin.application.port.out.QueryEtlExecutionsPort;
+import chronos.dw.admin.domain.exception.AcademicClosureNotFoundException;
+import chronos.dw.admin.domain.exception.EtlExecutionNotFoundException;
+import chronos.dw.admin.domain.exception.EtlProcessNotFoundException;
+import chronos.dw.admin.domain.exception.HopRequestRejectedException;
+import chronos.dw.admin.domain.exception.HopUnavailableException;
+import chronos.dw.admin.domain.exception.InvalidEtlLaunchRequestException;
+import chronos.dw.admin.domain.model.AcademicPeriodClosure;
+import chronos.dw.admin.domain.model.ClosureStatus;
+import chronos.dw.admin.domain.model.EtlExecutionKind;
+import chronos.dw.admin.domain.model.EtlExecutionSearchCriteria;
+import chronos.dw.admin.domain.model.EtlExecutionStatus;
+import chronos.dw.admin.domain.model.EtlExecutionSummary;
+import chronos.dw.admin.domain.model.EtlLaunch;
+import chronos.dw.admin.domain.model.EtlLaunchStatus;
+import chronos.dw.admin.domain.model.EtlProcess;
+import chronos.dw.admin.domain.model.LaunchEtlCommand;
+import java.time.Clock;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+
+/**
+ * Registers a launch (etl_launch, QUEUED) and submits it to Hop Server. The database call and the HTTP call are not
+ * wrapped in one transaction: the request is committed first so a Hop failure is still recorded (SUBMIT_FAILED).
+ */
+@Service
+public class LaunchEtlService implements LaunchEtlProcessUseCase {
+
+    static final String SYSTEM_ACTOR = &quot;dw-control-service&quot;;
+
+    /** Attempts of one closure checked before a load; a closure has a handful, far below this bound. */
+    private static final int CLOSURE_HISTORY_SIZE = 100;
+
+<span class="fc" id="L52">    private static final Logger LOG = LoggerFactory.getLogger(LaunchEtlService.class);</span>
+
+    private final EtlProcessCatalogPort catalog;
+    private final EtlLaunchPort launches;
+    private final HopExecutionPort hop;
+    private final QueryAcademicClosurePort closures;
+    private final QueryEtlExecutionsPort executions;
+    private final Supplier&lt;UUID&gt; idGenerator;
+    private final Clock clock;
+
+    /** Effective dates in the DSA's zone, as the operator entered them. */
+<span class="fc" id="L63">    private static final DateTimeFormatter EFFECTIVE_FORMAT =</span>
+<span class="fc" id="L64">            DateTimeFormatter.ofPattern(&quot;dd/MM/yyyy HH:mm '(America/La_Paz)'&quot;).withZone(ZoneId.of(&quot;America/La_Paz&quot;));</span>
+
+    @Autowired
+    public LaunchEtlService(
+            EtlProcessCatalogPort catalog,
+            EtlLaunchPort launches,
+            HopExecutionPort hop,
+            QueryAcademicClosurePort closures,
+            QueryEtlExecutionsPort executions) {
+<span class="fc" id="L73">        this(catalog, launches, hop, closures, executions, UUID::randomUUID);</span>
+<span class="fc" id="L74">    }</span>
+
+    LaunchEtlService(
+            EtlProcessCatalogPort catalog,
+            EtlLaunchPort launches,
+            HopExecutionPort hop,
+            QueryAcademicClosurePort closures,
+            QueryEtlExecutionsPort executions,
+            Supplier&lt;UUID&gt; idGenerator) {
+<span class="fc" id="L83">        this(catalog, launches, hop, closures, executions, idGenerator, Clock.systemUTC());</span>
+<span class="fc" id="L84">    }</span>
+
+    LaunchEtlService(
+            EtlProcessCatalogPort catalog,
+            EtlLaunchPort launches,
+            HopExecutionPort hop,
+            QueryAcademicClosurePort closures,
+            QueryEtlExecutionsPort executions,
+            Supplier&lt;UUID&gt; idGenerator,
+<span class="fc" id="L93">            Clock clock) {</span>
+<span class="fc" id="L94">        this.catalog = catalog;</span>
+<span class="fc" id="L95">        this.launches = launches;</span>
+<span class="fc" id="L96">        this.hop = hop;</span>
+<span class="fc" id="L97">        this.closures = closures;</span>
+<span class="fc" id="L98">        this.executions = executions;</span>
+<span class="fc" id="L99">        this.idGenerator = idGenerator;</span>
+<span class="fc" id="L100">        this.clock = clock;</span>
+<span class="fc" id="L101">    }</span>
+
+    @Override
+    public EtlLaunch launch(LaunchEtlCommand command) {
+<span class="fc" id="L105">        EtlProcess process = catalog.findByCode(command.processCode())</span>
+<span class="fc" id="L106">                .orElseThrow(() -&gt; new EtlProcessNotFoundException(command.processCode()));</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">        if (!process.enabled()) {</span>
+<span class="fc" id="L108">            throw new InvalidEtlLaunchRequestException(&quot;El proceso &quot; + process.code() + &quot; está deshabilitado&quot;);</span>
+        }
+
+<span class="fc" id="L111">        UUID launchId = idGenerator.get();</span>
+<span class="fc" id="L112">        LaunchPlan plan = plan(process, command);</span>
+<span class="pc bpc" id="L113" title="1 of 2 branches missed.">        if (!process.parameterNames().containsAll(plan.parameters().keySet())) {</span>
+<span class="nc" id="L114">            throw new IllegalStateException(&quot;Launch parameters do not match the catalog of &quot; + process.code());</span>
+        }
+
+<span class="fc" id="L117">        EtlLaunch queued = launches.request(</span>
+                launchId,
+<span class="fc" id="L119">                process.code(),</span>
+<span class="fc" id="L120">                command.actor(),</span>
+<span class="fc" id="L121">                plan.parameters(),</span>
+<span class="fc" id="L122">                plan.closureId(),</span>
+<span class="fc" id="L123">                plan.runId(),</span>
+<span class="fc" id="L124">                command.scheduleId());</span>
+<span class="fc" id="L125">        return submit(queued, process);</span>
+    }
+
+    private EtlLaunch submit(EtlLaunch launch, EtlProcess process) {
+        UUID hopExecutionId;
+        try {
+<span class="fc" id="L131">            hopExecutionId = hop.submit(process.workflowFile(), launch.parameters());</span>
+<span class="fc" id="L132">        } catch (HopUnavailableException exception) {</span>
+<span class="fc" id="L133">            EtlLaunch failed = launches.transition(</span>
+<span class="fc" id="L134">                    launch.id(),</span>
+                    EtlLaunchStatus.SUBMIT_FAILED,
+                    SYSTEM_ACTOR,
+                    null,
+                    &quot;Hop Server no está disponible; la ejecución no se envió&quot;,
+                    null);
+<span class="pc bpc" id="L140" title="1 of 2 branches missed.">            if (launch.scheduleId() != null) {</span>
+                // The scheduler records the failed fire with this launch instead of an HTTP error.
+<span class="nc" id="L142">                return failed;</span>
+            }
+<span class="fc" id="L144">            throw exception;</span>
+<span class="fc" id="L145">        } catch (HopRequestRejectedException exception) {</span>
+<span class="fc" id="L146">            return launches.transition(</span>
+<span class="fc" id="L147">                    launch.id(),</span>
+                    EtlLaunchStatus.SUBMIT_FAILED,
+                    SYSTEM_ACTOR,
+                    null,
+<span class="fc" id="L151">                    EtlLogExcerpts.limit(EtlLogExcerpts.sanitize(exception.getMessage())),</span>
+                    null);
+<span class="fc" id="L153">        }</span>
+
+        try {
+<span class="fc" id="L156">            return launches.transition(</span>
+<span class="fc" id="L157">                    launch.id(), EtlLaunchStatus.SUBMITTED, SYSTEM_ACTOR, hopExecutionId, null, null);</span>
+<span class="nc" id="L158">        } catch (RuntimeException exception) {</span>
+<span class="nc" id="L159">            LOG.error(</span>
+                    &quot;Launch {} started on Hop Server as {} but could not be marked SUBMITTED&quot;,
+<span class="nc" id="L161">                    launch.id(),</span>
+                    hopExecutionId,
+                    exception);
+<span class="nc" id="L164">            throw exception;</span>
+        }
+    }
+
+    private LaunchPlan plan(EtlProcess process, LaunchEtlCommand command) {
+<span class="pc bpc" id="L169" title="1 of 4 branches missed.">        return switch (process.code()) {</span>
+<span class="fc" id="L170">            case EtlProcess.VERTICAL_LOAD -&gt; verticalLoad(command);</span>
+<span class="fc" id="L171">            case EtlProcess.PUBLISH_STAGED -&gt; publishStaged(command);</span>
+<span class="fc" id="L172">            case EtlProcess.CATALOG_SYNC -&gt; new LaunchPlan(Map.of(), null, null);</span>
+            default -&gt; {
+<span class="nc bnc" id="L174" title="All 2 branches missed.">                if (!process.parameterNames().isEmpty()) {</span>
+<span class="nc" id="L175">                    throw new InvalidEtlLaunchRequestException(</span>
+<span class="nc" id="L176">                            &quot;El proceso &quot; + process.code() + &quot; no tiene un plan de lanzamiento&quot;);</span>
+                }
+<span class="nc" id="L178">                yield new LaunchPlan(Map.of(), null, null);</span>
+            }
+        };
+    }
+
+    private LaunchPlan verticalLoad(LaunchEtlCommand command) {
+<span class="fc" id="L184">        EtlExecutionKind kind = command.executionKind();</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        if (kind == EtlExecutionKind.CIERRE_ACADEMICO) {</span>
+<span class="pc bpc" id="L186" title="1 of 2 branches missed.">            if (command.closureId() == null) {</span>
+<span class="nc" id="L187">                throw new InvalidEtlLaunchRequestException(&quot;Una carga de cierre académico requiere el cierre&quot;);</span>
+            }
+<span class="fc" id="L189">            AcademicPeriodClosure closure = closures.findById(command.closureId())</span>
+<span class="fc" id="L190">                    .orElseThrow(() -&gt; new AcademicClosureNotFoundException(command.closureId()));</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">            if (closure.status() != ClosureStatus.CERRADO) {</span>
+<span class="fc" id="L192">                throw new InvalidEtlLaunchRequestException(</span>
+<span class="fc" id="L193">                        &quot;Solo se puede cargar un periodo con cierre CERRADO (estado actual: &quot; + closure.status() + &quot;)&quot;);</span>
+            }
+<span class="fc" id="L195">            requireEffective(closure);</span>
+<span class="fc" id="L196">            UUID runId = idGenerator.get();</span>
+<span class="fc" id="L197">            Optional&lt;EtlExecutionSummary&gt; previousLoad = previousLoadOf(closure);</span>
+<span class="fc bfc" id="L198" title="All 2 branches covered.">            if (previousLoad.isPresent()) {</span>
+                // The closure was reopened and closed again after a successful load: create_hop_etl_execution only
+                // accepts it as a REPROCESO of an earlier attempt, so the operator (and the AUTO schedule) can keep
+                // asking for &quot;load this closure&quot; without choosing the parent run by hand.
+<span class="fc" id="L202">                Map&lt;String, String&gt; parameters =</span>
+<span class="fc" id="L203">                        verticalParameters(runId, closure.gestion(), closure.periodo(), EtlExecutionKind.REPROCESO);</span>
+<span class="fc" id="L204">                parameters.put(&quot;P_RETRY_OF_RUN_ID&quot;, previousLoad.get().runId().toString());</span>
+<span class="fc" id="L205">                return new LaunchPlan(parameters, closure.id(), runId);</span>
+            }
+<span class="fc" id="L207">            Map&lt;String, String&gt; parameters = verticalParameters(runId, closure.gestion(), closure.periodo(), kind);</span>
+<span class="fc" id="L208">            return new LaunchPlan(parameters, closure.id(), runId);</span>
+        }
+<span class="fc bfc" id="L210" title="All 2 branches covered.">        if (kind == EtlExecutionKind.REPROCESO) {</span>
+<span class="pc bpc" id="L211" title="1 of 2 branches missed.">            if (command.retryOfRunId() == null) {</span>
+<span class="nc" id="L212">                throw new InvalidEtlLaunchRequestException(&quot;Un reproceso requiere la ejecución a reintentar&quot;);</span>
+            }
+<span class="fc" id="L214">            EtlExecutionSummary original = executions</span>
+<span class="fc" id="L215">                    .findSummary(command.retryOfRunId())</span>
+<span class="pc" id="L216">                    .orElseThrow(() -&gt; new EtlExecutionNotFoundException(command.retryOfRunId()));</span>
+<span class="pc bpc" id="L217" title="2 of 4 branches missed.">            if (original.requestedGestion() == null || original.requestedPeriodo() == null) {</span>
+<span class="nc" id="L218">                throw new InvalidEtlLaunchRequestException(&quot;La ejecución a reintentar no tiene gestión y periodo&quot;);</span>
+            }
+<span class="pc bpc" id="L220" title="1 of 2 branches missed.">            if (!original.status().isTerminal()) {</span>
+<span class="nc" id="L221">                throw new InvalidEtlLaunchRequestException(</span>
+<span class="nc" id="L222">                        &quot;Solo se puede reprocesar una ejecución terminada (estado actual: &quot; + original.status() + &quot;)&quot;);</span>
+            }
+<span class="pc bpc" id="L224" title="1 of 2 branches missed.">            if (original.closureId() != null) {</span>
+<span class="fc" id="L225">                requireReprocessableClosure(original.closureId());</span>
+            }
+<span class="fc" id="L227">            UUID runId = idGenerator.get();</span>
+<span class="fc" id="L228">            Map&lt;String, String&gt; parameters =</span>
+<span class="fc" id="L229">                    verticalParameters(runId, original.requestedGestion(), original.requestedPeriodo(), kind);</span>
+<span class="fc" id="L230">            parameters.put(&quot;P_RETRY_OF_RUN_ID&quot;, original.runId().toString());</span>
+<span class="fc" id="L231">            return new LaunchPlan(parameters, original.closureId(), runId);</span>
+        }
+<span class="fc" id="L233">        throw new InvalidEtlLaunchRequestException(</span>
+                &quot;La carga vertical admite CIERRE_ACADEMICO o REPROCESO desde el Load Manager&quot;);
+    }
+
+    /**
+     * Mirrors the gate of create_hop_etl_execution (0010): a closure reprocess needs the closure CERRADO again and not
+     * processed. Checking it here answers 422 with the reason instead of launching a Hop run that fails at preflight.
+     */
+    private void requireReprocessableClosure(long closureId) {
+<span class="fc" id="L242">        AcademicPeriodClosure closure =</span>
+<span class="pc" id="L243">                closures.findById(closureId).orElseThrow(() -&gt; new AcademicClosureNotFoundException(closureId));</span>
+<span class="pc bpc" id="L244" title="1 of 4 branches missed.">        if (closure.status() != ClosureStatus.CERRADO || closure.processedRunId() != null) {</span>
+<span class="fc" id="L245">            throw new InvalidEtlLaunchRequestException(&quot;El cierre de gestión &quot; + closure.gestion() + &quot; periodo &quot;</span>
+<span class="fc" id="L246">                    + closure.periodo() + &quot; está &quot; + closure.status()</span>
+                    + &quot;; para reprocesarlo, reábrelo y vuelve a cerrarlo desde Cierres académicos&quot;);
+        }
+<span class="fc" id="L249">        requireEffective(closure);</span>
+<span class="fc" id="L250">    }</span>
+
+    /**
+     * Latest finished attempt of a closure that was already loaded successfully, or empty when the closure was never
+     * loaded (first load, or only failed attempts). An attempt still running blocks the launch, as in the 0010 gate.
+     */
+    private Optional&lt;EtlExecutionSummary&gt; previousLoadOf(AcademicPeriodClosure closure) {
+<span class="fc" id="L257">        List&lt;EtlExecutionSummary&gt; attempts = executions</span>
+<span class="fc" id="L258">                .find(</span>
+<span class="fc" id="L259">                        new EtlExecutionSearchCriteria(null, null, null, null, closure.id()),</span>
+<span class="fc" id="L260">                        PageRequest.of(0, CLOSURE_HISTORY_SIZE))</span>
+<span class="fc" id="L261">                .getContent();</span>
+<span class="fc bfc" id="L262" title="All 4 branches covered.">        if (attempts.stream().anyMatch(attempt -&gt; !attempt.status().isTerminal())) {</span>
+<span class="fc" id="L263">            throw new InvalidEtlLaunchRequestException(&quot;El cierre de gestión &quot; + closure.gestion() + &quot; periodo &quot;</span>
+<span class="fc" id="L264">                    + closure.periodo() + &quot; ya tiene una carga en curso; espera a que termine&quot;);</span>
+        }
+<span class="fc bfc" id="L266" title="All 4 branches covered.">        if (attempts.stream().noneMatch(attempt -&gt; attempt.status() == EtlExecutionStatus.EXITOSA)) {</span>
+<span class="fc" id="L267">            return Optional.empty();</span>
+        }
+        // Newest first (requested_at DESC): the parent of the reprocess is the latest finished attempt.
+<span class="fc" id="L270">        return attempts.stream().findFirst();</span>
+    }
+
+    /** Hop's preflight (0010) refuses a closure whose effective date is still in the future. */
+    private void requireEffective(AcademicPeriodClosure closure) {
+<span class="pc bpc" id="L275" title="1 of 4 branches missed.">        if (closure.effectiveAt() != null &amp;&amp; closure.effectiveAt().isAfter(clock.instant())) {</span>
+<span class="fc" id="L276">            throw new InvalidEtlLaunchRequestException(&quot;El cierre de gestión &quot; + closure.gestion() + &quot; periodo &quot;</span>
+<span class="fc" id="L277">                    + closure.periodo() + &quot; recién será efectivo el &quot; + EFFECTIVE_FORMAT.format(closure.effectiveAt())</span>
+                    + &quot;; no se puede cargar antes de esa fecha. Si la fecha es un error, reábrelo y vuelve a cerrarlo&quot;
+                    + &quot; con la fecha correcta&quot;);
+        }
+<span class="fc" id="L281">    }</span>
+
+    private LaunchPlan publishStaged(LaunchEtlCommand command) {
+<span class="pc bpc" id="L284" title="1 of 2 branches missed.">        if (command.runId() == null) {</span>
+<span class="nc" id="L285">            throw new InvalidEtlLaunchRequestException(&quot;La publicación requiere la ejecución preparada&quot;);</span>
+        }
+<span class="fc" id="L287">        EtlExecutionSummary execution = executions</span>
+<span class="fc" id="L288">                .findSummary(command.runId())</span>
+<span class="pc" id="L289">                .orElseThrow(() -&gt; new EtlExecutionNotFoundException(command.runId()));</span>
+<span class="fc" id="L290">        return new LaunchPlan(</span>
+<span class="fc" id="L291">                Map.of(&quot;P_RUN_ID&quot;, execution.runId().toString()), execution.closureId(), execution.runId());</span>
+    }
+
+    private static Map&lt;String, String&gt; verticalParameters(UUID runId, int gestion, int periodo, EtlExecutionKind kind) {
+<span class="fc" id="L295">        Map&lt;String, String&gt; parameters = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L296">        parameters.put(&quot;P_RUN_ID&quot;, runId.toString());</span>
+<span class="fc" id="L297">        parameters.put(&quot;P_REQUESTED_GESTION&quot;, Integer.toString(gestion));</span>
+<span class="fc" id="L298">        parameters.put(&quot;P_REQUESTED_PERIODO&quot;, Integer.toString(periodo));</span>
+<span class="fc" id="L299">        parameters.put(&quot;P_EXECUTION_KIND&quot;, kind.name());</span>
+<span class="fc" id="L300">        return parameters;</span>
+    }
+
+<span class="fc" id="L303">    private record LaunchPlan(Map&lt;String, String&gt; parameters, Long closureId, UUID runId) {}</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

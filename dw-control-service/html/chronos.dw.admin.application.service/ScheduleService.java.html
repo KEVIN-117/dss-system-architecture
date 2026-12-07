@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ScheduleService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.application.service</a> &gt; <span class="el_source">ScheduleService.java</span></div><h1>ScheduleService.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.application.service;
+
+import chronos.dw.admin.application.port.in.ManageEtlSchedulesUseCase;
+import chronos.dw.admin.application.port.out.EtlProcessCatalogPort;
+import chronos.dw.admin.application.port.out.EtlSchedulePort;
+import chronos.dw.admin.domain.exception.EtlProcessNotFoundException;
+import chronos.dw.admin.domain.exception.EtlScheduleNotFoundException;
+import chronos.dw.admin.domain.exception.InvalidEtlScheduleException;
+import chronos.dw.admin.domain.model.EtlProcess;
+import chronos.dw.admin.domain.model.EtlSchedule;
+import chronos.dw.admin.domain.model.EtlScheduleDefinition;
+import chronos.dw.admin.domain.model.ScheduleOccurrence;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.scheduling.support.CronExpression;
+import org.springframework.stereotype.Service;
+
+/**
+ * Administration of Load Manager schedules. Every definition is validated against the DSA operating window before
+ * it is stored, and {@code next_fire_at} is always computed here (the database does not evaluate cron).
+ */
+@Service
+public class ScheduleService implements ManageEtlSchedulesUseCase {
+
+    static final int MAX_PREVIEW = 50;
+
+    private final EtlSchedulePort schedules;
+    private final EtlProcessCatalogPort catalog;
+    private final OperatingWindowPolicy policy;
+    private final Clock clock;
+
+    public ScheduleService(
+<span class="fc" id="L36">            EtlSchedulePort schedules, EtlProcessCatalogPort catalog, OperatingWindowPolicy policy, Clock clock) {</span>
+<span class="fc" id="L37">        this.schedules = schedules;</span>
+<span class="fc" id="L38">        this.catalog = catalog;</span>
+<span class="fc" id="L39">        this.policy = policy;</span>
+<span class="fc" id="L40">        this.clock = clock;</span>
+<span class="fc" id="L41">    }</span>
+
+    @Override
+    public List&lt;EtlSchedule&gt; list() {
+<span class="nc" id="L45">        return schedules.findAll();</span>
+    }
+
+    @Override
+    public EtlSchedule get(long scheduleId) {
+<span class="fc" id="L50">        return schedules.findById(scheduleId).orElseThrow(() -&gt; new EtlScheduleNotFoundException(scheduleId));</span>
+    }
+
+    @Override
+    public EtlSchedule create(EtlScheduleDefinition definition, String actor) {
+<span class="fc" id="L55">        EtlProcess process = catalog.findByCode(definition.processCode())</span>
+<span class="fc" id="L56">                .orElseThrow(() -&gt; new EtlProcessNotFoundException(definition.processCode()));</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        if (!process.schedulable()) {</span>
+<span class="fc" id="L58">            throw new InvalidEtlScheduleException(&quot;El proceso &quot; + process.code() + &quot; no admite programaciones&quot;);</span>
+        }
+<span class="fc" id="L60">        ValidSchedule valid = validate(definition.cronExpression(), definition.timezone());</span>
+<span class="fc" id="L61">        return schedules.create(</span>
+<span class="fc" id="L62">                process.code(),</span>
+<span class="fc" id="L63">                requireName(definition.name()),</span>
+<span class="fc" id="L64">                valid.cronExpression(),</span>
+<span class="fc" id="L65">                valid.zone().getId(),</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">                definition.enabled() ? valid.nextFireAt() : null,</span>
+<span class="fc" id="L67">                definition.enabled(),</span>
+                actor);
+    }
+
+    @Override
+    public EtlSchedule update(long scheduleId, int expectedRowVersion, EtlScheduleDefinition definition, String actor) {
+<span class="fc" id="L73">        EtlSchedule current = get(scheduleId);</span>
+<span class="fc bfc" id="L74" title="All 4 branches covered.">        if (definition.processCode() != null &amp;&amp; !definition.processCode().equals(current.processCode())) {</span>
+<span class="fc" id="L75">            throw new InvalidEtlScheduleException(&quot;El proceso de una programación no se puede cambiar&quot;);</span>
+        }
+<span class="fc" id="L77">        ValidSchedule valid = validate(definition.cronExpression(), definition.timezone());</span>
+<span class="fc" id="L78">        return schedules.update(</span>
+                scheduleId,
+                expectedRowVersion,
+<span class="fc" id="L81">                requireName(definition.name()),</span>
+<span class="fc" id="L82">                valid.cronExpression(),</span>
+<span class="fc" id="L83">                valid.zone().getId(),</span>
+<span class="pc bpc" id="L84" title="1 of 2 branches missed.">                current.enabled() ? valid.nextFireAt() : null,</span>
+                actor);
+    }
+
+    @Override
+    public EtlSchedule setEnabled(long scheduleId, int expectedRowVersion, boolean enabled, String actor) {
+<span class="fc" id="L90">        EtlSchedule current = get(scheduleId);</span>
+<span class="fc" id="L91">        Instant nextFireAt = null;</span>
+<span class="pc bpc" id="L92" title="1 of 2 branches missed.">        if (enabled) {</span>
+            // Re-validated: the operating window may have changed since the schedule was created.
+<span class="fc" id="L94">            nextFireAt = validate(current.cronExpression(), current.timezone()).nextFireAt();</span>
+        }
+<span class="fc" id="L96">        return schedules.setEnabled(scheduleId, expectedRowVersion, enabled, nextFireAt, actor);</span>
+    }
+
+    @Override
+    public EtlSchedule delete(long scheduleId, int expectedRowVersion, String actor) {
+<span class="nc" id="L101">        return schedules.delete(scheduleId, expectedRowVersion, actor);</span>
+    }
+
+    @Override
+    public List&lt;ScheduleOccurrence&gt; preview(String cronExpression, String timezone, int count) {
+<span class="fc" id="L106">        CronExpression cron = policy.parseCron(cronExpression);</span>
+<span class="fc" id="L107">        ZoneId zone = policy.parseZone(timezone);</span>
+<span class="fc" id="L108">        return policy.occurrences(cron, zone, clock.instant(), Math.max(1, Math.min(count, MAX_PREVIEW)));</span>
+    }
+
+    @Override
+    public Optional&lt;String&gt; validationError(String cronExpression, String timezone) {
+        try {
+<span class="nc" id="L114">            validate(cronExpression, timezone);</span>
+<span class="nc" id="L115">            return Optional.empty();</span>
+<span class="nc" id="L116">        } catch (InvalidEtlScheduleException exception) {</span>
+<span class="nc" id="L117">            return Optional.of(exception.getMessage());</span>
+        }
+    }
+
+    private ValidSchedule validate(String cronExpression, String timezone) {
+<span class="fc" id="L122">        CronExpression cron = policy.parseCron(cronExpression);</span>
+<span class="fc" id="L123">        ZoneId zone = policy.parseZone(timezone);</span>
+<span class="fc" id="L124">        Instant now = clock.instant();</span>
+<span class="fc" id="L125">        policy.validate(cron, zone, now);</span>
+<span class="fc" id="L126">        return new ValidSchedule(cronExpression.trim(), zone, policy.nextFire(cron, zone, now));</span>
+    }
+
+    private static String requireName(String name) {
+<span class="pc bpc" id="L130" title="2 of 6 branches missed.">        if (name == null || name.isBlank() || name.trim().length() &gt; 120) {</span>
+<span class="fc" id="L131">            throw new InvalidEtlScheduleException(</span>
+                    &quot;El nombre de la programación es obligatorio (máximo 120 caracteres)&quot;);
+        }
+<span class="fc" id="L134">        return name.trim();</span>
+    }
+
+<span class="fc" id="L137">    private record ValidSchedule(String cronExpression, ZoneId zone, Instant nextFireAt) {}</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

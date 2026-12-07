@@ -8,5 +8,15 @@
     "total": 6018,
     "report": "prediction-service/htmlcov/index.html",
     "run_url": "https://github.com/KEVIN-117/dss-system-architecture/actions/runs/47725413850"
+  },
+  {
+    "service": "dw-control-service",
+    "date": "2026-12-07T00:55:25+00:00",
+    "commit": "ab9012330a9af8e607f2c9a8615867a4cb648a44",
+    "line_pct": 73.0,
+    "covered": 1639,
+    "total": 2244,
+    "report": "dw-control-service/html/index.html",
+    "run_url": "https://github.com/KEVIN-117/dss-system-architecture/actions/runs/47725414067"
   }
 ]

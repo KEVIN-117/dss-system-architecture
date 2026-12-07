@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HopResponses.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.adapter.out.hop</a> &gt; <span class="el_source">HopResponses.java</span></div><h1>HopResponses.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.adapter.out.hop;
+
+import chronos.dw.admin.domain.exception.HopRequestRejectedException;
+import chronos.dw.admin.domain.exception.HopUnavailableException;
+import chronos.dw.admin.domain.model.HopRunStatus;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
+
+/** Parsing of Hop Server responses. XML is parsed with DTDs and external entities disabled. */
+final class HopResponses {
+
+    /** Hop answers an unknown execution with HTTP 200 and an HTML page. */
+<span class="fc" id="L32">    private static final Pattern NOT_FOUND = Pattern.compile(&quot;could not be found&quot;, Pattern.CASE_INSENSITIVE);</span>
+
+<span class="fc" id="L34">    private static final Pattern STATUS_DESCRIPTION = Pattern.compile(&quot;\&quot;statusDescription\&quot;\\s*:\\s*\&quot;([^\&quot;]*)\&quot;&quot;);</span>
+    private static final int MAX_DECODED_LOG_BYTES = 8 * 1024 * 1024;
+
+    private HopResponses() {}
+
+    /** Parses a {@code &lt;webresult&gt;} and returns its id; throws when Hop reports an error. */
+    static UUID webResultId(String body, String operation) {
+<span class="fc" id="L41">        Element root = parse(body, operation);</span>
+<span class="pc bpc" id="L42" title="1 of 2 branches missed.">        if (!&quot;webresult&quot;.equals(root.getTagName())) {</span>
+<span class="nc" id="L43">            throw new HopUnavailableException(&quot;Hop Server returned an unexpected &quot; + operation + &quot; response&quot;);</span>
+        }
+<span class="fc" id="L45">        String result = childText(root, &quot;result&quot;);</span>
+<span class="fc bfc" id="L46" title="All 2 branches covered.">        if (!&quot;OK&quot;.equalsIgnoreCase(result)) {</span>
+<span class="fc" id="L47">            throw new HopRequestRejectedException(</span>
+<span class="fc" id="L48">                    &quot;Hop Server rejected &quot; + operation + &quot;: &quot; + abbreviate(childText(root, &quot;message&quot;)));</span>
+        }
+<span class="fc" id="L50">        String id = childText(root, &quot;id&quot;);</span>
+<span class="pc bpc" id="L51" title="1 of 4 branches missed.">        if (id == null || id.isBlank()) {</span>
+<span class="fc" id="L52">            return null;</span>
+        }
+        try {
+<span class="fc" id="L55">            return UUID.fromString(id.trim());</span>
+<span class="nc" id="L56">        } catch (IllegalArgumentException exception) {</span>
+<span class="nc" id="L57">            throw new HopUnavailableException(&quot;Hop Server returned an invalid execution id for &quot; + operation);</span>
+        }
+    }
+
+    static String serverStatus(String json) {
+<span class="pc bpc" id="L62" title="1 of 2 branches missed.">        Matcher matcher = STATUS_DESCRIPTION.matcher(json == null ? &quot;&quot; : json);</span>
+<span class="pc bpc" id="L63" title="1 of 2 branches missed.">        if (!matcher.find()) {</span>
+<span class="nc" id="L64">            throw new HopUnavailableException(&quot;Hop Server returned an unexpected status response&quot;);</span>
+        }
+<span class="fc" id="L66">        return matcher.group(1);</span>
+    }
+
+    static HopRunStatus workflowStatus(String body) {
+<span class="pc bpc" id="L70" title="1 of 2 branches missed.">        if (body == null</span>
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">                || body.isBlank()</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">                || (!body.contains(&quot;&lt;workflow-status&quot;)</span>
+<span class="pc bpc" id="L73" title="1 of 2 branches missed.">                        &amp;&amp; NOT_FOUND.matcher(body).find())) {</span>
+<span class="fc" id="L74">            return HopRunStatus.notFound();</span>
+        }
+<span class="fc" id="L76">        Element root = parse(body, &quot;workflowStatus&quot;);</span>
+<span class="pc bpc" id="L77" title="1 of 2 branches missed.">        if (!&quot;workflow-status&quot;.equals(root.getTagName())) {</span>
+<span class="nc" id="L78">            throw new HopUnavailableException(&quot;Hop Server returned an unexpected workflowStatus response&quot;);</span>
+        }
+<span class="fc" id="L80">        String description = childText(root, &quot;status_desc&quot;);</span>
+<span class="fc" id="L81">        String error = childText(root, &quot;error_desc&quot;);</span>
+<span class="fc" id="L82">        long errors = topLevelErrors(root);</span>
+<span class="fc" id="L83">        return new HopRunStatus(</span>
+<span class="fc" id="L84">                state(description, errors),</span>
+                description,
+<span class="fc" id="L86">                blankToNull(error),</span>
+<span class="fc" id="L87">                decodeLog(childText(root, &quot;logging_string&quot;)));</span>
+    }
+
+    static HopRunStatus.State state(String description, long errors) {
+<span class="pc bpc" id="L91" title="1 of 2 branches missed.">        String normalized = description == null ? &quot;&quot; : description.trim().toLowerCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (normalized.startsWith(&quot;finished&quot;)) {</span>
+<span class="pc bpc" id="L93" title="3 of 4 branches missed.">            return normalized.contains(&quot;error&quot;) || errors &gt; 0</span>
+<span class="fc" id="L94">                    ? HopRunStatus.State.FAILED</span>
+<span class="nc" id="L95">                    : HopRunStatus.State.SUCCEEDED;</span>
+        }
+<span class="pc bpc" id="L97" title="1 of 2 branches missed.">        if (normalized.startsWith(&quot;stopped&quot;)) {</span>
+<span class="nc" id="L98">            return HopRunStatus.State.STOPPED;</span>
+        }
+<span class="pc bpc" id="L100" title="1 of 2 branches missed.">        if (normalized.startsWith(&quot;halted&quot;)) {</span>
+<span class="nc" id="L101">            return HopRunStatus.State.FAILED;</span>
+        }
+<span class="pc bpc" id="L103" title="1 of 2 branches missed.">        if (normalized.startsWith(&quot;running&quot;)</span>
+<span class="nc bnc" id="L104" title="All 2 branches missed.">                || normalized.startsWith(&quot;paused&quot;)</span>
+<span class="nc bnc" id="L105" title="All 2 branches missed.">                || normalized.startsWith(&quot;stopping&quot;)</span>
+<span class="nc bnc" id="L106" title="All 2 branches missed.">                || normalized.startsWith(&quot;halting&quot;)) {</span>
+<span class="fc" id="L107">            return HopRunStatus.State.RUNNING;</span>
+        }
+<span class="nc" id="L109">        return HopRunStatus.State.WAITING;</span>
+    }
+
+    /** Hop ships the log as {@code &lt;![CDATA[base64(gzip(text))]]&gt;} escaped inside the element. */
+    static String decodeLog(String encoded) {
+<span class="pc bpc" id="L114" title="1 of 2 branches missed.">        if (encoded == null) {</span>
+<span class="nc" id="L115">            return &quot;&quot;;</span>
+        }
+<span class="fc" id="L117">        String value = encoded.trim();</span>
+<span class="pc bpc" id="L118" title="1 of 4 branches missed.">        if (value.startsWith(&quot;&lt;![CDATA[&quot;) &amp;&amp; value.endsWith(&quot;]]&gt;&quot;)) {</span>
+<span class="fc" id="L119">            value = value.substring(&quot;&lt;![CDATA[&quot;.length(), value.length() - &quot;]]&gt;&quot;.length())</span>
+<span class="fc" id="L120">                    .trim();</span>
+        }
+<span class="pc bpc" id="L122" title="1 of 2 branches missed.">        if (value.isEmpty()) {</span>
+<span class="nc" id="L123">            return &quot;&quot;;</span>
+        }
+<span class="fc" id="L125">        try (InputStream gzip = new GZIPInputStream(</span>
+<span class="fc" id="L126">                new ByteArrayInputStream(Base64.getMimeDecoder().decode(value)))) {</span>
+<span class="fc" id="L127">            byte[] bytes = gzip.readNBytes(MAX_DECODED_LOG_BYTES);</span>
+<span class="fc" id="L128">            return new String(bytes, StandardCharsets.UTF_8);</span>
+<span class="fc" id="L129">        } catch (IOException | IllegalArgumentException exception) {</span>
+<span class="fc" id="L130">            return &quot;&quot;;</span>
+        }
+    }
+
+    private static long topLevelErrors(Element root) {
+<span class="fc" id="L135">        Element result = childElement(root, &quot;result&quot;);</span>
+<span class="pc bpc" id="L136" title="1 of 2 branches missed.">        if (result == null) {</span>
+<span class="fc" id="L137">            return 0;</span>
+        }
+<span class="nc" id="L139">        String errors = childText(result, &quot;nr_errors&quot;);</span>
+        try {
+<span class="nc bnc" id="L141" title="All 2 branches missed.">            return errors == null ? 0 : Long.parseLong(errors.trim());</span>
+<span class="nc" id="L142">        } catch (NumberFormatException exception) {</span>
+<span class="nc" id="L143">            return 0;</span>
+        }
+    }
+
+    private static Element parse(String body, String operation) {
+<span class="pc bpc" id="L148" title="2 of 4 branches missed.">        if (body == null || body.isBlank()) {</span>
+<span class="nc" id="L149">            throw new HopUnavailableException(&quot;Hop Server returned an empty &quot; + operation + &quot; response&quot;);</span>
+        }
+        try {
+<span class="fc" id="L152">            DocumentBuilder builder = secureFactory().newDocumentBuilder();</span>
+            // Silent handler: warnings are ignored and fatal errors still throw.
+<span class="fc" id="L154">            builder.setErrorHandler(new DefaultHandler());</span>
+<span class="fc" id="L155">            Document document = builder.parse(new InputSource(new StringReader(body.strip())));</span>
+<span class="fc" id="L156">            return document.getDocumentElement();</span>
+<span class="fc" id="L157">        } catch (ParserConfigurationException | SAXException | IOException exception) {</span>
+<span class="fc" id="L158">            throw new HopUnavailableException(&quot;Hop Server returned a malformed &quot; + operation + &quot; response&quot;);</span>
+        }
+    }
+
+    private static DocumentBuilderFactory secureFactory() throws ParserConfigurationException {
+<span class="fc" id="L163">        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();</span>
+<span class="fc" id="L164">        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);</span>
+<span class="fc" id="L165">        factory.setFeature(&quot;http://apache.org/xml/features/disallow-doctype-decl&quot;, true);</span>
+<span class="fc" id="L166">        factory.setFeature(&quot;http://xml.org/sax/features/external-general-entities&quot;, false);</span>
+<span class="fc" id="L167">        factory.setFeature(&quot;http://xml.org/sax/features/external-parameter-entities&quot;, false);</span>
+<span class="fc" id="L168">        factory.setFeature(&quot;http://apache.org/xml/features/nonvalidating/load-external-dtd&quot;, false);</span>
+<span class="fc" id="L169">        factory.setXIncludeAware(false);</span>
+<span class="fc" id="L170">        factory.setExpandEntityReferences(false);</span>
+<span class="fc" id="L171">        factory.setNamespaceAware(false);</span>
+<span class="fc" id="L172">        return factory;</span>
+    }
+
+    private static Element childElement(Element parent, String name) {
+<span class="fc bfc" id="L176" title="All 2 branches covered.">        for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {</span>
+<span class="fc bfc" id="L177" title="All 4 branches covered.">            if (node instanceof Element element &amp;&amp; name.equals(element.getTagName())) {</span>
+<span class="fc" id="L178">                return element;</span>
+            }
+        }
+<span class="fc" id="L181">        return null;</span>
+    }
+
+    private static String childText(Element parent, String name) {
+<span class="fc" id="L185">        Element child = childElement(parent, name);</span>
+<span class="pc bpc" id="L186" title="1 of 2 branches missed.">        return child == null ? null : child.getTextContent();</span>
+    }
+
+    private static String blankToNull(String value) {
+<span class="pc bpc" id="L190" title="2 of 4 branches missed.">        return value == null || value.isBlank() ? null : value.trim();</span>
+    }
+
+    private static String abbreviate(String value) {
+<span class="pc bpc" id="L194" title="2 of 4 branches missed.">        if (value == null || value.isBlank()) {</span>
+<span class="nc" id="L195">            return &quot;sin detalle&quot;;</span>
+        }
+<span class="fc" id="L197">        String single = value.replaceAll(&quot;\\s+&quot;, &quot; &quot;).trim();</span>
+<span class="pc bpc" id="L198" title="1 of 2 branches missed.">        return single.length() &gt; 200 ? single.substring(0, 200) + &quot;…&quot; : single;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

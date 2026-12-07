@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LoadManagerQueryService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">dw-control-service</a> &gt; <a href="index.source.html" class="el_package">chronos.dw.admin.application.service</a> &gt; <span class="el_source">LoadManagerQueryService.java</span></div><h1>LoadManagerQueryService.java</h1><pre class="source lang-java linenums">package chronos.dw.admin.application.service;
+
+import chronos.dw.admin.application.port.in.QueryLoadManagerUseCase;
+import chronos.dw.admin.application.port.out.EtlLaunchPort;
+import chronos.dw.admin.application.port.out.EtlProcessCatalogPort;
+import chronos.dw.admin.application.port.out.HopExecutionPort;
+import chronos.dw.admin.application.port.out.OlapCacheRefreshStatePort;
+import chronos.dw.admin.application.port.out.QueryEtlLaunchesPort;
+import chronos.dw.admin.configuration.EtlProperties;
+import chronos.dw.admin.configuration.OlapRefreshProperties;
+import chronos.dw.admin.domain.exception.EtlLaunchNotFoundException;
+import chronos.dw.admin.domain.exception.HopUnavailableException;
+import chronos.dw.admin.domain.model.EtlLaunch;
+import chronos.dw.admin.domain.model.EtlLaunchSearchCriteria;
+import chronos.dw.admin.domain.model.EtlProcess;
+import chronos.dw.admin.domain.model.LoadManagerHealth;
+import chronos.dw.admin.domain.model.OlapCacheRefreshHealth;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+
+/** Read side of the Load Manager. The health check also feeds the {@code etl.hop.up} gauge. */
+@Service
+public class LoadManagerQueryService implements QueryLoadManagerUseCase {
+
+<span class="fc" id="L35">    private static final Logger LOG = LoggerFactory.getLogger(LoadManagerQueryService.class);</span>
+
+    static final int ACTIVE_LIMIT = 50;
+
+    private final EtlProcessCatalogPort catalog;
+    private final EtlLaunchPort launches;
+    private final QueryEtlLaunchesPort launchQueries;
+    private final HopExecutionPort hop;
+    private final OperatingWindowPolicy operatingWindow;
+    private final EtlProperties properties;
+    private final OlapCacheRefreshStatePort olapRefreshState;
+    private final OlapRefreshProperties olapRefresh;
+    private final Clock clock;
+<span class="fc" id="L48">    private final AtomicInteger hopUp = new AtomicInteger(0);</span>
+
+    public LoadManagerQueryService(
+            EtlProcessCatalogPort catalog,
+            EtlLaunchPort launches,
+            QueryEtlLaunchesPort launchQueries,
+            HopExecutionPort hop,
+            OperatingWindowPolicy operatingWindow,
+            EtlProperties properties,
+            OlapCacheRefreshStatePort olapRefreshState,
+            OlapRefreshProperties olapRefresh,
+            Clock clock,
+<span class="fc" id="L60">            MeterRegistry meterRegistry) {</span>
+<span class="fc" id="L61">        this.catalog = catalog;</span>
+<span class="fc" id="L62">        this.launches = launches;</span>
+<span class="fc" id="L63">        this.launchQueries = launchQueries;</span>
+<span class="fc" id="L64">        this.hop = hop;</span>
+<span class="fc" id="L65">        this.operatingWindow = operatingWindow;</span>
+<span class="fc" id="L66">        this.properties = properties;</span>
+<span class="fc" id="L67">        this.olapRefreshState = olapRefreshState;</span>
+<span class="fc" id="L68">        this.olapRefresh = olapRefresh;</span>
+<span class="fc" id="L69">        this.clock = clock;</span>
+<span class="fc" id="L70">        Gauge.builder(&quot;etl.hop.up&quot;, hopUp, AtomicInteger::get)</span>
+<span class="fc" id="L71">                .description(&quot;1 when the last Hop Server status check succeeded&quot;)</span>
+<span class="fc" id="L72">                .register(meterRegistry);</span>
+<span class="fc" id="L73">    }</span>
+
+    @Override
+    public List&lt;EtlProcess&gt; processes() {
+<span class="nc" id="L77">        return catalog.findAll();</span>
+    }
+
+    @Override
+    public Page&lt;EtlLaunch&gt; launches(EtlLaunchSearchCriteria criteria, Pageable pageable) {
+<span class="pc bpc" id="L82" title="1 of 2 branches missed.">        return launchQueries.find(criteria == null ? EtlLaunchSearchCriteria.none() : criteria, pageable);</span>
+    }
+
+    @Override
+    public EtlLaunch launch(UUID launchId) {
+<span class="nc" id="L87">        return launches.findById(launchId).orElseThrow(() -&gt; new EtlLaunchNotFoundException(launchId));</span>
+    }
+
+    @Override
+    public List&lt;EtlLaunch&gt; activeLaunches() {
+<span class="nc" id="L92">        return launches.findActive(ACTIVE_LIMIT);</span>
+    }
+
+    @Override
+    public LoadManagerHealth health() {
+        String hopStatus;
+        try {
+<span class="fc" id="L99">            hopStatus = hop.serverStatus();</span>
+<span class="nc" id="L100">        } catch (HopUnavailableException exception) {</span>
+<span class="nc" id="L101">            hopStatus = null;</span>
+<span class="fc" id="L102">        }</span>
+<span class="pc bpc" id="L103" title="1 of 2 branches missed.">        boolean online = hopStatus != null</span>
+<span class="pc bpc" id="L104" title="1 of 2 branches missed.">                &amp;&amp; hopStatus.toLowerCase(java.util.Locale.ROOT).startsWith(&quot;online&quot;);</span>
+<span class="pc bpc" id="L105" title="1 of 2 branches missed.">        hopUp.set(online ? 1 : 0);</span>
+<span class="fc" id="L106">        return new LoadManagerHealth(</span>
+                online,
+                hopStatus,
+<span class="fc" id="L109">                properties.monitoring().enabled(),</span>
+<span class="fc" id="L110">                properties.scheduler().enabled(),</span>
+<span class="fc" id="L111">                operatingWindow.describe(),</span>
+<span class="fc" id="L112">                clock.instant(),</span>
+<span class="fc" id="L113">                olapCacheRefresh());</span>
+    }
+
+    private OlapCacheRefreshHealth olapCacheRefresh() {
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        if (!olapRefresh.enabled()) {</span>
+<span class="fc" id="L118">            return OlapCacheRefreshHealth.disabled();</span>
+        }
+<span class="fc" id="L120">        String connection = olapRefresh.connection();</span>
+        try {
+<span class="fc" id="L122">            return olapRefreshState</span>
+<span class="fc" id="L123">                    .readState(connection)</span>
+<span class="fc" id="L124">                    .map(state -&gt; new OlapCacheRefreshHealth(</span>
+                            true,
+                            connection,
+<span class="fc" id="L127">                            state.refreshedWatermark(),</span>
+<span class="fc" id="L128">                            state.lastSuccessAt(),</span>
+<span class="fc" id="L129">                            state.lastAttemptAt(),</span>
+<span class="fc" id="L130">                            state.lastError()))</span>
+<span class="pc" id="L131">                    .orElseGet(() -&gt; new OlapCacheRefreshHealth(true, connection, null, null, null, null));</span>
+<span class="fc" id="L132">        } catch (DataAccessException exception) {</span>
+<span class="fc" id="L133">            LOG.warn(&quot;Could not read the OLAP cache refresh state: {}&quot;, exception.getMessage());</span>
+<span class="fc" id="L134">            return new OlapCacheRefreshHealth(true, connection, null, null, null, null);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
