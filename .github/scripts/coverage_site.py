@@ -3,6 +3,7 @@
 import argparse
 import html
 import json
+import re
 import shutil
 import sys
 import xml.etree.ElementTree as ET
@@ -80,7 +81,7 @@ def _latest(history: list[HistoryEntry], service: str) -> HistoryEntry | None:
 
 # Tokens copiados a mano de dss-monorepo/libs/ui/design-system/src/styles/globals.css
 # (`:root` claro y `.dark` Pizarra). Si cambian allí, hay que actualizarlos aquí.
-_CSS = """\
+_TOKENS_CSS = """\
 :root {
   color-scheme: light dark;
   --radius: 0.75rem;
@@ -117,6 +118,11 @@ _CSS = """\
     --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 16px rgb(0 0 0 / 25%);
   }
 }
+"""
+
+_CSS = (
+    _TOKENS_CSS
+    + """\
 * { box-sizing: border-box; }
 body {
   margin: 0;
@@ -202,6 +208,238 @@ tbody tr + tr td { border-top: 1px solid var(--border); }
 .down { color: var(--destructive); }
 footer { margin-top: 3rem; color: var(--muted-foreground); font-size: 0.875rem; }
 """
+)
+
+
+THEME_MARKER = "/* dss-theme */"
+_FONT_SANS = "'Geist Variable', 'Geist', ui-sans-serif, system-ui, sans-serif"
+_FONT_MONO = "'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace"
+
+_NAV_CSS = f"""\
+.dss-nav {{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0.625rem 1.25rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  border-bottom: 1px solid var(--border) !important;
+  font-family: {_FONT_SANS} !important;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}}
+.dss-nav a {{ color: var(--primary); font-weight: 600; text-decoration: none; }}
+.dss-nav a:hover {{ text-decoration: underline; }}
+.dss-nav a:focus-visible {{ outline: 2px solid var(--ring); outline-offset: 2px; }}
+.dss-nav span {{ color: var(--muted-foreground); }}
+.dss-nav strong {{ margin-left: auto; }}
+"""
+
+_JACOCO_CSS = (
+    _NAV_CSS
+    + f"""\
+:root {{
+  --warning: #b45309;
+  --syn-str: #1e3a8a;
+  --syn-kwd: #86198f;
+  --syn-com: #475569;
+  --syn-typ: #6b21a8;
+  --syn-lit: #115e59;
+  --syn-pun: #57534e;
+  --syn-tag: #1e3a8a;
+  --syn-atv: #166534;
+}}
+@media (prefers-color-scheme: dark) {{
+  :root {{
+    --warning: #fbbf24;
+    --syn-str: #b4d4ff;
+    --syn-kwd: #f5c2ff;
+    --syn-com: #c5cfde;
+    --syn-typ: #e3c8ff;
+    --syn-lit: #8ff0ff;
+    --syn-pun: #e2e0dd;
+    --syn-tag: #b4d4ff;
+    --syn-atv: #a7f3c0;
+  }}
+  table.coverage thead td.up,
+  table.coverage thead td.down {{
+    background-color: #b3bdcd;
+    color: #0d1626;
+  }}
+}}
+body {{
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+}}
+body, td {{ font-family: {_FONT_SANS}; font-size: 0.875rem; line-height: 1.5; }}
+body > :not(.dss-nav) {{ margin-left: 1.25rem; margin-right: 1.25rem; }}
+body > .breadcrumb {{ margin-top: 1.25rem; }}
+h1 {{ font-size: 1.5rem; line-height: 1.2; margin-top: 1.25rem; margin-bottom: 1rem; }}
+.breadcrumb {{
+  padding: 0.625rem 1rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}}
+a {{ color: var(--primary); }}
+a:focus-visible {{ outline: 2px solid var(--ring); outline-offset: 2px; }}
+table.coverage {{
+  background: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+}}
+table.coverage thead {{ background: var(--muted); }}
+table.coverage thead td {{
+  color: var(--foreground);
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+}}
+table.coverage thead td.bar,
+table.coverage thead td.ctr1,
+table.coverage tbody td.bar,
+table.coverage tbody td.ctr1,
+table.coverage tfoot td.bar,
+table.coverage tfoot td.ctr1 {{ border-left: 1px solid var(--border); }}
+table.coverage tbody td {{ border-bottom: 1px solid var(--border); }}
+table.coverage tbody tr:hover {{ background: var(--secondary) !important; }}
+table.coverage tfoot td {{
+  font-weight: 700;
+  background: var(--muted);
+  border-top: 1px solid var(--border);
+}}
+img[src$="redbar.gif"],
+img[src$="greenbar.gif"] {{
+  object-fit: none;
+  object-position: -9999px 0;
+  border-radius: 2px;
+  vertical-align: middle;
+}}
+img[src$="redbar.gif"] {{ background: var(--destructive); }}
+img[src$="greenbar.gif"] {{ background: var(--success); }}
+pre.source {{
+  margin: 1rem 1.25rem;
+  padding: 0.75rem 0;
+  overflow-x: auto;
+  background: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: {_FONT_MONO};
+  font-size: 0.8125rem;
+}}
+pre.source li {{ border-left: 1px solid var(--border); color: var(--muted-foreground); }}
+pre.source .pln {{ color: var(--foreground); }}
+pre.source .str {{ color: var(--syn-str); }}
+pre.source .kwd {{ color: var(--syn-kwd); }}
+pre.source .com {{ color: var(--syn-com); }}
+pre.source .typ, pre.source .atn, pre.source .dec {{ color: var(--syn-typ); }}
+pre.source .lit {{ color: var(--syn-lit); }}
+pre.source .pun {{ color: var(--syn-pun); }}
+pre.source .tag {{ color: var(--syn-tag); }}
+pre.source .atv {{ color: var(--syn-atv); }}
+pre.source span.fc {{ background-color: color-mix(in srgb, var(--success) 18%, transparent); }}
+pre.source span.pc {{ background-color: color-mix(in srgb, var(--warning) 18%, transparent); }}
+pre.source span.nc {{ background-color: color-mix(in srgb, var(--destructive) 18%, transparent); }}
+pre.source span.bfc, pre.source span.bpc, pre.source span.bnc {{
+  background-position: 5px center;
+  border-left: 3px solid transparent;
+}}
+pre.source span.bfc {{ border-left-color: var(--success); }}
+pre.source span.bpc {{ border-left-color: var(--warning); }}
+pre.source span.bnc {{ border-left-color: var(--destructive); }}
+pre.source span.bfc:hover {{ background-color: color-mix(in srgb, var(--success) 26%, transparent); }}
+pre.source span.bpc:hover {{ background-color: color-mix(in srgb, var(--warning) 26%, transparent); }}
+pre.source span.bnc:hover {{ background-color: color-mix(in srgb, var(--destructive) 26%, transparent); }}
+.footer {{ border-top: 1px solid var(--border); color: var(--muted-foreground); }}
+.footer a {{ color: var(--muted-foreground); text-decoration: underline; }}
+"""
+)
+
+_COVERAGEPY_CSS = (
+    _NAV_CSS
+    + f"""\
+body {{
+  background: var(--background);
+  color: var(--foreground);
+  font-family: {_FONT_SANS};
+}}
+header {{ background: var(--card); color: var(--card-foreground); border-bottom-color: var(--border); }}
+header .content {{ color: inherit; }}
+header.sticky {{ top: 0; }}
+a {{ color: var(--primary); }}
+a:focus-visible, a:focus {{ outline: 2px solid var(--ring); outline-offset: 2px; }}
+.pc_cov {{ color: var(--primary); }}
+#index th {{ background: var(--muted); color: var(--foreground); border-color: var(--border); }}
+#index th:hover, #index th[aria-sort="ascending"], #index th[aria-sort="descending"] {{
+  background: var(--secondary);
+}}
+#index td, #index th.spacer {{ border-bottom-color: var(--border); }}
+#index tr.region:hover {{ background: var(--muted); }}
+#source p .t {{ border-left-color: var(--background); }}
+#source p .t:hover {{ background: var(--muted); }}
+footer .content {{ color: var(--muted-foreground); }}
+"""
+)
+
+_NAV_INLINE = (
+    "display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem 1rem;"
+    "padding:.625rem 1.25rem;border-bottom:1px solid #8888;"
+    "font:.875rem/1.5 system-ui,sans-serif"
+)
+_BODY_TAG = re.compile(r"<body\b[^>]*>", re.IGNORECASE)
+_ENCODING = {"encoding": "utf-8", "errors": "surrogateescape"}
+
+
+def _nav_html(service: str, rel: str) -> str:
+    return (
+        f'<nav class="dss-nav" aria-label="Navegación del sitio" style="{_NAV_INLINE}">'
+        f'<a href="{html.escape(rel)}index.html">← Portada</a>'
+        "<span>DSS-Chronos · Cobertura</span>"
+        f"<strong>{html.escape(service)}</strong></nav>"
+    )
+
+
+def _read(path: Path) -> str:
+    return path.read_bytes().decode(**_ENCODING)
+
+
+def _write(path: Path, text: str) -> None:
+    path.write_bytes(text.encode(**_ENCODING))
+
+
+def _append_layer(css_files: list[Path], layer: str) -> None:
+    for path in css_files:
+        text = _read(path)
+        if THEME_MARKER not in text:
+            _write(path, f"{text}\n{THEME_MARKER}\n{_TOKENS_CSS}{layer}")
+
+
+def _insert_nav(page: Path, nav: str) -> None:
+    text = _read(page)
+    if 'class="dss-nav"' in text:
+        return
+    themed, count = _BODY_TAG.subn(lambda m: m.group(0) + nav, text, count=1)
+    if count:
+        _write(page, themed)
+
+
+def theme_report(target: Path, service: str, *, site: Path) -> None:
+    """Aplica la capa de tema y la barra de navegación a un reporte ya copiado.
+
+    Agrega al final del CSS de JaCoCo o de coverage.py los tokens del design system y
+    el `<nav>` de vuelta a la portada tras el `<body>` de cada HTML. `site` es la raíz
+    del sitio: define la ruta relativa de la portada. Es idempotente.
+    """
+    _append_layer(sorted(target.rglob("jacoco-resources/report.css")), _JACOCO_CSS)
+    _append_layer(sorted(target.rglob("style_cb_*.css")), _COVERAGEPY_CSS)
+    base = target.relative_to(site).parts
+    for page in sorted(target.rglob("*.html")):
+        depth = len(base) + len(page.relative_to(target).parts) - 1
+        _insert_nav(page, _nav_html(service, "../" * depth))
 
 
 def _pct(entry: HistoryEntry) -> float:
@@ -358,6 +596,7 @@ def publish(
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(report, target)
+    theme_report(target, service, site=site)
 
     # Idempotente ante re-runs: una sola entrada por (servicio, commit). La previa
     # se descarta y la nueva va al final, que es la que la portada toma como última.
