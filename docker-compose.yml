@@ -38,7 +38,7 @@ services:
     volumes:
       - ./infra/postgres-dw:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB" ]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -60,7 +60,7 @@ services:
     volumes:
       - ./infra/dw-schema/migrations:/migrations:ro
       - ./infra/dw-schema/scripts:/scripts:ro
-    entrypoint: ["/bin/sh", "-c", "tr -d '\\r' < /scripts/apply-migrations.sh | /bin/sh"]
+    entrypoint: [ "/bin/sh", "-c", "tr -d '\\r' < /scripts/apply-migrations.sh | /bin/sh" ]
     restart: "no"
     networks:
       - dss-net
@@ -139,18 +139,7 @@ services:
     container_name: uatf-keycloak
     # Override para desarrollo local:
     command: >
-      start-dev
-      --import-realm
-      --db=postgres
-      --db-url=jdbc:postgresql://auth-service-db:5432/dss_identity
-      --db-schema=keycloak
-      --db-username=${KC_DB_USERNAME}
-      --db-password=${KC_DB_PASSWORD}
-      --hostname-strict=false
-      --proxy-headers=xforwarded
-      --http-enabled=true
-      --health-enabled=true
-      --metrics-enabled=true
+      start-dev --import-realm --db=postgres --db-url=jdbc:postgresql://auth-service-db:5432/dss_identity --db-schema=keycloak --db-username=${KC_DB_USERNAME} --db-password=${KC_DB_PASSWORD} --hostname-strict=false --proxy-headers=xforwarded --http-enabled=true --health-enabled=true --metrics-enabled=true
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD}
@@ -163,9 +152,9 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
       RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/}
     ports:
-      - "127.0.0.1:8080:8080"   # Solo loopback, nunca 0.0.0.0
-      - "127.0.0.1:9000:9000"   # Health/metrics (interno)
-      - "127.0.0.1:3006:3006"   # BFF: comparte la red de este contenedor (ver servicio bff)
+      - "127.0.0.1:8080:8080" # Solo loopback, nunca 0.0.0.0
+      - "127.0.0.1:9000:9000" # Health/metrics (interno)
+      # - "127.0.0.1:3006:3006"   # BFF: comparte la red de este contenedor (ver servicio bff)
     depends_on:
       auth-service-db:
         condition: service_healthy
@@ -174,7 +163,7 @@ services:
     networks:
       - dss-net
     healthcheck:
-      test: ["CMD-SHELL", "curl --fail --silent --show-error http://localhost:9000/health/ready | grep -q '\"status\"[[:space:]]*:[[:space:]]*\"UP\"'"]
+      test: [ "CMD-SHELL", "curl --fail --silent --show-error http://localhost:9000/health/ready | grep -q '\"status\"[[:space:]]*:[[:space:]]*\"UP\"'" ]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -193,7 +182,7 @@ services:
     networks:
       - dss-net
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -212,7 +201,7 @@ services:
     volumes:
       - ./etl-layer/apache-hop/projects/dss-uatf-etl:/files/project:rw
       - ./etl-layer/apache-hop/scripts:/files/scripts:ro
-    entrypoint: ["/bin/bash", "/files/scripts/start-hop-web.sh"]
+    entrypoint: [ "/bin/bash", "/files/scripts/start-hop-web.sh" ]
     command: []
     environment:
       HOP_PROJECT_NAME: dss-uatf-etl
@@ -222,12 +211,7 @@ services:
       HOP_ADDITIONAL_ENVIRONMENT_NAMES: ${HOP_ADDITIONAL_ENVIRONMENT_NAMES-dev,test}
       HOP_SHARED_JDBC_FOLDERS: /usr/local/tomcat/jdbc-drivers
       HOP_OPTIONS: >-
-        -DDB_DW_HOST=${DB_DW_HOST:-host.docker.internal}
-        -DDB_DW_PORT=${DB_DW_PORT:-5434}
-        -DDB_DW_NAME=${POSTGRES_DW_NAME}
-        -DDB_TX_HOST=${DB_TX_HOST:-host.docker.internal}
-        -DDB_TX_PORT=${DB_TX_PORT:-5432}
-        -DDB_TX_NAME=${POSTGRES_TX_NAME}
+        -DDB_DW_HOST=${DB_DW_HOST:-host.docker.internal} -DDB_DW_PORT=${DB_DW_PORT:-5434} -DDB_DW_NAME=${POSTGRES_DW_NAME} -DDB_TX_HOST=${DB_TX_HOST:-host.docker.internal} -DDB_TX_PORT=${DB_TX_PORT:-5432} -DDB_TX_NAME=${POSTGRES_TX_NAME}
     networks:
       - dss-net
   # Load Manager execution engine (LM-001). Not published on the host:
@@ -255,12 +239,7 @@ services:
       # with a clear error instead of breaking the whole stack.
       HOP_SERVER_PASS: ${HOP_SERVER_PASS:-}
       HOP_OPTIONS: >-
-        -DDB_DW_HOST=${DB_DW_HOST:-host.docker.internal}
-        -DDB_DW_PORT=${DB_DW_PORT:-5434}
-        -DDB_DW_NAME=${POSTGRES_DW_NAME}
-        -DDB_TX_HOST=${DB_TX_HOST:-host.docker.internal}
-        -DDB_TX_PORT=${DB_TX_PORT:-5432}
-        -DDB_TX_NAME=${POSTGRES_TX_NAME}
+        -DDB_DW_HOST=${DB_DW_HOST:-host.docker.internal} -DDB_DW_PORT=${DB_DW_PORT:-5434} -DDB_DW_NAME=${POSTGRES_DW_NAME} -DDB_TX_HOST=${DB_TX_HOST:-host.docker.internal} -DDB_TX_PORT=${DB_TX_PORT:-5432} -DDB_TX_NAME=${POSTGRES_TX_NAME}
     networks:
       - dss-net
   # ==========================================
@@ -418,8 +397,7 @@ services:
       dockerfile: Dockerfile.worker
     restart: on-failure
     # Training only: long jobs must not block population publication.
-    command: ["celery", "-A", "training.tasks.celery_app", "worker", "--loglevel=info", "-c", "1",
-              "-Q", "prediction.train_model", "--without-mingle", "--without-gossip", "--without-heartbeat"]
+    command: [ "celery", "-A", "training.tasks.celery_app", "worker", "--loglevel=info", "-c", "1", "-Q", "prediction.train_model", "--without-mingle", "--without-gossip", "--without-heartbeat" ]
     environment:
       PREDICTION_ENV: ${PREDICTION_ENV:-development}
       PREDICTION_DATABASE_URL: ${PREDICTION_WORKER_DATABASE_URL:-${PREDICTION_DATABASE_URL:-postgresql://${POSTGRES_DW_USER}:${POSTGRES_DW_PASSWORD}@postgres-dw:5432/${POSTGRES_DW_NAME}}}
@@ -465,8 +443,7 @@ services:
       context: ./prediction-service
       dockerfile: Dockerfile.worker
     restart: on-failure
-    command: ["celery", "-A", "training.tasks.celery_app", "worker", "--loglevel=info", "-c", "1",
-              "-Q", "prediction.publish_population", "--without-mingle", "--without-gossip", "--without-heartbeat"]
+    command: [ "celery", "-A", "training.tasks.celery_app", "worker", "--loglevel=info", "-c", "1", "-Q", "prediction.publish_population", "--without-mingle", "--without-gossip", "--without-heartbeat" ]
     environment:
       PREDICTION_ENV: ${PREDICTION_ENV:-development}
       PREDICTION_DATABASE_URL: ${PREDICTION_WORKER_DATABASE_URL:-${PREDICTION_DATABASE_URL:-postgresql://${POSTGRES_DW_USER}:${POSTGRES_DW_PASSWORD}@postgres-dw:5432/${POSTGRES_DW_NAME}}}
@@ -572,8 +549,8 @@ services:
         NEXT_PUBLIC_RECTOR_DASHBOARD_URL: http://localhost:3004
     ports:
       - "127.0.0.1:3000:3000"
-    depends_on: [bff]
-    networks: [dss-net]
+    depends_on: [ bff ]
+    networks: [ dss-net ]
     restart: unless-stopped
 
   admin-portal:
@@ -585,8 +562,8 @@ services:
         APP_NAME: admin-portal
     ports:
       - "127.0.0.1:3001:3000"
-    depends_on: [bff]
-    networks: [dss-net]
+    depends_on: [ bff ]
+    networks: [ dss-net ]
     restart: unless-stopped
 
   decano-dashboard:
@@ -598,8 +575,8 @@ services:
         APP_NAME: decano-dashboard
     ports:
       - "127.0.0.1:3002:3000"
-    depends_on: [bff]
-    networks: [dss-net]
+    depends_on: [ bff ]
+    networks: [ dss-net ]
     restart: unless-stopped
 
   director-dashboard:
@@ -611,8 +588,8 @@ services:
         APP_NAME: director-dashboard
     ports:
       - "127.0.0.1:3003:3000"
-    depends_on: [bff]
-    networks: [dss-net]
+    depends_on: [ bff ]
+    networks: [ dss-net ]
     restart: unless-stopped
 
   rector-dashboard:
@@ -624,8 +601,8 @@ services:
         APP_NAME: rector-dashboard
     ports:
       - "127.0.0.1:3004:3000"
-    depends_on: [bff]
-    networks: [dss-net]
+    depends_on: [ bff ]
+    networks: [ dss-net ]
     restart: unless-stopped
 
 networks:
