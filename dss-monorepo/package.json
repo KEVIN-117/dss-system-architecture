@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "license": "MIT",
   "scripts": {
+    "dev": "nx run-many -t dev -p tag:type:app --parallel=1",
     "dev:bff": "nx run @dss-monorepo/bff:dev",
     "dev:admin": "nx run @dss-monorepo/admin-portal:dev",
     "dev:director": "nx run @dss-monorepo/director-dashboard:dev",
